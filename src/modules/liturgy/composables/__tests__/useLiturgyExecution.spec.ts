@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   retainLiturgyFileUrl: vi.fn(),
   getCustomSong: vi.fn(),
   resolveAudio: vi.fn(),
+  findScheduledForToday: vi.fn(),
+  getActiveDate: vi.fn(() => new Date("2026-11-28T12:00:00")),
   openAnnouncementsWindow: vi.fn(),
   openSiteWindow: vi.fn(),
   closeMedia: vi.fn(),
@@ -88,6 +90,8 @@ vi.mock("@/helpers/Liturgy", () => ({
       !url || url.startsWith("http://") || url.startsWith("https://") || url.startsWith("ftp://")
         ? url
         : `http://${url}`,
+    findScheduledForToday: mocks.findScheduledForToday,
+    getActiveDate: mocks.getActiveDate,
   },
 }));
 vi.mock("@/helpers/ImageConvert", () => ({ heicToJpeg: vi.fn() }));
@@ -175,6 +179,16 @@ function onlineVideo(item = "Item da liturgia", subitem = "Título do YouTube"):
   } as LiturgyItem;
 }
 
+function scheduledItem(refId = "cat_1"): LiturgyItem {
+  return {
+    id: "sched-1",
+    tipo: LiturgyItemTypeEnum.ITENS_AGENDADOS,
+    item: "Agenda",
+    ref_id: refId,
+    duration: 4,
+  } as LiturgyItem;
+}
+
 function linked(item: LiturgyItem): LiturgyItem {
   return { ...item, linked_overlay_id: "slot-1" };
 }
@@ -213,6 +227,7 @@ beforeEach(() => {
   mocks.getCustomSong.mockResolvedValue(null);
   mocks.resolveAudio.mockResolvedValue(null);
   mocks.resolveLiturgyFile.mockResolvedValue(null);
+  mocks.findScheduledForToday.mockReturnValue(undefined);
   mocks.openAnnouncementsWindow.mockResolvedValue(true);
   mocks.openSiteWindow.mockResolvedValue(true);
   mocks.closeMedia.mockClear();
@@ -403,6 +418,38 @@ describe("liturgia — item de arquivo .slja", () => {
 
     expect(mocks.openPath).toHaveBeenCalledWith("/Users/ana/aviso.mp4");
     expect(mocks.openSlja).not.toHaveBeenCalled();
+  });
+
+  it("item agendado abre o arquivo da agenda sem confundir a categoria com a biblioteca", async () => {
+    mocks.findScheduledForToday.mockReturnValue({
+      id: "sch1",
+      categoria: "cat_1",
+      data: "2026-11-28",
+      arquivo: "/Users/ana/agenda.mp4",
+    });
+    const { executeItem } = useLiturgyExecution();
+
+    await executeItem(scheduledItem());
+
+    expect(mocks.findScheduledForToday).toHaveBeenCalledWith("cat_1", expect.any(Date));
+    expect(mocks.resolveLiturgyFile).not.toHaveBeenCalled();
+    expect(mocks.projectFile).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "video", title: "Agenda" }),
+      expect.any(String)
+    );
+    expect($alert.error).not.toHaveBeenCalled();
+  });
+
+  it("item agendado sem registro para a data avisa e não tenta abrir arquivo", async () => {
+    mocks.findScheduledForToday.mockReturnValue(undefined);
+    const { executeItem } = useLiturgyExecution();
+
+    await executeItem(scheduledItem());
+
+    expect(mocks.projectFile).not.toHaveBeenCalled();
+    expect($alert.error).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "dialog.scheduled_not_found" })
+    );
   });
 
   it("imagem e vídeo passam pela posse de palco compartilhada antes de publicar", async () => {
