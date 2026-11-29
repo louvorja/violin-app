@@ -254,7 +254,7 @@
             :placeholder="tm('locate')"
             :aria-label="tm('locate')"
             :title="tm('locate_hint')"
-            @keydown.enter.prevent="onLocateEnter"
+            @keydown.enter.prevent="onLocateEnter($event)"
           />
           <LjCheckbox
             v-if="verse_filter"
@@ -995,6 +995,21 @@ const projectOnClick = computed<boolean>(
   () => UserData.get<boolean>(KEYS.MODULES.BIBLE.PROJECT_ON_CLICK, true) !== false
 );
 
+/**
+ * Parou a projeção (botão da faixa, Esc no telão, fechar a janela): nada está
+ * mais no telão, então o versículo deixa de ficar azul. A marcação continua,
+ * em laranja, e o Enter projeta de novo.
+ */
+watch(
+  () => UserData.get<boolean>(KEYS.MODULES.BIBLE.IS_PLAYING, false) === true,
+  (playing) => {
+    if (playing) return;
+    select_bible.verses = [];
+    select_bible.text = null;
+    select_bible.scriptural_reference = null;
+  }
+);
+
 /** Versículos do capítulo aberto que estão no telão agora. */
 const liveVerses = computed<number[]>(() =>
   select_bible.id_bible_book === bible.id_bible_book &&
@@ -1157,7 +1172,7 @@ function onVerseDblClick(event: MouseEvent, num: number | string): void {
  * Enter no Localizar: com números ("16", "5-9", "3, 7, 10-12"), seleciona esses
  * versículos do capítulo e projeta. Texto comum continua só filtrando.
  */
-function onLocateEnter(): void {
+function onLocateEnter(event?: KeyboardEvent): void {
   const term = (verse_filter.value || "").trim();
   if (!parseVerseNumbers(term)) return;
   const found = Object.keys(filteredVerses.value)
@@ -1168,6 +1183,9 @@ function onLocateEnter(): void {
   // Vira roteiro: projeta o primeiro, e as setas seguem pelos encontrados.
   bible.verses = found;
   publishVerse(found[0]);
+  // Sai do campo: assim ← → (e o Enter) passam a andar pelo roteiro no
+  // telão, em vez de mover o cursor dentro do texto digitado.
+  (event?.target as HTMLElement | null)?.blur?.();
 }
 
 async function selVerse(
