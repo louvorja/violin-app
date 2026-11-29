@@ -1508,7 +1508,8 @@ sharedTexture (IOSurface / D3D / nativePixmap) → preload → canvas
   nenhuma delas, os vídeos continuam funcionando pelo `<video>`. O addon
   (`electron-libmpv`, Node-API) compila no `npm install` com `node-gyp` — CI e
   empacotamento precisam do toolchain nativo (Xcode CLT / MSVC / build-essential)
-  e o `.node` sai do asar (`asarUnpack` no `electron-builder.yml`).
+  e, no Linux, dos headers EGL/GLES2/GBM (`libegl-dev libgles-dev libgbm-dev`);
+  o `.node` sai do asar (`asarUnpack` no `electron-builder.yml`).
 - **Release multi-arquitetura.** O `npm ci` compila o addon na arquitetura do
   runner; `scripts/electron-before-build.cjs` libera o rebuild na mesma
   arquitetura e no macOS (clang cruza x64/arm64 e o lipo gera um `.node`

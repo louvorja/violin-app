@@ -86,6 +86,15 @@ jobs:
       - name: Conferir política de instalação npm
         run: node scripts/validate-install-policy.mjs
 
+      # O addon do player de vídeo compila um helper Linux que inclui
+      # EGL/GLES2/GBM (ver "Player de vídeo local" em docs/architecture.md).
+      # Sem estes headers o `node-gyp rebuild` do electron-libmpv falha.
+      - name: Instalar headers do player de vídeo (Linux)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl-dev libgles-dev libgbm-dev
+
       - name: Instalar dependências
         run: npm ci
         env:
