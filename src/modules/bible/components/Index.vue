@@ -99,20 +99,31 @@
       -->
       <div v-if="gridLayout" class="bible-grade" data-testid="bible-grid">
         <div class="bible-grade__books">
-          <button
-            v-for="b in books"
-            :id="`listBook_${b.id_bible_book}`"
-            :key="b.id_bible_book"
-            type="button"
-            class="bible-card bible-grade__book"
-            :class="b.id_bible_book == bible.id_bible_book ? 'is-filled' : 'is-tonal'"
-            :style="cardColors(b.color)"
-            :title="b.name"
-            @click="selBook(b.id_bible_book)"
+          <section
+            v-for="part in testaments"
+            :key="part.id"
+            class="bible-grade__testament"
+            :class="`bible-grade__testament--${part.id}`"
+            :data-testid="`bible-grid-${part.id}`"
           >
-            <span class="bible-grade__abbr">{{ b.abbreviation }}</span>
-            <span class="bible-grade__name lj-u-truncate">{{ b.name }}</span>
-          </button>
+            <div class="bible-grade__label">{{ tm(part.label) }}</div>
+            <div class="bible-grade__testament-books">
+              <button
+                v-for="b in part.books"
+                :id="`listBook_${b.id_bible_book}`"
+                :key="b.id_bible_book"
+                type="button"
+                class="bible-card bible-grade__book"
+                :class="b.id_bible_book == bible.id_bible_book ? 'is-filled' : 'is-tonal'"
+                :style="cardColors(b.color)"
+                :title="b.name"
+                @click="selBook(b.id_bible_book)"
+              >
+                <span class="bible-grade__abbr">{{ b.abbreviation }}</span>
+                <span class="bible-grade__name lj-u-truncate">{{ b.name }}</span>
+              </button>
+            </div>
+          </section>
         </div>
         <div class="bible-grade__lower">
           <section class="bible-grade__pane bible-grade__pane--chapters">
@@ -369,6 +380,7 @@
 </template>
 
 <script setup lang="ts">
+import { BOOKS_NT } from "@/constants/Bible";
 import {
   LjButton,
   LjCheckbox,
@@ -430,6 +442,14 @@ const last_verse: Ref<number> = ref(1);
 const last_bible_file: Ref<string | null> = ref(null);
 const versions: Ref<BibleVersion[]> = ref([]);
 const books: Ref<BibleBook[]> = ref([]);
+/** Na grade, Antigo e Novo Testamento ficam lado a lado, cada um no seu bloco. */
+const testaments = computed(() => {
+  const isNew = (b: BibleBook) => BOOKS_NT.includes(Number(b.id_bible_book));
+  return [
+    { id: "ot", label: "old_testament", books: books.value.filter((b) => !isNew(b)) },
+    { id: "nt", label: "new_testament", books: books.value.filter(isNew) },
+  ];
+});
 const verses: Ref<Record<string, string>> = ref({});
 const verse_filter: Ref<string> = ref("");
 const filterNavigateOnly: Ref<boolean> = ref(false);
@@ -1701,24 +1721,60 @@ useBroadcastListener(BROADCAST_TYPE.BIBLE_VERSE, async (payload: any) => {
 }
 
 /*
- * 66 livros = 11 × 6: a grade fixa ocupa a área toda sem medir nada. Em coluna
- * estreita, vira 6 × 11. Cada botão é um container, e as letras
- * crescem com ele (cqh/cqw); em botão baixo, só a abreviação aparece.
+ * Antigo Testamento (39) e Novo (27) lado a lado, na mesma altura de 7 linhas:
+ * 6 colunas para o AT e 4 para o NT. Cada botão é um container, e as letras
+ * crescem com ele (cqh/cqw); em botão baixo, só a abreviação aparece. Em coluna
+ * estreita, um testamento vai embaixo do outro.
  */
 .bible-grade__books {
   flex: 0 0 55%;
-  display: grid;
-  grid-template-columns: repeat(11, minmax(0, 1fr));
-  grid-template-rows: repeat(6, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px;
+  display: flex;
+  gap: 1px;
+  min-height: 0;
+  background: var(--lj-surface-border);
+}
+.bible-grade__testament {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   background: var(--lj-surface-bg);
 }
-/* Coluna estreita (janela partida, tela em pé): 6 × 11 em vez de 11 × 6. */
+.bible-grade__testament--ot {
+  flex: 6 1 0;
+}
+.bible-grade__testament--nt {
+  flex: 4 1 0;
+}
+.bible-grade__testament-books {
+  flex: 1;
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  min-height: 0;
+}
+.bible-grade__testament--ot .bible-grade__testament-books {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.bible-grade__testament--nt .bible-grade__testament-books {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 @container grade (max-width: 560px) {
   .bible-grade__books {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-rows: repeat(11, minmax(0, 1fr));
+    flex-direction: column;
+  }
+  .bible-grade__testament--ot {
+    flex: 7 1 0;
+  }
+  .bible-grade__testament--nt {
+    flex: 5 1 0;
+  }
+  .bible-grade__testament-books {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  }
+  .bible-grade__testament--nt .bible-grade__testament-books {
+    grid-template-rows: repeat(5, minmax(0, 1fr));
   }
 }
 .bible-grade__book {

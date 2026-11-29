@@ -260,6 +260,10 @@ test("layout em grade: livro, capítulo e versículo pelos botões; desligado vo
   const grid = page.getByTestId("bible-grid");
   await expect(grid).toBeVisible();
   await expect(page.locator(".bible-col--books")).toHaveCount(0);
+  // Antigo e Novo Testamento em blocos separados, lado a lado.
+  await expect(grid.getByTestId("bible-grid-ot").locator("#listBook_1")).toBeVisible();
+  await expect(grid.getByTestId("bible-grid-nt").locator("#listBook_43")).toBeVisible();
+  await expect(grid.getByTestId("bible-grid-ot").locator("#listBook_43")).toHaveCount(0);
 
   // Livro e capítulo pela grade; o texto do capítulo continua à direita.
   await grid.locator("#listBook_43").click();

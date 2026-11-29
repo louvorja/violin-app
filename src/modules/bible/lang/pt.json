@@ -68,5 +68,7 @@
     "foot_book": "<kbd>↓</kbd> escolhe o livro · <kbd>←</kbd><kbd>→</kbd> navega · <kbd>↑</kbd> volta ao texto",
     "foot_chapter": "Espaço confirma &middot; Backspace volta ao livro",
     "foot_verse": "<kbd>Enter</kbd> projeta &middot; <kbd>Esc</kbd> cancela"
-  }
+  },
+  "old_testament": "Antigo Testamento",
+  "new_testament": "Novo Testamento"
 }
