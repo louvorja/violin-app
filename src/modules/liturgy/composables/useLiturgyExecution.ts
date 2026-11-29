@@ -149,9 +149,8 @@ export function useLiturgyExecution() {
               dir: arquivo,
               /* `ref_id` aqui é a CATEGORIA da agenda. Sem limpar, `openFile`
                * o trataria como arquivo da biblioteca da liturgia e diria
-               * "arquivo não encontrado" antes de tocar o vídeo.
-               * ref_id: "",
-               */
+               * "arquivo não encontrado" antes de tocar o vídeo. */
+              ref_id: "",
             });
           } else {
             reportMissingResource("execute_scheduled_item", "scheduled_file");
