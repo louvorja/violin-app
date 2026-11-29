@@ -1,9 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const open = vi.fn();
+const openAudio = vi.fn();
+const prefs: Record<string, unknown> = {};
 const openCustomMusic = vi.fn(async () => true);
 const warning = vi.fn();
-vi.mock("@/composables/useMedia", () => ({ default: { open: (...a: unknown[]) => open(...a) } }));
+vi.mock("@/composables/useMedia", () => ({
+  default: {
+    open: (...a: unknown[]) => open(...a),
+    openAudio: (...a: unknown[]) => openAudio(...a),
+  },
+}));
+vi.mock("@/helpers/UserData", () => ({
+  default: { get: (key: string, fallback: unknown) => prefs[key] ?? fallback },
+}));
 vi.mock("@/helpers/CustomMusicCatalog", () => ({
   openCustomMusic: (...a: unknown[]) => openCustomMusic(...(a as [])),
 }));
@@ -11,9 +21,12 @@ vi.mock("@/helpers/Snackbar", () => ({ default: { warning: (...a: unknown[]) => 
 vi.mock("@/i18n", () => ({ i18nAtual: () => null }));
 
 const { quickPlay, isQuickPlayEnter, quickPlayFromRow } = await import("../QuickPlay");
+const { KEYS } = await import("@/constants/UserDataKeys");
 
 beforeEach(() => {
   open.mockClear();
+  openAudio.mockClear();
+  for (const key of Object.keys(prefs)) delete prefs[key];
   openCustomMusic.mockClear();
   warning.mockClear();
 });
@@ -115,5 +128,56 @@ describe("quickPlayFromRow — duplo clique na linha", () => {
     quickPlayFromRow(dblclick(td), { id_music: 7 });
     expect(window.getSelection()?.toString()).toBe("");
     td.remove();
+  });
+});
+
+describe("duplo clique — o que tocar (Opções → Slides)", () => {
+  const row = (shiftKey = false) =>
+    ({ target: document.createElement("td"), shiftKey }) as unknown as MouseEvent;
+  const setAction = (value: string) => {
+    prefs[KEYS.OPTIONS.SLIDE.DOUBLE_CLICK_ACTION] = value;
+  };
+
+  it("padrão: cantada", () => {
+    expect(quickPlayFromRow(row(), { id_music: 7, has_instrumental_music: true })).toBe(true);
+    expect(open).toHaveBeenCalledWith({ id_music: 7, mode: "audio" });
+  });
+
+  it("playback quando a música tem", () => {
+    setAction("playback");
+    quickPlayFromRow(row(), { id_music: 7, has_instrumental_music: true });
+    expect(open).toHaveBeenCalledWith({ id_music: 7, mode: "instrumental" });
+  });
+
+  it("playback sem playback na música: cai na cantada, sem aviso", () => {
+    setAction("playback");
+    expect(quickPlayFromRow(row(), { id_music: 7, has_instrumental_music: false })).toBe(true);
+    expect(open).toHaveBeenCalledWith({ id_music: 7, mode: "audio" });
+    expect(warning).not.toHaveBeenCalled();
+  });
+
+  it("só a letra abre os slides sem áudio", () => {
+    setAction("lyrics");
+    quickPlayFromRow(row(), { id_music: 7 });
+    expect(open).toHaveBeenCalledWith(7);
+  });
+
+  it("só o áudio toca sem slides", () => {
+    setAction("audio");
+    quickPlayFromRow(row(), { id_music: 7 });
+    expect(openAudio).toHaveBeenCalledWith(7);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("Shift + duplo clique continua pedindo o playback", () => {
+    setAction("lyrics");
+    quickPlayFromRow(row(true), { id_music: 7, has_instrumental_music: true });
+    expect(open).toHaveBeenCalledWith({ id_music: 7, mode: "instrumental" });
+  });
+
+  it("valor salvo desconhecido volta para a cantada", () => {
+    setAction("xyz");
+    quickPlayFromRow(row(), { id_music: 7 });
+    expect(open).toHaveBeenCalledWith({ id_music: 7, mode: "audio" });
   });
 });

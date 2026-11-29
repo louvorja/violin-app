@@ -2,6 +2,8 @@ import $snackbar from "@/helpers/Snackbar";
 import { executeMusic } from "@/helpers/MusicExecution";
 import { MusicActionEnum } from "@/enums/MusicActionEnum";
 import { i18nAtual } from "@/i18n";
+import $userdata from "@/helpers/UserData";
+import { KEYS } from "@/constants/UserDataKeys";
 
 /**
  * Tocar a música achada na busca pelo teclado — o "digita o número e dá Enter"
@@ -77,5 +79,40 @@ export function quickPlayFromRow(
   // O duplo clique seleciona a palavra sob o cursor; numa linha de tabela isso
   // só deixa o título "pintado" depois de tocar.
   window.getSelection?.()?.removeAllRanges();
-  return quickPlay(item, event.shiftKey);
+  // Shift continua pedindo o playback, como no Enter.
+  if (event.shiftKey) return quickPlay(item, true);
+  return playAs(item, doubleClickAction());
+}
+
+/** O que o duplo clique toca, escolhido em Opções → Slides. */
+export type DoubleClickAction = "sung" | "playback" | "lyrics" | "audio";
+
+const DOUBLE_CLICK_ACTIONS: DoubleClickAction[] = ["sung", "playback", "lyrics", "audio"];
+
+export function doubleClickAction(): DoubleClickAction {
+  const saved = $userdata.get<string>(KEYS.OPTIONS.SLIDE.DOUBLE_CLICK_ACTION, "sung");
+  return DOUBLE_CLICK_ACTIONS.includes(saved as DoubleClickAction)
+    ? (saved as DoubleClickAction)
+    : "sung";
+}
+
+/**
+ * Toca a música do jeito escolhido. Sem playback na música, o "Playback" cai
+ * na cantada em silêncio: o duplo clique é um atalho, e tocar algo é melhor
+ * que não tocar nada (o Shift+duplo clique, pedido explícito, continua avisando).
+ */
+function playAs(item: QuickPlayItem | null | undefined, action: DoubleClickAction): boolean {
+  if (!item) return false;
+  const id = Number(item.id_music);
+  if (!item.custom_song_id && !(Number.isFinite(id) && id > 0)) return false;
+  const mode =
+    action === "playback" && item.has_instrumental_music
+      ? MusicActionEnum.INSTRUMENTAL
+      : action === "lyrics"
+        ? MusicActionEnum.NO_AUDIO
+        : action === "audio"
+          ? MusicActionEnum.AUDIO_ONLY
+          : undefined;
+  void executeMusic({ id_music: id, custom_song_id: item.custom_song_id }, mode);
+  return true;
 }

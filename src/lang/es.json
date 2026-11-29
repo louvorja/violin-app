@@ -349,7 +349,13 @@
       "return_bg_bottom": "Parte inferior (próxima frase):",
       "return_font_size_cover": "Tam. portada:",
       "return_font_size_lyric": "Tam. letra:",
-      "return_height_bottom": "Altura pie (vh):"
+      "return_height_bottom": "Altura pie (vh):",
+      "double_click": "Doble clic en la música reproduce:",
+      "double_click_sung": "Cantada (predeterminado)",
+      "double_click_playback": "Playback",
+      "double_click_lyrics": "Solo la letra",
+      "double_click_audio": "Solo el audio",
+      "double_click_hint": "Si la música no tiene playback, reproduce la cantada. Shift + doble clic sigue reproduciendo el playback."
     },
     "background": {
       "title": "Imagen de Fondo",
