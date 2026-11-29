@@ -82,7 +82,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  reactive,
+  ref,
+  watch,
+} from "vue";
 import { module as manifest } from "../manifest";
 import ModuleContainer from "@/components/ModuleContainer.vue";
 import ModuleBackgroundMedia from "@/components/ModuleBackgroundMedia.vue";
@@ -130,6 +138,7 @@ import {
 import {
   getExtraCues,
   resolveExtraSound,
+  setExtraCues,
   type WorshipExtraCue,
 } from "@/modules/timer_worship/sounds";
 import {
@@ -445,10 +454,21 @@ function reset(): void {
  * começa a contar. O `nextTick` deixa o watcher de modo (que reinicia) rodar antes.
  */
 useModuleLaunch("timer", async ({ config, autoStart }) => {
+  const T = KEYS.MODULES.TIMER;
   const newMode = launchString(config, "mode");
   if (newMode === "up" || newMode === "down") mode.value = newMode;
+  const by = launchString(config, "define_by");
+  if (by === "end" || by === "duration") $userdata.set(T.DEFINE_BY, by);
   const target = launchString(config, "target");
   if (target) targetTime.value = target;
+  const minutes = launchNumber(config, "minutes");
+  if (minutes) $userdata.set(T.DURATION_MINUTES, Math.max(1, minutes));
+  const secondLine = launchString(config, "second_line");
+  if (secondLine) $userdata.set(T.SECOND_LINE, secondLine);
+  // "Os deste item": a lista do item substitui os avisos extras do módulo.
+  if (launchString(config, "extras_mode") === "custom" && Array.isArray(config.extras)) {
+    setExtraCues(config.extras as WorshipExtraCue[], T.SOUND_EXTRAS);
+  }
   const warning = launchNumber(config, "warning");
   if (warning !== undefined) setWarning(warning);
   const over = launchBoolean(config, "overtime");

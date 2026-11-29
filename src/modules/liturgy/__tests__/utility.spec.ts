@@ -72,6 +72,14 @@ describe("Utilitário da liturgia — campos", () => {
     ]);
   });
 
+  it("Temporizador comum também define por duração e tem avisos extras", () => {
+    expect(keys("timer", {})).toContain("target");
+    expect(keys("timer", { define_by: "duration" })).toContain("minutes");
+    expect(keys("timer", { define_by: "duration" })).not.toContain("target");
+    expect(keys("timer", {})).toContain("second_line");
+    expect(keys("timer", { extras_mode: "custom" })).toContain("extras");
+  });
+
   it("Cronômetro progressivo não pede tempo", () => {
     expect(keys("stopwatch", { mode: "up" })).not.toContain("minutes");
     expect(keys("stopwatch", { mode: "down" })).toContain("minutes");

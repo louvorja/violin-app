@@ -85,6 +85,28 @@ test("por duração e sem iniciar sozinho: abre pronto, esperando o Iniciar", as
   await expect(display).toContainText("00:25:00");
 });
 
+test("Temporizador comum por duração, com relógio abaixo e iniciando sozinho", async ({ page }) => {
+  await openLiturgy(page);
+  await addUtility(page, async (dialog) => {
+    await chooseOption(dialog, page, "Utilitário", "Temporizador");
+    await chooseOption(dialog, page, "Definir por", "Duração");
+    await expect(dialog.getByTestId("utility-target")).toHaveCount(0);
+    await dialog.getByTestId("utility-minutes").fill("15");
+    await chooseOption(dialog, page, "Abaixo da contagem", "Relógio");
+    await dialog.getByTestId("utility-autostart").click();
+  });
+
+  const card = page.locator("[data-item-id]").filter({ hasText: "Temporizador" });
+  await expect(card).toContainText("15 min");
+  await card.getByRole("button", { name: "Temporizador" }).click();
+
+  const display = page.getByTestId("timer-display");
+  await expect(page.getByTestId("ribbon-btn-timer_toggle")).toContainText("Pausar");
+  await page.clock.runFor(3_000);
+  await expect(display).toContainText(/00:14:[0-5]\d/);
+  await expect(page.getByTestId("timer-extra")).toHaveText(/09:00:\d\d/);
+});
+
 test("Cronômetro regressivo de 5 min, iniciando sozinho", async ({ page }) => {
   await openLiturgy(page);
   await addUtility(page, async (dialog) => {

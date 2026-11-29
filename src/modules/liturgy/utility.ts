@@ -135,6 +135,78 @@ function soundPair(cue: "start" | "five" | "one"): UtilityField[] {
   ];
 }
 
+/**
+ * Hora de término ou duração, e o que vai abaixo da contagem: iguais nos dois
+ * temporizadores, o de Culto e o comum.
+ */
+const TIMING_FIELDS: UtilityField[] = [
+  {
+    key: "define_by",
+    type: "select",
+    label: "define_by",
+    group: "timing",
+    default: "end",
+    options: [
+      { value: "end", label: "define_by_end" },
+      { value: "duration", label: "define_by_duration" },
+    ],
+  },
+  {
+    key: "target",
+    type: "time",
+    label: "target",
+    group: "timing",
+    default: "",
+    showIf: (c) => !isDuration(c),
+  },
+  {
+    key: "minutes",
+    type: "number",
+    label: "minutes",
+    group: "timing",
+    default: 30,
+    min: 1,
+    max: 1440,
+    showIf: isDuration,
+  },
+  {
+    key: "second_line",
+    type: "select",
+    label: "second_line",
+    group: "display",
+    default: "target",
+    options: [
+      { value: "target", label: "second_line_target" },
+      { value: "clock", label: "second_line_clock" },
+      { value: "both", label: "second_line_both" },
+      { value: "none", label: "second_line_none" },
+    ],
+  },
+];
+
+/** Avisos extras: manter os do módulo ou usar a lista deste item. */
+const EXTRAS_FIELDS: UtilityField[] = [
+  {
+    key: "extras_mode",
+    type: "select",
+    label: "extras_mode",
+    group: "sounds",
+    default: "keep",
+    options: [
+      { value: "keep", label: "extras_keep" },
+      { value: "custom", label: "extras_custom" },
+    ],
+  },
+  {
+    key: "extras",
+    type: "extras",
+    label: "extras",
+    group: "sounds",
+    default: [],
+    showIf: (c) => c.extras_mode === "custom",
+  },
+];
+
 export const UTILITY_MODULES: UtilityModuleSpec[] = [
   {
     id: ModuleEnum.TIMER_WORSHIP,
@@ -142,72 +214,13 @@ export const UTILITY_MODULES: UtilityModuleSpec[] = [
     canAutoStart: true,
     fields: [
       MODE,
-      {
-        key: "define_by",
-        type: "select",
-        label: "define_by",
-        group: "timing",
-        default: "end",
-        options: [
-          { value: "end", label: "define_by_end" },
-          { value: "duration", label: "define_by_duration" },
-        ],
-      },
-      {
-        key: "target",
-        type: "time",
-        label: "target",
-        group: "timing",
-        default: "",
-        showIf: (c) => !isDuration(c),
-      },
-      {
-        key: "minutes",
-        type: "number",
-        label: "minutes",
-        group: "timing",
-        default: 30,
-        min: 1,
-        max: 1440,
-        showIf: isDuration,
-      },
-      {
-        key: "second_line",
-        type: "select",
-        label: "second_line",
-        group: "display",
-        default: "target",
-        options: [
-          { value: "target", label: "second_line_target" },
-          { value: "clock", label: "second_line_clock" },
-          { value: "both", label: "second_line_both" },
-          { value: "none", label: "second_line_none" },
-        ],
-      },
+      ...TIMING_FIELDS,
       WARNING,
       OVERTIME,
       ...soundPair("start"),
       ...soundPair("five"),
       ...soundPair("one"),
-      {
-        key: "extras_mode",
-        type: "select",
-        label: "extras_mode",
-        group: "sounds",
-        default: "keep",
-        options: [
-          { value: "keep", label: "extras_keep" },
-          { value: "custom", label: "extras_custom" },
-        ],
-      },
-      {
-        key: "extras",
-        type: "extras",
-        label: "extras",
-        group: "sounds",
-        default: [],
-        showIf: (c) => c.extras_mode === "custom",
-      },
+      ...EXTRAS_FIELDS,
       ...END_ACTION,
     ],
   },
@@ -215,13 +228,7 @@ export const UTILITY_MODULES: UtilityModuleSpec[] = [
     id: ModuleEnum.TIMER,
     icon: ICONS.MODULES.TIMER,
     canAutoStart: true,
-    fields: [
-      MODE,
-      { key: "target", type: "time", label: "target", group: "timing", default: "" },
-      WARNING,
-      OVERTIME,
-      ...END_ACTION,
-    ],
+    fields: [MODE, ...TIMING_FIELDS, WARNING, OVERTIME, ...EXTRAS_FIELDS, ...END_ACTION],
   },
   {
     id: ModuleEnum.STOPWATCH,
