@@ -264,6 +264,14 @@ export const KEYS = {
       END_ACTION_MUSIC: `${MODULES_TIMER}.timer_end_data_music`,
       END_ACTION_VIDEO: `${MODULES_TIMER}.timer_end_data_video`,
       END_ACTION_ONLINE_VIDEO: `${MODULES_TIMER}.timer_end_data_online_video`,
+      /** "end" (hora de término, padrão) ou "duration" (duração em minutos). */
+      DEFINE_BY: `${MODULES_TIMER}.define_by`,
+      /** Duração usada em "duration", em minutos. */
+      DURATION_MINUTES: `${MODULES_TIMER}.duration_minutes`,
+      /** Abaixo da contagem: "target" (padrão), "clock", "both" ou "none". */
+      SECOND_LINE: `${MODULES_TIMER}.second_line`,
+      /** Avisos extras: `[{ id, seconds, libraryId, name }]` — tocam faltando `seconds`. */
+      SOUND_EXTRAS: `${MODULES_TIMER}.sound_extras`,
     },
     TIMER_WORSHIP: {
       RUNNING: `${MODULES_TIMER_WORSHIP}.running`,

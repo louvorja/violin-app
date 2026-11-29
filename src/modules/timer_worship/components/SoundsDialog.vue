@@ -6,8 +6,8 @@
     size="md"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <p class="tws-intro">{{ tm("sounds.intro") }}</p>
-    <ul class="tws-list">
+    <p v-if="!extrasOnly" class="tws-intro">{{ tm("sounds.intro") }}</p>
+    <ul v-if="!extrasOnly" class="tws-list">
       <li v-for="cue in WORSHIP_CUES" :key="cue" class="tws-row" :data-testid="`tw-sound-${cue}`">
         <div class="tws-row__head">
           <span class="tws-row__label">{{ tm(LABELS[cue]) }}</span>
@@ -48,7 +48,9 @@
     </ul>
 
     <!-- Avisos a mais, em qualquer tempo, com áudio da Biblioteca de Mídia. -->
-    <h3 class="tws-subtitle">{{ tm("sounds.extras_title") }}</h3>
+    <h3 class="tws-subtitle" :class="{ 'tws-subtitle--first': extrasOnly }">
+      {{ tm("sounds.extras_title") }}
+    </h3>
     <p class="tws-intro">{{ tm("sounds.extras_intro") }}</p>
     <ul v-if="extras.length" class="tws-list">
       <li
@@ -153,7 +155,15 @@ import {
   type WorshipSoundChoice,
 } from "../sounds";
 
-const props = defineProps<{ modelValue: boolean }>();
+const props = defineProps<{
+  modelValue: boolean;
+  /**
+   * Só os avisos extras, sem abertura/5 min/1 min — o Temporizador comum usa
+   * esta janela assim, com a lista dele em `extrasKey`.
+   */
+  extrasOnly?: boolean;
+  extrasKey?: string;
+}>();
 defineEmits<{
   "update:modelValue": [value: boolean];
   preview: [cue: WorshipCue];
@@ -180,13 +190,13 @@ const timeText = reactive<Record<string, string>>({});
 
 function loadChoices(): void {
   for (const cue of WORSHIP_CUES) choices[cue] = getSoundChoice(cue);
-  extras.value = getExtraCues();
+  extras.value = getExtraCues(props.extrasKey);
   for (const key of Object.keys(timeText)) delete timeText[key];
 }
 
 function saveExtras(next: WorshipExtraCue[]): void {
   extras.value = next;
-  setExtraCues(next);
+  setExtraCues(next, props.extrasKey);
 }
 
 /** Novo aviso faltando 10 min (ou 1 min a menos que o último, para não repetir). */
@@ -329,6 +339,10 @@ function useDefault(cue: WorshipCue): void {
   margin: var(--lj-space-7) 0 var(--lj-space-2);
   font-size: var(--lj-text-md);
   font-weight: var(--lj-weight-medium);
+}
+
+.tws-subtitle--first {
+  margin-top: 0;
 }
 
 .tws-row__head--extra {

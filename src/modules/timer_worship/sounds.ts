@@ -145,8 +145,14 @@ export interface WorshipExtraCue {
 /** Limite de um aviso extra: 24 h, como a duração. */
 const MAX_EXTRA_SECONDS = 24 * 60 * 60;
 
-export function getExtraCues(): WorshipExtraCue[] {
-  const raw = $userdata.get<unknown>(KEYS.MODULES.TIMER_WORSHIP.SOUND_EXTRAS, []);
+/**
+ * Os avisos extras moram numa chave por módulo: o Temporizador comum usa a
+ * mesma janela e as mesmas contas, com a lista dele (`KEYS.MODULES.TIMER.SOUND_EXTRAS`).
+ */
+export function getExtraCues(
+  key: string = KEYS.MODULES.TIMER_WORSHIP.SOUND_EXTRAS
+): WorshipExtraCue[] {
+  const raw = $userdata.get<unknown>(key, []);
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((c): c is Record<string, unknown> => typeof c === "object" && c !== null)
@@ -161,9 +167,12 @@ export function getExtraCues(): WorshipExtraCue[] {
     );
 }
 
-export function setExtraCues(cues: WorshipExtraCue[]): void {
+export function setExtraCues(
+  cues: WorshipExtraCue[],
+  key: string = KEYS.MODULES.TIMER_WORSHIP.SOUND_EXTRAS
+): void {
   $userdata.set(
-    KEYS.MODULES.TIMER_WORSHIP.SOUND_EXTRAS,
+    key,
     cues.map((c) => ({ ...c }))
   );
 }

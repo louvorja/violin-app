@@ -119,7 +119,20 @@ export const contextualPages: RibbonPage[] = [
       {
         id: moduleCtxId + "_time",
         title: "ribbon.groups.time",
+        stackedFields: true,
+        compactRows: 2,
         buttons: [
+          {
+            id: `${moduleId}_define_by`,
+            type: "select",
+            optionKey: KEYS.MODULES.TIMER.DEFINE_BY,
+            label: `${modulePath}.ribbon.define_by`,
+            defaultValue: "end",
+            options: [
+              { value: "end", label: `${modulePath}.ribbon.define_by_end` },
+              { value: "duration", label: `${modulePath}.ribbon.define_by_duration` },
+            ],
+          },
           {
             id: `${moduleId}_set_time`,
             type: "action_input",
@@ -127,13 +140,33 @@ export const contextualPages: RibbonPage[] = [
             action: `${moduleId}_set_time`,
             label: `${modulePath}.ribbon.set_time`,
             placeholder: `${modulePath}.ribbon.set_time_placeholder`,
+            dependsOnOption: { path: KEYS.MODULES.TIMER.DEFINE_BY, value: "end" },
           },
           {
-            id: `${moduleId}_show_target_time`,
-            type: "checkbox",
-            optionKey: KEYS.MODULES.TIMER.SHOW_TARGET_TIME,
-            label: `${modulePath}.ribbon.show_target_time`,
-            defaultValue: true,
+            id: `${moduleId}_duration_minutes`,
+            type: "number",
+            optionKey: KEYS.MODULES.TIMER.DURATION_MINUTES,
+            label: `${modulePath}.ribbon.duration_minutes`,
+            defaultValue: 30,
+            min: 1,
+            max: 1440,
+            step: 1,
+            dependsOnOption: { path: KEYS.MODULES.TIMER.DEFINE_BY, value: "duration" },
+          },
+          {
+            // O que vai abaixo da contagem. Substitui a antiga caixinha "Exibir
+            // hora na projeção" (desligada = "Nada").
+            id: `${moduleId}_second_line`,
+            type: "select",
+            optionKey: KEYS.MODULES.TIMER.SECOND_LINE,
+            label: `${modulePath}.ribbon.second_line`,
+            defaultValue: "target",
+            options: [
+              { value: "target", label: `${modulePath}.ribbon.second_line_target` },
+              { value: "clock", label: `${modulePath}.ribbon.second_line_clock` },
+              { value: "both", label: `${modulePath}.ribbon.second_line_both` },
+              { value: "none", label: `${modulePath}.ribbon.second_line_none` },
+            ],
           },
         ],
       },
@@ -173,6 +206,20 @@ export const contextualPages: RibbonPage[] = [
             label: "ribbon.btn.format",
             action: `${moduleId}_toggle_format`,
             color: "#1b4f8a",
+          },
+        ],
+      },
+      {
+        id: moduleCtxId + "_sound",
+        title: "ribbon.groups.sound",
+        buttons: [
+          {
+            // Avisos extras: tocar um áudio da Biblioteca de Mídia faltando X.
+            id: `${moduleId}_sounds`,
+            icon: ICONS.MEDIA.LIBRARY,
+            label: `${modulePath}.ribbon.sounds`,
+            action: `${moduleId}_sounds`,
+            color: "#8e44ad",
           },
         ],
       },
