@@ -52,21 +52,24 @@
           :style="{ height: preview_height + 'px' }"
         >
           <div v-if="isLocalVideo" class="media-video-stage">
-            <video
-              v-show="!videoPreviewFailed"
-              ref="videoPreview"
-              class="media-video-preview"
-              :src="config?.video_src || config?.audio || ''"
-              muted
-              playsinline
-              @error="onVideoPreviewError"
-              @loadedmetadata="syncVideoPreview"
-              @canplay="syncVideoPreview"
-            />
-            <div v-if="videoPreviewFailed" class="media-video-error">
-              <span>{{ $t("projection.video_unavailable") }}</span>
-              <small>{{ $t("projection.video_unavailable_hint") }}</small>
-            </div>
+            <LocalVideoSurface v-if="engineVideo" class="media-video-preview" fit="contain" />
+            <template v-else>
+              <video
+                v-show="!videoPreviewFailed"
+                ref="videoPreview"
+                class="media-video-preview"
+                :src="config?.video_src || config?.audio || ''"
+                muted
+                playsinline
+                @error="onVideoPreviewError"
+                @loadedmetadata="syncVideoPreview"
+                @canplay="syncVideoPreview"
+              />
+              <div v-if="videoPreviewFailed" class="media-video-error">
+                <span>{{ $t("projection.video_unavailable") }}</span>
+                <small>{{ $t("projection.video_unavailable_hint") }}</small>
+              </div>
+            </template>
           </div>
           <l-slide v-else-if="slide" :slide="slideForRenderer" :title="config?.title || ''" />
           <l-fullscreen-player v-if="fullscreen" />
@@ -144,6 +147,7 @@ import LSlide from "@/components/Slide.vue";
 import LPlayer from "@/components/Player.vue";
 import LFullscreenPlayer from "@/components/FullscreenPlayer.vue";
 import YouTubeStage from "./YouTubeStage.vue";
+import LocalVideoSurface from "@/components/LocalVideoSurface.vue";
 import { fullscreenApiAvailable, useFullscreenStage } from "@/helpers/Fullscreen";
 import { LjButton, LjChip, LjPopover, LjProgress, LjSwitch, LjTooltip } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
@@ -154,6 +158,7 @@ import Media from "@/composables/useMedia";
 import PlayerKeyboard from "@/helpers/PlayerKeyboard";
 import Path from "@/helpers/Path";
 import { useAudioPlayback } from "@/composables/useAudioPlayback";
+import { useLocalVideoSession } from "@/composables/useLocalVideoPlayback";
 import Telemetry from "@/helpers/Telemetry";
 
 const { t: i18nT } = useI18n();
@@ -187,6 +192,15 @@ const slideForRenderer = computed(() => slide.value);
 const isLocalVideo = computed(
   () => !!config.value?.video_file && !!config.value?.audio && !config.value?.is_youtube
 );
+const videoSession = useLocalVideoSession();
+/** A prévia usa a textura do mpv quando ele assumiu este arquivo. */
+const engineVideo = computed(() => {
+  if (!isLocalVideo.value) return false;
+  const session = videoSession.value;
+  if (!session.active && !session.pending) return false;
+  const source = config.value?.video_src || config.value?.audio || "";
+  return !!source && session.source === source;
+});
 
 const isYouTube = computed(() => !!config.value?.is_youtube);
 function onVideoPreviewError(event) {

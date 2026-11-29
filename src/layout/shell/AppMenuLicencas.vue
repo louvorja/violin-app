@@ -52,6 +52,12 @@ const libraries = [
     url: "https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs",
   },
   { name: "Electron", version: "41.4", license: "MIT", url: "https://www.electronjs.org" },
+  {
+    name: "electron-libmpv",
+    version: "1.2",
+    license: "MIT",
+    url: "https://github.com/REVENGE977/electron-libmpv",
+  },
   { name: "Express", version: "4.22", license: "MIT", url: "https://expressjs.com" },
   {
     name: "FFmpeg",
@@ -73,6 +79,12 @@ const libraries = [
     version: "2.25",
     license: "BSD-3-Clause",
     url: "https://github.com/gildas-lormeau/zip.js",
+  },
+  {
+    name: "libmpv",
+    version: "runtime",
+    license: "GPL-2.0 / LGPL-2.1",
+    url: "https://mpv.io",
   },
   {
     name: "PDF.js",

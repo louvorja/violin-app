@@ -1457,6 +1457,77 @@ ponta a ponta com a internet real) e `e2e/online-video.electron.spec.js`
 
 ---
 
+## 🎞 Player de vídeo local (libmpv)
+
+O `<video>` do Chromium **morre no primeiro pacote H.264 corrompido** — quadro
+congelado e erro fatal (`VTDecompressionOutputCallback -12909`,
+`Failed to send video packet … is_key_frame=0`) — e não existe flag que o faça
+pular o quadro. Aconteceu num arquivo real de culto (glitch em 0:21 e falha em
+1:40). No desktop, **todo vídeo local** (liturgia, Biblioteca de Mídia, vídeo
+online já baixado) toca pelo **mpv**, que avisa do erro e continua até o fim.
+
+```
+src/composables/useMedia.ts            ← decide e comanda (play/pause/seek/volume)
+  · projectFile / _openVideoFileProjection → pergunta canPlay ao main e põe
+    `engine: true` no payload de FILE_PROJECTION
+  · openAudio → `_engineOwnsAudio` quando o som e a imagem vêm do MESMO arquivo
+  ▼
+src/composables/useLocalVideoPlayback.ts (só a janela principal)
+  · carrega no mpv, acerta play/pausa/seek e publica o relógio em useAudioPlayback
+  ▼
+electron/main/videoEngine/index.js     ← UMA sessão para todas as janelas
+  · libmpv decodifica (hwdec=auto-safe cai para software sozinho)
+  · áudio: mpv só quando imagem e som são o mesmo arquivo; o som sai pelo
+    processo principal (nunca pelas janelas de projeção)
+  ▼
+sharedTexture (IOSurface / D3D / nativePixmap) → preload → canvas
+  · FileProjection, FileProjectionReturn, Operator e a prévia da janela Mídia
+```
+
+- **Uma sessão, várias telas.** O frame sai do main como textura compartilhada e
+  o preload desenha em toda `canvas[data-lj-mpv-surface]` da janela
+  (`src/components/LocalVideoSurface.vue`). O retorno usa a MESMA textura da
+  projeção — sem um segundo decoder por janela.
+- **O som não é projetado.** Continua saindo da máquina do operador. Quando o
+  arquivo é o mesmo, quem toca é o mpv; o player do app passa a ler
+  tempo/duração/pausa dele por um **relógio externo** em `useAudioPlayback`
+  (`beginExternalClock`/`pushExternalClock`), então barra, controle remoto e fim
+  de faixa seguem iguais. Isso é obrigatório: o pipeline do Chromium decodifica
+  a trilha de vídeo **até num `<audio>`** e morria no mesmo ponto.
+- **Trilhas separadas** (YouTube aberto direto, `onlinestream`) continuam no
+  caminho antigo: o mpv, quando usado, faz só a imagem e o elemento de mídia
+  (trilha de áudio isolada) é o relógio. Streaming em arquivo crescente nem
+  entra no motor.
+- **Fallback silencioso.** Sem o addon nativo, sem `libmpv` ou sem textura
+  compartilhada, `videoEngine.canPlay()` responde `false`: nenhuma janela muda
+  de superfície e o `<video>` de sempre assume (web/PWA inclusive).
+- **Onde está o libmpv.** `LJ_LIBMPV_PATH` (build LGPL local/apontado),
+  `<resources>/libmpv/{libmpv.2.dylib,libmpv-2.dll,libmpv.so.2}`, e a
+  instalação do sistema (Homebrew/`/usr/local`, `/usr/lib*`) como alternativa —
+  útil em desenvolvimento, em teste do pacote e para quem já tem o mpv. Sem
+  nenhuma delas, os vídeos continuam funcionando pelo `<video>`. O addon
+  (`electron-libmpv`, Node-API) compila no `npm install` com `node-gyp` — CI e
+  empacotamento precisam do toolchain nativo (Xcode CLT / MSVC / build-essential)
+  e o `.node` sai do asar (`asarUnpack` no `electron-builder.yml`).
+- **Release multi-arquitetura.** O `npm ci` compila o addon na arquitetura do
+  runner; `scripts/electron-before-build.cjs` libera o rebuild na mesma
+  arquitetura e no macOS (clang cruza x64/arm64 e o lipo gera um `.node`
+  universal), mas pula o arm64 cruzado de Linux/Windows, onde não há
+  cross-toolchain. Nesses pacotes o addon é de outra arquitetura, falha ao
+  carregar e o vídeo cai no `<video>`. O cache `bin/` do `@electron/rebuild`
+  fica fora do pacote (`files` no `electron-builder.yml`): com as duas fatias
+  levando cópias idênticas, o merge universal recusava o binário.
+- **Licença**: o mpv padrão é GPL. Distribuir o binário exige um build
+  `--enable-lgpl` (ou revisão jurídica) — o addon `electron-libmpv` em si é MIT.
+
+Arquivos: `electron/main/videoEngine/index.js`, `electron/preload.cjs`,
+`src/helpers/LocalVideoEngine.ts`, `src/composables/useLocalVideoPlayback.ts`,
+`src/composables/useAudioPlayback.ts` (relógio externo),
+`src/components/LocalVideoSurface.vue`, `src/views/FileProjection*.vue`,
+`src/views/Operator.vue` e `src/modules/media/components/Index.vue`.
+
+---
+
 ## 🌐 Projeção de URL (item Site da liturgia)
 
 O item de liturgia do tipo Site deixa de abrir o navegador do sistema e ocupa

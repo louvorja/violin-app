@@ -17,27 +17,30 @@
     <!-- Vídeo de arquivo: substitui os slides antigos enquanto a mídia está no ar. -->
     <div v-if="videoActive" class="op-video">
       <div class="op-video-frame">
-        <video
-          v-show="!videoFailed"
-          ref="videoRef"
-          :src="videoUrl"
-          class="op-video-media"
-          muted
-          playsinline
-          preload="auto"
-          @loadedmetadata="onVideoReady"
-          @canplay="onVideoReady"
-          @seeked="onVideoSeeked"
-          @playing="onVideoPlaying"
-          @waiting="onVideoBuffering"
-          @stalled="onVideoBuffering"
-          @error="onVideoError"
-        />
-        <div v-if="videoFailed" class="op-video-error">
-          <span>{{ t("shell.operator_video_error") }}</span>
-          <small v-if="videoFailure">{{ t(VIDEO_FAILURE_HINT[videoFailure]) }}</small>
-          <small>{{ videoTitle || "—" }}</small>
-        </div>
+        <LocalVideoSurface v-if="videoEngine" class="op-video-media" fit="contain" />
+        <template v-else>
+          <video
+            v-show="!videoFailed"
+            ref="videoRef"
+            :src="videoUrl"
+            class="op-video-media"
+            muted
+            playsinline
+            preload="auto"
+            @loadedmetadata="onVideoReady"
+            @canplay="onVideoReady"
+            @seeked="onVideoSeeked"
+            @playing="onVideoPlaying"
+            @waiting="onVideoBuffering"
+            @stalled="onVideoBuffering"
+            @error="onVideoError"
+          />
+          <div v-if="videoFailed" class="op-video-error">
+            <span>{{ t("shell.operator_video_error") }}</span>
+            <small v-if="videoFailure">{{ t(VIDEO_FAILURE_HINT[videoFailure]) }}</small>
+            <small>{{ videoTitle || "—" }}</small>
+          </div>
+        </template>
       </div>
       <div class="op-video-caption">
         <span class="op-video-badge">{{ t("shell.operator_video") }}</span>
@@ -108,6 +111,7 @@ import { applyVideoState } from "@/helpers/VideoSync";
 import { useYouTubeEmbed } from "@/composables/useYouTubeEmbed";
 import { VideoStateGate } from "@/helpers/VideoStateVersion";
 import { readMusicPresentationPacket } from "@/presentation/MusicPresentationPacket";
+import LocalVideoSurface from "@/components/LocalVideoSurface.vue";
 
 const { t } = useI18n();
 const root = ref(null);
@@ -136,6 +140,7 @@ function retireCanonical(session) {
 const videoActive = ref(false);
 const videoUrl = ref("");
 const videoTitle = ref("");
+const videoEngine = ref(false);
 const videoFailed = ref(false);
 const videoFailure = ref(null);
 const videoRef = ref(null);
@@ -184,6 +189,7 @@ function activateYoutube(payload) {
   revokeVideoObjectUrl();
   videoActive.value = false;
   videoFailed.value = false;
+  videoEngine.value = false;
   slides.value = [];
   progress.value = 0;
   title.value = payload.title || "";
@@ -231,6 +237,7 @@ async function activateVideo(payload) {
   videoTitle.value = payload?.title || "";
   title.value = videoTitle.value;
   videoFailed.value = false;
+  videoEngine.value = payload?.engine === true;
   videoActive.value = payload?.type === "video" && !!url;
   await nextTick();
   if (videoActive.value) prepareVideo();
@@ -319,6 +326,7 @@ function applySlidesData(payload) {
   revokeVideoObjectUrl();
   videoActive.value = false;
   videoFailed.value = false;
+  videoEngine.value = false;
   slides.value = payload.slides || [];
   if (!canonicalSelection) {
     title.value = payload.title || "";
@@ -353,6 +361,7 @@ useBroadcastListener(BROADCAST_TYPE.FILE_PROJECTION, (payload) => {
     revokeVideoObjectUrl();
     videoActive.value = false;
     videoFailed.value = false;
+    videoEngine.value = false;
     slides.value = [];
     progress.value = 0;
     title.value = payload?.title || "";
@@ -392,6 +401,7 @@ useBroadcastListener(BROADCAST_TYPE.MEDIA_CLOSE, () => {
   revokeVideoObjectUrl();
   videoActive.value = false;
   videoFailed.value = false;
+  videoEngine.value = false;
   videoUrl.value = "";
   videoTitle.value = "";
 });

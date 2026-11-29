@@ -99,6 +99,7 @@ import stopwatchModule from "@/modules/stopwatch/state";
 import { createDrawProjection } from "@/modules/draw/projection";
 import { handleProjectionStateRequest } from "@/helpers/ProjectionStateRequests";
 import { listenForVideoStateRequests } from "@/helpers/VideoStateRequest";
+import { startLocalVideoPlayback } from "@/composables/useLocalVideoPlayback";
 import { BiblePresentationAuthority } from "@/presentation/BiblePresentationState";
 import { ModulePresentationAuthority } from "@/presentation/ModulePresentationState";
 import { nextOverlayEpoch } from "@/presentation/OverlayVisibilityState";
@@ -704,6 +705,9 @@ $storage.hydrate().then(async () => {
   if (!isAuxiliaryRenderer) {
     Shortcuts.init();
     PlayerMediaSession.init();
+    // Vídeo local pelo mpv: só a janela principal conduz o motor; as
+    // auxiliares apenas registram a `canvas` delas no preload.
+    startLocalVideoPlayback();
     app.onUnmount(() => {
       Shortcuts.destroy();
       PlayerMediaSession.destroy();

@@ -83,6 +83,7 @@ const httpServer = require("./main/httpServer/index.js");
 const devices = require("./main/devices.js");
 const youtubeReferer = require("./main/youtubeReferer.js");
 const onlineVideo = require("./main/onlineVideo/index.js");
+const videoEngine = require("./main/videoEngine/index.js");
 const shortcuts = require("./main/shortcuts.js");
 const updater = require("./main/updater.js");
 const updateChannel = require("./main/updateChannel.js");
@@ -1444,6 +1445,7 @@ app.on("will-quit", () => {
   cpuProfileCapture.cancel();
   shortcuts.disable();
   powerBlocker.stop();
+  try { videoEngine.destroy(); } catch (_) { /* ignore */ }
   if (appTray) {
     try { appTray.destroy(); } catch (_) { /* ignore */ }
     appTray = null;
@@ -1857,6 +1859,11 @@ onlineVideo.registerIpc(ipcMain);
 // Quadros de áudio que o Chromium recusa, trocados por silêncio (audioRepair:*)
 // ---------------------------------------------------------------------------
 require("./main/audioRepair/index.js").registerIpc(ipcMain, protocolModule.localPathFromUrl);
+
+// ---------------------------------------------------------------------------
+// Vídeo local pelo libmpv, com textura compartilhada (videoEngine:*)
+// ---------------------------------------------------------------------------
+videoEngine.registerIpc();
 
 // ---------------------------------------------------------------------------
 // IPC handlers de displays e janelas (D4)

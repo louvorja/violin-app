@@ -20,6 +20,7 @@ export const ALLOWED_INSTALL_SCRIPT_PACKAGES = Object.freeze([
   "node_modules/@posthog/cli",
   "node_modules/core-js",
   "node_modules/electron",
+  "node_modules/electron-libmpv",
   "node_modules/electron-winstaller",
   "node_modules/esbuild",
   "node_modules/fsevents",

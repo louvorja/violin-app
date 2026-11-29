@@ -22,6 +22,11 @@ files:
   - public/ico/**/*
   # O splash usa os mesmos tokens de cor do renderer antes do app montar.
   - src/assets/styles/tokens.css
+  # `@electron/rebuild` guarda um cache por arquitetura em
+  # node_modules/electron-libmpv/bin/ e ele é idêntico nas duas fatias do app
+  # universal — o lipo recusa binários Mach-O com o mesmo SHA. Em runtime só
+  # build/Release/electron-libmpv.node é carregado.
+  - "!node_modules/electron-libmpv/bin/**"
 
 # Arquivos compartilhados entre o main process e o renderer process (copiados para o asar e para o build final)
 extraResources: [
@@ -36,8 +41,13 @@ extraResources: [
 # Os PNGs do logo precisam ficar fora do asar para que o BrowserWindow
 # possa carregá-los pelo path em runtime (Electron lê PNG bem do asar
 # normalmente, mas mantemos unpacked como precaução cross-platform).
+# O addon do player de vídeo (libmpv) é binário nativo e também não pode ser
+# lido de dentro do asar. O `libmpv` em si (dylib/dll/so) vai em
+# `Resources/libmpv/` pelo pipeline de build de cada plataforma — ver
+# docs/architecture.md, "Player de vídeo local".
 asarUnpack:
   - public/ico/**/*
+  - node_modules/electron-libmpv/**/*
 
 # Locales do Chromium — o app fala PT e ES; sem este filtro entram ~660 idiomas
 # (com variantes de gênero), ~47 MB só de .lproj/.pak
@@ -57,6 +67,12 @@ electronLanguages:
 
 # Compressão máxima para reduzir tamanho do instalador
 compression: maximum
+
+# Rebuild de dependências nativas por arquitetura. O hook libera tudo na
+# arquitetura do próprio runner e no macOS (clang compila x64 em arm64), mas
+# pula o arm64 cruzado de Linux/Windows — ver scripts/electron-before-build.cjs
+# e a nota em docs/architecture.md ("Player de vídeo local").
+beforeBuild: scripts/electron-before-build.cjs
 
 # Empacotar em asar (melhor performance e segurança)
 asar: true

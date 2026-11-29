@@ -14,31 +14,39 @@
               alt=""
             />
             <template v-else-if="fileProjection.type === 'video'">
-              <video
-                v-show="!videoFailed"
-                ref="videoRef"
-                :src="fileProjection.url"
+              <LocalVideoSurface
+                v-if="fileProjection.engine"
                 class="return-file-projection__media"
                 :style="{ backgroundColor: wpColor }"
-                muted
-                playsinline
-                preload="auto"
-                @loadedmetadata="onVideoReady"
-                @canplay="onVideoReady"
-                @seeked="onVideoSeeked"
-                @playing="onVideoPlaying"
-                @waiting="onVideoBuffering"
-                @stalled="onVideoBuffering"
-                @error="onVideoError"
+                fit="contain"
               />
-              <div v-if="videoFailed" class="video-unavailable">
-                <span class="video-unavailable__title">
-                  {{ $t("projection.video_unavailable") }}
-                </span>
-                <span v-if="videoFailure" class="video-unavailable__hint">
-                  {{ $t(VIDEO_FAILURE_HINT[videoFailure]) }}
-                </span>
-              </div>
+              <template v-else>
+                <video
+                  v-show="!videoFailed"
+                  ref="videoRef"
+                  :src="fileProjection.url"
+                  class="return-file-projection__media"
+                  :style="{ backgroundColor: wpColor }"
+                  muted
+                  playsinline
+                  preload="auto"
+                  @loadedmetadata="onVideoReady"
+                  @canplay="onVideoReady"
+                  @seeked="onVideoSeeked"
+                  @playing="onVideoPlaying"
+                  @waiting="onVideoBuffering"
+                  @stalled="onVideoBuffering"
+                  @error="onVideoError"
+                />
+                <div v-if="videoFailed" class="video-unavailable">
+                  <span class="video-unavailable__title">
+                    {{ $t("projection.video_unavailable") }}
+                  </span>
+                  <span v-if="videoFailure" class="video-unavailable__hint">
+                    {{ $t(VIDEO_FAILURE_HINT[videoFailure]) }}
+                  </span>
+                </div>
+              </template>
             </template>
             <template v-else-if="fileProjection.type === 'youtube'">
               <div v-show="!ytFailed" ref="ytContainer" class="return-file-projection__youtube" />
@@ -76,6 +84,7 @@ import { createTransitionContext } from "@/config/Transitions";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import Broadcast from "@/helpers/Broadcast";
 import OverlayRenderer from "@/components/OverlayRenderer.vue";
+import LocalVideoSurface from "@/components/LocalVideoSurface.vue";
 import {
   FileProjectionState,
   VideoMediaState,
@@ -123,6 +132,7 @@ const fileProjection = reactive<FileProjectionState>({
   title: "",
   page: 1,
   totalPages: 0,
+  engine: false,
 });
 
 /** Identidade da mídia na cena — a página do PDF fica de fora para re-render
@@ -343,6 +353,7 @@ async function _activateProjection(p: FileProjectionState): Promise<void> {
   fileProjection.title = p.title || "";
   fileProjection.playback_id = p.playback_id;
   fileProjection.backward = p.backward === true;
+  fileProjection.engine = p.engine === true;
   videoStateGate.begin(p.playback_id);
   beginPlayback(p.playback_id, previousPlaybackId, p.type === "video", resolved.diagnostics);
   Telemetry.setRuntimeContext({ playback_id: p.playback_id ?? null });

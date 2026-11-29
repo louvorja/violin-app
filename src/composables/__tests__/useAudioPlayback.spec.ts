@@ -631,3 +631,48 @@ it("music_media_ready registra elapsed_ms relativo ao início do carregamento do
   audio.reset();
   vi.useRealTimers();
 });
+
+describe("useAudioPlayback relógio externo (vídeo local pelo mpv)", () => {
+  beforeEach(() => {
+    audio.reset();
+    vi.clearAllMocks();
+  });
+
+  it("publica tempo, duração e pausa do mpv nos mesmos refs do elemento", () => {
+    const cb = vi.fn();
+    const off = audio.onTimeUpdate(cb);
+
+    audio.beginExternalClock();
+    audio.pushExternalClock({ currentTime: 12.5, duration: 100, paused: false }, true);
+
+    expect(audio.currentTime.value).toBe(12.5);
+    expect(audio.duration.value).toBe(100);
+    expect(audio.progress.value).toBe(12.5);
+    expect(audio.isPaused.value).toBe(false);
+    expect(cb).toHaveBeenCalledWith(12.5, 100);
+
+    off();
+    audio.endExternalClock();
+  });
+
+  it("não mexe no relógio depois de encerrar o modo externo", () => {
+    audio.beginExternalClock();
+    audio.endExternalClock();
+
+    audio.pushExternalClock({ currentTime: 30, duration: 100, paused: true }, true);
+
+    expect(audio.currentTime.value).toBe(0);
+    expect(audio.duration.value).toBe(0);
+  });
+
+  it("reset() volta ao relógio do elemento", () => {
+    audio.beginExternalClock();
+    audio.pushExternalClock({ currentTime: 8, duration: 80, paused: false }, true);
+
+    audio.reset();
+    audio.pushExternalClock({ currentTime: 20, duration: 80, paused: false }, true);
+
+    expect(audio.currentTime.value).toBe(0);
+    expect(audio.isPaused.value).toBe(true);
+  });
+});

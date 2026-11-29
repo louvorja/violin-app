@@ -57,6 +57,47 @@ declare global {
     appPath: string;
   }
 
+  /** Estado de uma sessão do player local (libmpv). */
+  interface VideoEngineSession {
+    url: string;
+    playbackId: string;
+    time: number;
+    duration: number;
+    paused: boolean;
+    loaded: boolean;
+    failed: boolean;
+    /** O mpv também toca o som (vídeo e áudio no mesmo arquivo). */
+    withAudio: boolean;
+  }
+
+  interface VideoEngineStatus {
+    supported: boolean;
+    ready: boolean;
+    session: VideoEngineSession | null;
+    backend: { backend: string; sharedTexture: boolean; libmpvPath: string } | null;
+  }
+
+  interface VideoEngineLoad {
+    url: string;
+    playbackId?: string;
+    startTime?: number;
+    paused?: boolean;
+    withAudio?: boolean;
+    volume?: number;
+  }
+
+  interface VideoEngineLoadResult {
+    ok: boolean;
+    reason?: string;
+  }
+
+  interface VideoEngineEvent {
+    type: "loaded" | "ended";
+    duration?: number;
+    reason?: string;
+    error?: string;
+  }
+
   /**
    * Resultado de toda operação Canva. NUNCA traz credencial nem token — só o
    * motivo da falha, porque o Electron repassa ao renderer apenas
@@ -157,6 +198,17 @@ declare global {
     };
     presentation?: {
       setMediaActive: (active: boolean) => void;
+    };
+    videoEngine?: {
+      /** `sharedTexture` disponível no preload; sem ele o motor não é usado. */
+      frames: boolean;
+      status: () => Promise<VideoEngineStatus>;
+      canPlay: (url: string) => Promise<boolean>;
+      load: (payload: VideoEngineLoad) => Promise<VideoEngineLoadResult>;
+      command: (action: string, value?: number) => void;
+      attach: () => void;
+      detach: () => void;
+      onEvent: (cb: (payload: VideoEngineEvent) => void) => () => void;
     };
     telemetry?: {
       systemInfo?: () => Promise<

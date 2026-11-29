@@ -21,6 +21,102 @@
 const { contextBridge, ipcRenderer } = require("electron");
 const { webUtils } = require("electron");
 
+// `sharedTexture` só existe no Electron 41+. O require é tolerante para o
+// preload não derrubar a janela numa versão antiga (o motor de vídeo fica
+// indisponível e o app mostra `<video>` como sempre).
+let sharedTexture = null;
+try {
+  ({ sharedTexture } = require("electron"));
+} catch {
+  sharedTexture = null;
+}
+
+/**
+ * Desenho dos frames do libmpv nas `canvas` da janela.
+ *
+ * O receptor roda NESTE mundo (isolado) e a `VideoFrame` não atravessa o
+ * contextBridge. Por isso o preload procura a `canvas` no DOM compartilhado e
+ * desenha ele mesmo — a página só posiciona e dimensiona o elemento. Foi
+ * validado com contextIsolation ligado: o desenho funciona e o overlay da
+ * projeção continua por cima.
+ */
+const videoEngineSurfaces = {
+  refs: 0,
+  ready: false,
+};
+
+function _videoEngineDraw(frame) {
+  const canvases = document.querySelectorAll("canvas[data-lj-mpv-surface]");
+  if (!canvases.length) return;
+  const frameWidth = frame.displayWidth || frame.codedWidth;
+  const frameHeight = frame.displayHeight || frame.codedHeight;
+  if (!frameWidth || !frameHeight) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  for (const canvas of canvases) {
+    const cssWidth = canvas.clientWidth;
+    const cssHeight = canvas.clientHeight;
+    if (!cssWidth || !cssHeight) continue;
+    const width = Math.max(1, Math.round(cssWidth * dpr));
+    const height = Math.max(1, Math.round(cssHeight * dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) continue;
+    const fit = canvas.dataset.ljMpvFit === "cover" ? "cover" : "contain";
+    const scale =
+      fit === "cover"
+        ? Math.max(width / frameWidth, height / frameHeight)
+        : Math.min(width / frameWidth, height / frameHeight);
+    const drawWidth = frameWidth * scale;
+    const drawHeight = frameHeight * scale;
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(
+      frame,
+      (width - drawWidth) / 2,
+      (height - drawHeight) / 2,
+      drawWidth,
+      drawHeight
+    );
+  }
+}
+
+function _videoEngineRegisterReceiver() {
+  if (videoEngineSurfaces.ready) return;
+  if (!sharedTexture || typeof sharedTexture.setSharedTextureReceiver !== "function") return;
+  videoEngineSurfaces.ready = true;
+  sharedTexture.setSharedTextureReceiver(async (data) => {
+    const imported = data && data.importedSharedTexture;
+    if (!imported) return;
+    let frame = null;
+    try {
+      if (!videoEngineSurfaces.refs) return;
+      frame = imported.getVideoFrame();
+      _videoEngineDraw(frame);
+    } catch (error) {
+      console.warn("[videoEngine] desenho falhou:", error?.message || error);
+    } finally {
+      try {
+        if (frame) frame.close();
+      } catch {
+        /* ignore */
+      }
+      try {
+        imported.release();
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+}
+
+try {
+  _videoEngineRegisterReceiver();
+} catch (error) {
+  console.warn("[videoEngine] receptor de textura indisponível:", error?.message || error);
+}
+
 const HTTP_RENDERER_RESPONSE_CHANNEL = "http:renderer-response";
 /**
  * Prefixos de `requestId` que o renderer pode devolver.
@@ -106,6 +202,42 @@ contextBridge.exposeInMainWorld("louvorjaApi", {
   presentation: {
     setMediaActive: (active) => {
       if (typeof active === "boolean") ipcRenderer.send("presentation:media-active", active);
+    },
+  },
+
+  /**
+   * Player de vídeo local (libmpv) — só imagem; o som continua no player do app.
+   * A `canvas` marcada com `data-lj-mpv-surface` recebe os frames.
+   */
+  videoEngine: {
+    /** A textura compartilhada existe neste Electron (sem ela não há desenho). */
+    frames: !!sharedTexture && typeof sharedTexture.setSharedTextureReceiver === "function",
+    /** `{ supported, ready, session, backend }` — usado para decidir o surface. */
+    status: () => ipcRenderer.invoke("videoEngine:status"),
+    /** O arquivo por trás desta URL pode ser aberto pelo mpv? */
+    canPlay: (url) =>
+      typeof url === "string" ? ipcRenderer.invoke("videoEngine:canPlay", url) : Promise.resolve(false),
+    /** Carrega o arquivo. `{ url, playbackId, startTime, paused }`. */
+    load: (payload) => ipcRenderer.invoke("videoEngine:load", payload),
+    /** `play` | `pause` | `seek` (value em segundos) | `rate` | `stop`. */
+    command: (action, value) => {
+      if (typeof action !== "string") return;
+      ipcRenderer.send("videoEngine:command", { action, value });
+    },
+    /** Registra esta janela como destino dos frames. */
+    attach: () => {
+      videoEngineSurfaces.refs += 1;
+      if (videoEngineSurfaces.refs === 1) ipcRenderer.send("videoEngine:attach");
+    },
+    detach: () => {
+      videoEngineSurfaces.refs = Math.max(0, videoEngineSurfaces.refs - 1);
+      if (videoEngineSurfaces.refs === 0) ipcRenderer.send("videoEngine:detach");
+    },
+    onEvent: (cb) => {
+      if (typeof cb !== "function") return () => {};
+      const handler = (_event, payload) => cb(payload);
+      ipcRenderer.on("videoEngine:event", handler);
+      return () => ipcRenderer.off("videoEngine:event", handler);
     },
   },
 

@@ -105,6 +105,7 @@ export default [
       "vitest.config.js",
       "scripts/**/*.mjs",
       "scripts/**/*.js",
+      "scripts/**/*.cjs",
       "config/**/*.js",
       "config/**/*.cjs",
     ],

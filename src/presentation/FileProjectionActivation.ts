@@ -23,6 +23,7 @@ export function readFileActivation(value: unknown): FileActivation | null {
       (raw.totalPages !== undefined &&
         (!Number.isSafeInteger(raw.totalPages) || (raw.totalPages as number) < 1)) ||
       (raw.backward !== undefined && typeof raw.backward !== "boolean") ||
+      (raw.engine !== undefined && typeof raw.engine !== "boolean") ||
       (raw.heic !== undefined && typeof raw.heic !== "boolean")) return null;
   if (raw.libRef !== undefined) {
     if (!raw.libRef || typeof raw.libRef !== "object" || Array.isArray(raw.libRef)) return null;
@@ -40,6 +41,7 @@ export function readFileActivation(value: unknown): FileActivation | null {
     ...(typeof raw.page === "number" ? { page: raw.page } : {}),
     ...(typeof raw.totalPages === "number" ? { totalPages: raw.totalPages } : {}),
     ...(raw.backward === true ? { backward: true } : {}),
+    ...(raw.engine === true ? { engine: true } : {}),
     ...(raw.heic === true ? { heic: true } : {}),
     ...(raw.libRef ? { libRef: raw.libRef as FileProjectionState["libRef"] } : {}),
   };

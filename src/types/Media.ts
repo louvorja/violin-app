@@ -83,6 +83,12 @@ export interface FileProjectionState {
   libRef?: { table?: string; id: string };
   /** HEIC/HEIF validado pelo emissor; cada janela converte seus próprios bytes. */
   heic?: boolean;
+  /**
+   * O vídeo deve ser exibido pelo motor libmpv (textura compartilhada), não
+   * pelo `<video>`. Decidido pela janela principal ao projetar: só vale quando
+   * o arquivo local existe para o mpv abrir.
+   */
+  engine?: boolean;
 }
 
 export interface MediaFile {

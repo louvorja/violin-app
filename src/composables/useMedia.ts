@@ -57,6 +57,11 @@ import {
 import { nextFileProjectionEpoch } from "@/presentation/FileProjectionActivation";
 import { audioFailure } from "@/helpers/AudioFailure";
 import { prepareLocalMediaAudio } from "@/helpers/AudioPacketScan";
+import LocalVideoEngine from "@/helpers/LocalVideoEngine";
+import {
+  localVideoEngineOwnsAudio,
+  restartLocalVideoPlayback,
+} from "@/composables/useLocalVideoPlayback";
 import {
   mediaSourceDetails,
   mediaElementDetails,
@@ -163,6 +168,12 @@ let _audioLoadEpoch = 0;
 // Troca de modo em andamento: a faixa antiga segue tocando até a nova assumir,
 // e chegar ao fim dela não é motivo para encerrar a música.
 let _switchingMode = false;
+/**
+ * O vídeo atual toca pelo mpv, som incluído: o elemento de mídia do renderer
+ * não entra (o pipeline do Chromium morre no mesmo pacote corrompido mesmo
+ * para áudio). Ver `localVideoEngineOwnsAudio`.
+ */
+let _engineOwnsAudio = false;
 
 /** Música personalizada como o player a recebe: os slides do cantado e até duas faixas. */
 export interface CustomSongSource {
@@ -852,7 +863,13 @@ async function _openVideoFileProjection(
   if (_isYouTube()) _self.close(true, true, true, true);
   const stageEpoch = _stageEpoch;
 
-  const payload = { url, type: "video", title, stage_epoch: projectionEpoch };
+  const payload: Record<string, unknown> = {
+    url,
+    type: "video",
+    title,
+    stage_epoch: projectionEpoch,
+  };
+  if (await LocalVideoEngine.canPlay(url)) payload.engine = true;
   try {
     localStorage.setItem(KEYS.PROJECTION.LJ_FILE_PROJECTION, JSON.stringify(payload));
     localStorage.removeItem(KEYS.PROJECTION.LJ_YOUTUBE_PROJECTION);
@@ -2579,12 +2596,20 @@ const _self = {
     const effectiveVideoAudioUrl =
       projection.type === "video" ? videoAudioUrl || projection.url : undefined;
     const stageEpoch = _nextStageEpoch();
+    /* O motor lê o arquivo local direto, sem passar pelo protocolo: a
+     * conferência de pacotes de áudio (e a espera dela) só faz sentido para
+     * quem vai tocar pelo `<video>`. */
+    let engineVideo = false;
+    if (projection.type === "video") {
+      engineVideo = await LocalVideoEngine.canPlay(projection.url);
+      if (stageEpoch !== _stageEpoch) return false;
+    }
     /* Antes de qualquer janela ler o arquivo: a partir do registro, o protocolo
        só entrega áudio já conferido (ver AudioPacketScan). */
     const audioChecked =
       projection.type === "video"
         ? Promise.all([
-            prepareLocalMediaAudio(projection.url),
+            ...(engineVideo ? [] : [prepareLocalMediaAudio(projection.url)]),
             ...(effectiveVideoAudioUrl && effectiveVideoAudioUrl !== projection.url
               ? [prepareLocalMediaAudio(effectiveVideoAudioUrl)]
               : []),
@@ -2618,8 +2643,15 @@ const _self = {
       await audioChecked;
       if (stageEpoch !== _stageEpoch) return false;
     }
+    /* Vídeo local com arquivo no disco toca pelo mpv (tolerante a pacotes
+     * corrompidos). As janelas recebem a textura compartilhada; o `<video>`
+     * fica para fontes que o motor não abre. */
+    let enginePayload: typeof projection & { engine?: boolean } = projection;
+    if (engineVideo) {
+      enginePayload = { ...projection, engine: true };
+    }
     try {
-      localStorage.setItem(KEYS.PROJECTION.LJ_FILE_PROJECTION, JSON.stringify(projection));
+      localStorage.setItem(KEYS.PROJECTION.LJ_FILE_PROJECTION, JSON.stringify(enginePayload));
       localStorage.removeItem(KEYS.PROJECTION.LJ_YOUTUBE_PROJECTION);
     } catch {
       /* cache de reabertura opcional */
@@ -2630,7 +2662,7 @@ const _self = {
       Telemetry.captureException(error, { operation: "file_projection_open" });
     }
     if (stageEpoch !== _stageEpoch) return false;
-    $broadcast.send(BROADCAST_TYPE.FILE_PROJECTION, projection);
+    $broadcast.send(BROADCAST_TYPE.FILE_PROJECTION, enginePayload);
     if (projection.type === "video" && effectiveVideoAudioUrl) {
       await this.openAudio(
         {
@@ -2787,6 +2819,8 @@ const _self = {
   ): Promise<void> {
     PlayerKeyboard.claim();
     params = _openParams(params);
+    /** Vídeo local com som no mesmo arquivo: imagens e áudio pelo mpv. */
+    let engineOwnsAudio = false;
     _closeAlbumForPresentation();
     const stageEpoch = preserveProjectionStage ? _stageEpoch : _nextStageEpoch();
     if (!preserveProjectionStage) {
@@ -2812,11 +2846,27 @@ const _self = {
       if (stageEpoch !== _stageEpoch) return;
     }
     if (params.url) {
-      await Promise.all([
-        prepareLocalMediaAudio(params.url),
-        prepareLocalMediaAudio(params.videoUrl),
-      ]);
-      if (stageEpoch !== _stageEpoch) return;
+      const videoRequest = params.mediaType === "video";
+      if (videoRequest) {
+        try {
+          engineOwnsAudio = await localVideoEngineOwnsAudio(
+            params.videoUrl || params.url,
+            params.url
+          );
+        } catch {
+          engineOwnsAudio = false;
+        }
+        if (stageEpoch !== _stageEpoch) return;
+      }
+      /* O mpv lê o arquivo local direto; a conferência de pacotes de áudio é
+       * do protocolo, usada só pelo caminho do `<video>`/elemento. */
+      if (!engineOwnsAudio) {
+        await Promise.all([
+          prepareLocalMediaAudio(params.url),
+          prepareLocalMediaAudio(params.videoUrl),
+        ]);
+        if (stageEpoch !== _stageEpoch) return;
+      }
     }
     const playback_id = params.playbackId || _newPlaybackId();
     const audioMode = params.mode || "audio";
@@ -2837,11 +2887,12 @@ const _self = {
 
     _audio.stop();
     this.clearVariables();
+    _engineOwnsAudio = params.mediaType === "video" && engineOwnsAudio;
     // `id_music` é sempre acervo; `fromCollection` marca o áudio de uma
     // coletânea personalizada aberto sem slides. Arquivo avulso continua com
     // nome de arquivo.
     _acervoPlayback = params.id_music != null || params.fromCollection === true;
-    _audio.setElementKind(params.mediaType === "video" ? "video" : "audio");
+    _audio.setElementKind(params.mediaType === "video" && !_engineOwnsAudio ? "video" : "audio");
     _setPlaybackContext(playbackContext);
     // Sinal para módulos como Som de Fundo (auto-pausa).
     $appdata.set(KEYS.MODULES.MEDIA.IS_PLAYING, true);
@@ -2889,7 +2940,18 @@ const _self = {
       _audio.setVolume(volume as number);
       _audio.getElement().currentTime = 0;
 
-      _loadAudioSrc(audioUrl, null, () => {});
+      if (_engineOwnsAudio) {
+        /* Relógio e som são do mpv; o player do app só espelha o estado.
+         * O spinner de carga é desta janela: o mpv já assumiu o arquivo (o
+         * `<video>`/XHR não vai rodar para limpar o flag). */
+        $appdata.set(KEYS.MODULES.MEDIA.LOADING, false);
+        _audio.beginExternalClock();
+        _self.pause(false);
+        // Mesmo arquivo de novo (repetir item): recarrega do começo.
+        restartLocalVideoPlayback();
+      } else {
+        _loadAudioSrc(audioUrl, null, () => {});
+      }
       /* `minimized: false` pede o player À MOSTRA (Biblioteca). Sem a
        * preferência, mantém o comportamento antigo de miniaturizar. */
       if (params.minimized === false) this.maximize();
@@ -3303,6 +3365,7 @@ const _self = {
 
   clearVariables(): void {
     ++_audioLoadEpoch;
+    _engineOwnsAudio = false;
     const cancelMetadataWait = _cancelMusicMetadataWait;
     _cancelMusicMetadataWait = null;
     cancelMetadataWait?.();
@@ -3437,6 +3500,14 @@ const _self = {
         value: time,
         playback_id: _activePlayback?.playback_id,
       });
+    } else if (_engineOwnsAudio) {
+      LocalVideoEngine.command("seek", Math.max(0, time));
+      // A barra acompanha o pedido antes do próximo tick do mpv.
+      _audio.pushExternalClock(
+        { currentTime: time, duration: _audio.duration.value, paused: _audio.isPaused.value },
+        true
+      );
+      _broadcastVideoState(time);
     } else {
       _audio.seekTo(time);
       _broadcastVideoState(time);
@@ -3456,6 +3527,8 @@ const _self = {
         value: newTime,
         playback_id: _activePlayback?.playback_id,
       });
+    } else if (_engineOwnsAudio) {
+      this.goToTime(Math.max(0, _audio.currentTime.value + time));
     } else if (
       _audio.duration.value > 0 &&
       Number.isFinite(_audio.duration.value) &&
@@ -3493,6 +3566,20 @@ const _self = {
         $appdata.set(KEYS.MODULES.MEDIA.CONFIG.IS_PAUSED, false);
         _audio.isPaused.value = false;
       }
+      _broadcastMediaState();
+      if (bool) _stopMediaStateTimer();
+      else _startMediaStateTimer();
+      if (callback) callback();
+      return;
+    }
+
+    if (_engineOwnsAudio) {
+      /* Vídeo local pelo mpv: o elemento de mídia não tem fonte — play/pause
+       * são do mpv, e o estado da UI muda no pedido (como no fade). */
+      $appdata.set(KEYS.MODULES.MEDIA.CONFIG.IS_PAUSED, bool);
+      _audio.isPaused.value = bool;
+      LocalVideoEngine.command(bool ? "pause" : "play");
+      _broadcastVideoState();
       _broadcastMediaState();
       if (bool) _stopMediaStateTimer();
       else _startMediaStateTimer();
@@ -3609,6 +3696,7 @@ const _self = {
     // Arrastar até o zero também silencia: desfazer volta ao volume de antes do arrasto, não a 1%.
     if (val <= 0 && _volumeChange.from > 0) _volumeBeforeMute = _volumeChange.from;
     _audio.setVolume(val);
+    if (_engineOwnsAudio) LocalVideoEngine.command("volume", val);
     Telemetry.breadcrumb?.(
       "media_volume_changed",
       {

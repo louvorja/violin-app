@@ -185,6 +185,17 @@ export default {
     return api?.presentation ?? null;
   },
 
+  /**
+   * Player de vídeo local por libmpv. Quando imagem e som vêm do mesmo
+   * arquivo, o próprio mpv toca o som; as janelas de projeção continuam mudas.
+   * null no browser/PWA e em builds sem o addon nativo.
+   *
+   * @returns {{ frames: boolean, status, canPlay, load, command, attach, detach, onEvent } | null}
+   */
+  get videoEngine() {
+    return api?.videoEngine ?? null;
+  },
+
   /** Conferência do áudio de vídeos locais (ver AudioPacketScan). */
   get audioRepair() {
     return api?.audioRepair ?? null;

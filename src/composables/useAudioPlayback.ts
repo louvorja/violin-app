@@ -59,6 +59,14 @@ export interface AudioPlayback {
   /** `onInterrupted`: outro comando cancelou o fade antes do fim; `callback` não virá. */
   fadeOut: (callback?: () => void, onInterrupted?: () => void) => void;
   onTimeUpdate: (cb: TimeCallback) => () => void;
+  /** O relógio passa a ser externo (mpv); o elemento de mídia não é usado. */
+  beginExternalClock: () => void;
+  endExternalClock: () => void;
+  /** Publica tempo/duração/pausa do mpv como se fossem do elemento. */
+  pushExternalClock: (
+    state: { currentTime: number; duration: number; paused: boolean },
+    force?: boolean
+  ) => void;
   reset: () => void;
   cleanup: () => void;
 }
@@ -103,6 +111,9 @@ function _create(): AudioPlayback {
   let _bufferingTimer: ReturnType<typeof setTimeout> | null = null;
   let _bufferingPhase = "initial_load";
   let _clockStalled = false;
+  /** O relógio é o mpv (vídeo local), não o elemento de mídia. */
+  let _externalClock = false;
+  let _externalLastEmit = 0;
   const _mediaStates = new WeakMap<
     HTMLMediaElement,
     { key: string; started: boolean; phase: string; startedAt: number }
@@ -439,6 +450,55 @@ function _create(): AudioPlayback {
     }
     _playing = false;
     _stopWatchdog();
+  }
+
+  /*
+   * Relógio externo — vídeo local tocado pelo mpv.
+   *
+   * O Chromium decodifica a trilha de vídeo até num `<audio>` e morre no mesmo
+   * pacote corrompido que derrubava o `<video>` (~1:40 no arquivo que motivou
+   * isto). Nesses casos o som também vem do mpv, no processo principal, e o
+   * player do app passa a ler tempo/duração/pausa daqui: os mesmos refs e o
+   * mesmo `onTimeUpdate` que alimentam a barra, o controle remoto e o fim da
+   * mídia. Para o resto do app nada muda.
+   */
+  function beginExternalClock(): void {
+    _externalClock = true;
+    _externalLastEmit = 0;
+    _stopClock();
+    currentTime.value = 0;
+    duration.value = 0;
+    progress.value = 0;
+    buffered.value = 0;
+    isLazy.value = false;
+  }
+
+  function endExternalClock(): void {
+    _externalClock = false;
+  }
+
+  function pushExternalClock(
+    state: { currentTime: number; duration: number; paused: boolean },
+    force = false
+  ): void {
+    if (!_externalClock || !state) return;
+    if (typeof state.currentTime === "number" && Number.isFinite(state.currentTime)) {
+      currentTime.value = Math.max(0, state.currentTime);
+    }
+    if (
+      typeof state.duration === "number" &&
+      Number.isFinite(state.duration) &&
+      state.duration > 0
+    ) {
+      duration.value = state.duration;
+    }
+    if (typeof state.paused === "boolean") isPaused.value = state.paused;
+    progress.value = duration.value > 0 ? (currentTime.value / duration.value) * 100 : 0;
+    buffered.value = 100;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (!force && now - _externalLastEmit < PLAYBACK_CLOCK_INTERVAL_MS) return;
+    _externalLastEmit = now;
+    for (const cb of _timeCallbacks) cb(currentTime.value, duration.value);
   }
 
   /**
@@ -897,6 +957,7 @@ function _create(): AudioPlayback {
   function stop(callback?: () => void): void {
     _invalidatePlayback();
     _stopClock();
+    _externalClock = false;
     if (_el) {
       _el.onerror = null;
       _el.pause();
@@ -988,6 +1049,7 @@ function _create(): AudioPlayback {
   function reset(): void {
     _invalidatePlayback();
     _stopClock();
+    _externalClock = false;
     volume.value = 100;
     currentTime.value = 0;
     duration.value = 0;
@@ -1060,6 +1122,9 @@ function _create(): AudioPlayback {
     fadeIn,
     fadeOut,
     onTimeUpdate,
+    beginExternalClock,
+    endExternalClock,
+    pushExternalClock,
     reset,
     cleanup,
   };

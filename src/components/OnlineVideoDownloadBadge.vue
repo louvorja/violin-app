@@ -49,12 +49,14 @@ const size = computed(() => {
 }
 
 .ovd-badge__bar {
+  padding-left: var(--lj-space-2);
   display: inline-flex;
   width: 64px;
 }
 
 .ovd-badge__text {
   min-width: 3ch;
+  padding-right: var(--lj-space-2);
   font-size: var(--lj-text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--lj-text-muted);
