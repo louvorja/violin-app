@@ -270,11 +270,13 @@ test("layout em grade: livro, capítulo e versículo pelos botões; desligado vo
   await grid.locator("#listChapter_2").click();
   await expect(page.locator("#listVerse_1")).toContainText("A: João 2:1");
 
-  // Versículo pelo número projeta (padrão), e Shift monta intervalo como na lista.
+  // Versículo pelo número projeta (padrão), e Shift monta o roteiro como na lista.
   await page.getByTestId("bible-verse-num-4").click();
+  await expect.poll(async () => (await projected()).at(-1)).toBe("João 2:4 (A)");
   await page.getByTestId("bible-verse-num-6").click({ modifiers: ["Shift"] });
-  await expect.poll(async () => (await projected()).at(-1)).toBe("João 2:4-6 (A)");
   await expect(page.locator(".bible-verse--active")).toHaveCount(3);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("João 2:5 (A)");
 
   // Histórico vira painel por cima e começa fechado.
   await expect(page.locator(".bible-col--history")).toHaveCount(0);
@@ -329,7 +331,65 @@ test("padrão: clicar no versículo projeta, como sempre", async ({ page }) => {
   await expect.poll(projected).toEqual(["Gênesis 1:3 (A)"]);
 });
 
-test("sem projetar ao clicar: clique marca, Shift/Ctrl montam, duplo clique e Enter projetam", async ({
+test("roteiro: Shift/Ctrl marcam sem projetar, Enter projeta o primeiro e as setas seguem os marcados", async ({
+  page,
+}) => {
+  await start(page);
+  const projected = await watchProjected(page);
+  const bar = page.getByTestId("bible-select-bar");
+
+  // Com "Projetar ao clicar" ligado (padrão): o clique simples projeta.
+  await page.locator("#listVerse_1").click();
+  await expect.poll(projected).toEqual(["Gênesis 1:1 (A)"]);
+  // Ctrl soma ao roteiro sem trocar o telão.
+  await page.locator("#listVerse_5").click({ modifiers: ["Control"] });
+  await page.locator("#listVerse_10").click({ modifiers: ["Control"] });
+  await page.waitForTimeout(300);
+  expect(await projected()).toEqual(["Gênesis 1:1 (A)"]);
+  await expect(bar).toBeVisible();
+  await expect(bar).toContainText("Gênesis 1:1, 5, 10");
+  await expect(page.locator("#listVerse_1")).toHaveClass(/bible-verse--live/);
+  await expect(page.locator("#listVerse_5")).toHaveClass(/bible-verse--marked/);
+
+  // Avançar vai para o próximo marcado (5), não para o 2; depois o 10.
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:5 (A)");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:10 (A)");
+  // Voltar também segue o roteiro.
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:5 (A)");
+  // Um de cada vez: só um versículo azul.
+  await expect(page.locator(".bible-verse--live")).toHaveCount(1);
+  // Clique simples num marcado pula para ele sem desfazer o roteiro.
+  await page.locator("#listVerse_10").click();
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:10 (A)");
+  await expect(bar).toContainText("Gênesis 1:1, 5, 10");
+  // No fim do roteiro, segue o versículo seguinte e o roteiro acaba.
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:11 (A)");
+  await expect(bar).toHaveCount(0);
+
+  // Shift monta intervalo. Com o clique projetando, o Enter também funciona:
+  // passa para o próximo marcado, como a seta.
+  await page.locator("#listVerse_3").click();
+  await page.locator("#listVerse_4").click({ modifiers: ["Shift"] });
+  await page.locator("#listVerse_8").click({ modifiers: ["Control"] });
+  await expect(bar).toContainText("Gênesis 1:3-4, 8");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:4 (A)");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:8 (A)");
+
+  // "Limpar seleção" desfaz o roteiro e deixa só o que está no telão.
+  await page.getByTestId("bible-route-clear").click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator(".bible-verse--active")).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:9 (A)");
+});
+
+test("sem projetar ao clicar: clique marca, Enter e duplo clique projetam um de cada vez", async ({
   page,
 }) => {
   await start(page);
@@ -340,57 +400,51 @@ test("sem projetar ao clicar: clique marca, Shift/Ctrl montam, duplo clique e En
   await expect(bar).not.toHaveClass(/bible-selbar--pending/);
 
   await page.locator("#listVerse_5").click();
-  await page.locator("#listVerse_9").click({ modifiers: ["Shift"] });
-  await page.locator("#listVerse_12").click({ modifiers: ["Control"] });
-  await expect(page.locator(".bible-verse--active")).toHaveCount(6);
   await page.waitForTimeout(300);
   expect(await projected()).toEqual([]);
-  // Marcado e fora do telão: laranja, e a barra mostra o que vai entrar.
   await expect(page.locator("#listVerse_5")).toHaveClass(/bible-verse--marked/);
-  await expect(page.locator(".bible-verse--live")).toHaveCount(0);
   await expect(bar).toHaveClass(/bible-selbar--pending/);
-  await expect(bar).toContainText("Gênesis 1:5-9, 12");
-
-  // Enter projeta o que está marcado, e ele passa a azul.
   await page.keyboard.press("Enter");
-  await expect.poll(projected).toEqual(["Gênesis 1:5-9, 12 (A)"]);
-  await expect(page.locator(".bible-verse--live")).toHaveCount(6);
-  await expect(page.locator(".bible-verse--marked")).toHaveCount(0);
+  await expect.poll(projected).toEqual(["Gênesis 1:5 (A)"]);
+  await expect(page.locator("#listVerse_5")).toHaveClass(/bible-verse--live/);
   await expect(bar).not.toHaveClass(/bible-selbar--pending/);
 
-  // Duplo clique num versículo marcado projeta toda a marcação, não só ele.
+  // Roteiro 2-3, 7: duplo clique num marcado projeta ele e mantém o roteiro.
   await page.locator("#listVerse_2").click();
   await page.locator("#listVerse_3").click({ modifiers: ["Shift"] });
   await page.locator("#listVerse_7").click({ modifiers: ["Control"] });
   await page.locator("#listVerse_3").dblclick();
-  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:2-3, 7 (A)");
-  await page.locator("#listVerse_7").dblclick({ modifiers: ["Control"] });
-  await expect.poll(async () => (await projected()).length).toBe(3);
-  expect((await projected()).at(-1)).toBe("Gênesis 1:2-3, 7 (A)");
-  await expect(page.locator(".bible-verse--live")).toHaveCount(3);
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:3 (A)");
+  await expect(bar).toContainText("Gênesis 1:2-3, 7");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:7 (A)");
 
-  // Duplo clique num versículo fora da seleção: ele vira a seleção e projeta.
+  // Duplo clique fora do roteiro: ele vira a seleção e é projetado.
   await page.locator("#listVerse_15").dblclick();
   await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:15 (A)");
+  await expect(page.locator(".bible-verse--active")).toHaveCount(1);
 
-  // Ctrl+duplo clique soma à seleção, mesmo com os dois cliques marcando e desmarcando.
+  // Ctrl+duplo clique soma ao roteiro e projeta o clicado.
   await page.locator("#listVerse_17").dblclick({ modifiers: ["Control"] });
-  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:15, 17 (A)");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:17 (A)");
+  await expect(bar).toContainText("Gênesis 1:15, 17");
 });
 
-test("Localizar: números e Enter selecionam e projetam; texto só filtra", async ({ page }) => {
+test("Localizar: números e Enter montam o roteiro e projetam o primeiro; texto só filtra", async ({
+  page,
+}) => {
   await start(page);
   const projected = await watchProjected(page);
   const locate = page.getByPlaceholder("Localizar");
   await locate.fill("3-4, 7");
   await locate.press("Enter");
-  await expect.poll(projected).toEqual(["Gênesis 1:3-4, 7 (A)"]);
+  await expect.poll(projected).toEqual(["Gênesis 1:3 (A)"]);
   await expect(page.locator(".bible-verse--active")).toHaveCount(3);
 
   await locate.fill("Gênesis 1:2 (A)");
   await locate.press("Enter");
   await page.waitForTimeout(300);
-  expect(await projected()).toEqual(["Gênesis 1:3-4, 7 (A)"]);
+  expect(await projected()).toEqual(["Gênesis 1:3 (A)"]);
 });
 
 test("layout em grade sem projetar ao clicar: número marca em laranja e duplo clique projeta", async ({

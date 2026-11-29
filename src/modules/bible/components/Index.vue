@@ -286,7 +286,7 @@
           mostra o que vai entrar; sem nada pendente, lembra as teclas.
         -->
         <div
-          v-if="!projectOnClick"
+          v-if="!projectOnClick || route.length"
           class="bible-selbar"
           :class="{ 'bible-selbar--pending': hasPendingSelection }"
           data-testid="bible-select-bar"
@@ -294,13 +294,28 @@
           <template v-if="hasPendingSelection">
             <span class="bible-selbar__ref">
               <span class="bible-selbar__dot" />
-              {{ tm("selection.marked") }}:
+              {{ route.length ? tm("selection.route") : tm("selection.marked") }}:
               <strong>{{ pendingReference }}</strong>
             </span>
-            <span class="bible-selbar__keys">
+            <span v-if="route.length" class="bible-selbar__keys">
+              <ShortcutKeys :parts="['←']" />
+              <ShortcutKeys :parts="['→']" />
+              {{ tm("selection.route_keys") }}
+            </span>
+            <span v-else class="bible-selbar__keys">
               <ShortcutKeys :parts="['Enter']" />
               {{ tm("selection.or_dblclick") }}
             </span>
+            <LjButton
+              v-if="route.length"
+              size="sm"
+              variant="ghost"
+              :icon="ICONS.ACTIONS.CLOSE"
+              data-testid="bible-route-clear"
+              @click="clearRoute"
+            >
+              {{ tm("selection.clear") }}
+            </LjButton>
           </template>
           <template v-else>
             <span class="bible-selbar__keys">
@@ -773,12 +788,13 @@ function onKeydown(e: KeyboardEvent): void {
   // depois de escolher um item.
   if (alvo?.closest('[role="combobox"], [role="listbox"], [contenteditable="true"]')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  // Com "Projetar ao clicar" desligado, o Enter projeta o que está marcado. Em
-  // cima de um botão o Enter é dele (capítulo, livro...), não da seleção.
-  if (e.key === "Enter" && !e.repeat && !projectOnClick.value && !alvo?.closest("button, a")) {
+  // O Enter projeta o que está marcado (o primeiro do roteiro), com ou sem
+  // "Projetar ao clicar". Em cima de um botão o Enter é dele (capítulo,
+  // livro...), não da seleção.
+  if (e.key === "Enter" && !e.repeat && !alvo?.closest("button, a")) {
     if (!bible.verses.length) return;
     e.preventDefault();
-    publishSelection();
+    startRoute();
     return;
   }
   if (e.key.length === 1) {
@@ -988,17 +1004,60 @@ const liveVerses = computed<number[]>(() =>
     : []
 );
 
-/** Marcado e ainda não projetado: só acontece com "Projetar ao clicar" desligado. */
+/**
+ * Roteiro: dois ou mais versículos marcados (Shift, Ctrl/⌘ ou o Localizar).
+ * O telão mostra um de cada vez, e "Próximo/Anterior Verso" anda pelos
+ * marcados — marcou 1, 5 e 10: do 1 vai para o 5, não para o 2. Projetar todos
+ * juntos estourava a tela com dois ou três versículos.
+ */
+const route = computed<number[]>(() => (bible.verses.length > 1 ? bible.verses : []));
+
+/** Marcado e ainda fora do telão: o roteiro inteiro, ou o versículo marcado sem projetar. */
 const hasPendingSelection = computed<boolean>(
   () =>
-    !projectOnClick.value &&
     bible.verses.length > 0 &&
-    bible.verses.join(",") !== [...liveVerses.value].sort((a, b) => a - b).join(",")
+    (route.value.length > 0 || !bible.verses.every((v) => liveVerses.value.includes(v)))
 );
 
 const pendingReference = computed<string>(() =>
   hasPendingSelection.value ? scripturalReference({ ...bible, verses: [...bible.verses] }) : ""
 );
+
+/** Projeta um só versículo, sem desfazer o roteiro marcado. */
+function publishVerse(num: number): void {
+  last_verse.value = num;
+  publishSelection([num]);
+}
+
+/**
+ * Enter: começa o roteiro pelo primeiro marcado (ou projeta o único marcado).
+ * Já andando por ele, passa para o próximo marcado, como a seta.
+ */
+function startRoute(): void {
+  if (!bible.verses.length) return;
+  if (route.value.length && liveVerses.value.some((v) => route.value.includes(v))) {
+    routeStep(1);
+    return;
+  }
+  if (bible.verses.length === 1 && liveVerses.value.includes(bible.verses[0])) return;
+  publishVerse(bible.verses[0]);
+}
+
+/** Um passo no roteiro; false quando não há roteiro ou ele acabou nessa direção. */
+function routeStep(dir: 1 | -1): boolean {
+  const live = liveVerses.value;
+  if (route.value.length < 2 || live.length !== 1) return false;
+  const i = route.value.indexOf(live[0]);
+  const next = route.value[i + dir];
+  if (i < 0 || next === undefined) return false;
+  publishVerse(next);
+  return true;
+}
+
+/** Limpa o roteiro: fica marcado só o que está no telão. */
+function clearRoute(): void {
+  bible.verses = liveVerses.value.length === 1 ? [...liveVerses.value] : [];
+}
 
 /** No Mac quem soma é o Command; nos outros, o Ctrl. */
 const addKey = Platform.isMac ? "⌘" : "Ctrl";
@@ -1009,8 +1068,7 @@ const addKey = Platform.isMac ? "⌘" : "Ctrl";
  */
 function verseStateClass(num: number): Record<string, boolean> {
   const marked = bible.verses.includes(num);
-  // Ligado, o que está marcado é o que foi projetado (ou vai ser no mesmo clique).
-  const live = projectOnClick.value ? marked : liveVerses.value.includes(num);
+  const live = liveVerses.value.includes(num);
   return {
     "bible-verse--active": marked,
     "bible-verse--live": live,
@@ -1034,31 +1092,41 @@ let markedBeforeClick: number[] = [];
 
 function onVerseClick(event: MouseEvent, num: number | string): void {
   if (event.detail <= 1) markedBeforeClick = [...bible.verses];
-  void selVerse(event, num, { publish: projectOnClick.value });
+  const n = parseInt(String(num), 10);
+  const modifier = event.ctrlKey || event.metaKey || event.shiftKey;
+  // Clique simples num versículo do roteiro: com "Projetar ao clicar", pula
+  // para ele sem desfazer o roteiro.
+  if (!modifier && projectOnClick.value && route.value.includes(n)) {
+    if (!liveVerses.value.includes(n)) publishVerse(n);
+    return;
+  }
+  // Shift e Ctrl/⌘ só montam o roteiro: quem projeta é o Enter ou o duplo clique.
+  void selVerse(event, num, { publish: projectOnClick.value && !modifier });
 }
 
 /**
- * Duplo clique projeta o que está marcado:
- * - num versículo já marcado: projeta toda a marcação, não só ele;
- * - com Ctrl/⌘ num versículo de fora: soma ele à marcação e projeta;
- * - sem tecla, num versículo de fora: ele vira a seleção e projeta.
+ * Duplo clique projeta o versículo clicado:
+ * - num versículo do roteiro: projeta ele e mantém o roteiro;
+ * - com Ctrl/⌘ num versículo de fora: soma ele ao roteiro e projeta ele;
+ * - sem tecla, num versículo de fora: ele vira a seleção e é projetado.
  */
 function onVerseDblClick(event: MouseEvent, num: number | string): void {
-  if (projectOnClick.value) return; // o primeiro clique já projetou
   window.getSelection?.()?.removeAllRanges();
   const n = parseInt(String(num), 10);
   if (typeof verses.value[String(n)] !== "string") return;
   const before = markedBeforeClick.filter((v) => typeof verses.value[String(v)] === "string");
-  if (before.includes(n)) {
+  const ctrl = event.ctrlKey || event.metaKey;
+  if (before.length > 1 && before.includes(n)) {
     bible.verses = before;
-  } else if (event.ctrlKey || event.metaKey) {
-    bible.verses = [...before, n];
-  } else if (!bible.verses.includes(n)) {
-    bible.verses = [...bible.verses, n];
+  } else if (ctrl) {
+    bible.verses = [...new Set([...before, n])];
+  } else {
+    // O primeiro clique já projetou com "Projetar ao clicar" ligado.
+    if (projectOnClick.value && liveVerses.value.includes(n)) return;
+    bible.verses = [n];
   }
   bible.verses.sort((a, b) => a - b);
-  last_verse.value = n;
-  publishSelection();
+  publishVerse(n);
 }
 
 /**
@@ -1073,9 +1141,9 @@ function onLocateEnter(): void {
     .filter((n) => Number.isSafeInteger(n))
     .sort((a, b) => a - b);
   if (!found.length) return;
+  // Vira roteiro: projeta o primeiro, e as setas seguem pelos encontrados.
   bible.verses = found;
-  last_verse.value = found[found.length - 1];
-  publishSelection();
+  publishVerse(found[0]);
 }
 
 async function selVerse(
@@ -1121,8 +1189,8 @@ async function selVerse(
   if (publish) publishSelection();
 }
 
-function publishSelection(): void {
-  Object.assign(select_bible, bible, { verses: [...bible.verses] });
+function publishSelection(list: number[] = bible.verses): void {
+  Object.assign(select_bible, bible, { verses: [...list] });
   select_bible.scriptural_reference = scripturalReference(select_bible);
   select_bible.text = getSelectedVerses(select_bible.verses);
 
@@ -1131,7 +1199,12 @@ function publishSelection(): void {
 
   const num = last_verse.value;
   const max_v = Math.max(0, ...Object.keys(verses.value).map(Number));
-  if (num < max_v) {
+  // No roteiro, o "próximo" do retorno é o próximo marcado, não o vizinho.
+  const routeNext = list.length === 1 ? route.value[route.value.indexOf(list[0]) + 1] : undefined;
+  if (route.value.includes(num) && routeNext) {
+    next_text = verses.value[String(routeNext)];
+    next_reference = `${bible.book} ${bible.chapter}:${routeNext}`;
+  } else if (num < max_v) {
     const next_v = num + 1;
     next_text = verses.value[String(next_v)];
     next_reference = `${bible.book} ${bible.chapter}:${next_v}`;
@@ -1220,6 +1293,7 @@ function truncate(text: string | null | undefined, n: number): string {
 }
 
 async function prevVerse(): Promise<void> {
+  if (routeStep(-1)) return;
   if (select_bible?.id_bible_book) await selBook(select_bible.id_bible_book);
   if (select_bible?.chapter) await selChapter(select_bible.chapter);
   if (select_bible?.verses && select_bible.verses.length > 0) {
@@ -1255,6 +1329,7 @@ async function prevVerse(): Promise<void> {
 }
 
 async function nextVerse(): Promise<void> {
+  if (routeStep(1)) return;
   if (select_bible?.id_bible_book) await selBook(select_bible.id_bible_book);
   if (select_bible?.chapter) await selChapter(select_bible.chapter);
   if (select_bible?.verses && select_bible.verses.length > 0) {
@@ -1497,10 +1572,17 @@ useBroadcastListener(BROADCAST_TYPE.BIBLE_VERSE, async (payload: any) => {
     if (generation !== bibleSelectionGeneration) return;
 
     if (payload.verses?.length) {
-      bible.verses = [...payload.verses];
+      // A volta do próprio roteiro (um marcado no telão) não desfaz a marcação.
+      const insideRoute =
+        !changedVersion &&
+        !changedBook &&
+        !changedChap &&
+        route.value.length > 1 &&
+        payload.verses.every((v: number) => route.value.includes(v));
+      if (!insideRoute) bible.verses = [...payload.verses];
       last_verse.value = payload.verses[payload.verses.length - 1];
       bible.verses.sort((a, b) => a - b);
-      Object.assign(select_bible, bible, { verses: [...bible.verses] });
+      Object.assign(select_bible, bible, { verses: [...payload.verses].sort((a, b) => a - b) });
       select_bible.scriptural_reference = scripturalReference(select_bible);
       select_bible.text = getSelectedVerses(select_bible.verses);
       nextTick(() => scrollToElement(document.getElementById(`listVerse_${last_verse.value}`)));

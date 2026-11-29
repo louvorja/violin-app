@@ -26,7 +26,10 @@
     "or_dblclick": "o doble clic para proyectar",
     "range": "intervalo",
     "add": "sumar",
-    "project": "proyectar"
+    "project": "proyectar",
+    "route": "Recorrido",
+    "route_keys": "pasan uno a la vez, en el orden marcado",
+    "clear": "Limpiar selección"
   },
   "history": "Historial",
   "show_history": "Mostrar Historial",
