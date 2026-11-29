@@ -404,6 +404,9 @@ test("sem projetar ao clicar: clique marca, Enter e duplo clique projetam um de 
   expect(await projected()).toEqual([]);
   await expect(page.locator("#listVerse_5")).toHaveClass(/bible-verse--marked/);
   await expect(bar).toHaveClass(/bible-selbar--pending/);
+  // A prévia mostra o marcado antes de ir para o telão.
+  const preview = page.locator(".bible-col__preview");
+  await expect(preview).toContainText("Gênesis 1:5 (A)");
   await page.keyboard.press("Enter");
   await expect.poll(projected).toEqual(["Gênesis 1:5 (A)"]);
   await expect(page.locator("#listVerse_5")).toHaveClass(/bible-verse--live/);

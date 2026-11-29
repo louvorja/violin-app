@@ -334,7 +334,7 @@
         </div>
         <!-- Preview da projeção (estilo área expandida do Delphi) -->
         <div class="bible-col__preview">
-          <Screen :height="160" />
+          <Screen :height="160" :pending="pendingPreview" />
         </div>
       </div>
 
@@ -1022,6 +1022,30 @@ const hasPendingSelection = computed<boolean>(
 const pendingReference = computed<string>(() =>
   hasPendingSelection.value ? scripturalReference({ ...bible, verses: [...bible.verses] }) : ""
 );
+
+/**
+ * Prévia do que está marcado e ainda não foi para o telão: o versículo que o
+ * Enter vai projetar. Sem isto, com "Projetar ao clicar" desligado (ou
+ * marcando com Shift/Ctrl), a prévia seguia mostrando só o telão e o operador
+ * não via o que tinha escolhido. Depois que o roteiro começa, volta a mostrar
+ * o telão.
+ */
+const pendingPreview = computed(() => {
+  if (!hasPendingSelection.value) return null;
+  if (bible.verses.some((v) => liveVerses.value.includes(v))) return null;
+  const first = [...bible.verses].sort((a, b) => a - b)[0];
+  const text = verses.value[String(first)];
+  if (!text) return null;
+  const data = { ...bible, verses: [first] };
+  return {
+    text,
+    scriptural_reference: scripturalReference(data),
+    book: bible.book ?? undefined,
+    chapter: bible.chapter == null ? undefined : String(bible.chapter),
+    verses: [first],
+    version: bible.version ?? undefined,
+  };
+});
 
 /** Projeta um só versículo, sem desfazer o roteiro marcado. */
 function publishVerse(num: number): void {

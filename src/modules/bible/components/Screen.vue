@@ -85,7 +85,7 @@ import {
   textBoxStyle,
 } from "@/helpers/ModuleFormatting";
 
-interface BibleData {
+export interface BibleData {
   text?: string;
   scriptural_reference?: string;
   book?: string;
@@ -96,6 +96,11 @@ interface BibleData {
 
 const props = defineProps<{
   height?: number;
+  /**
+   * Versículo marcado que ainda não foi para o telão. Com ele, a prévia
+   * mostra o que o Enter vai projetar; sem ele, mostra o que está no telão.
+   */
+  pending?: BibleData | null;
 }>();
 
 const { container, fontSizePc } = useContainerSize();
@@ -166,7 +171,9 @@ const textShadowStyle = computed(() => {
   return { textShadow: `0 0 ${blur}px ${color}, 0 0 ${blur}px ${color}` };
 });
 
-const bible: ComputedRef<BibleData | null> = computed(() => AppData.get("modules.bible.data"));
+const bible: ComputedRef<BibleData | null> = computed(
+  () => props.pending || AppData.get("modules.bible.data")
+);
 
 const showReference = computed(() => ud("show_reference", true));
 const showVersion = computed(() => ud("show_version", true));
