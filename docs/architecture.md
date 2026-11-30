@@ -1515,13 +1515,15 @@ sharedTexture (IOSurface / D3D / nativePixmap) → preload → canvas
   `.node` existe para o pacote não sair sem o player. O binário sai do asar
   (`asarUnpack` no `electron-builder.yml`).
 - **Release multi-arquitetura.** O `npm ci` compila o addon na arquitetura do
-  runner; `scripts/electron-before-build.cjs` libera o rebuild na mesma
-  arquitetura e no macOS (clang cruza x64/arm64 e o lipo gera um `.node`
-  universal), mas pula o arm64 cruzado de Linux/Windows, onde não há
-  cross-toolchain. Nesses pacotes o addon é de outra arquitetura, falha ao
-  carregar e o vídeo cai no `<video>`. O cache `bin/` do `@electron/rebuild`
-  fica fora do pacote (`files` no `electron-builder.yml`): com as duas fatias
-  levando cópias idênticas, o merge universal recusava o binário.
+  runner (ou `player:setup --addon` traz um pronto);
+  `scripts/electron-before-build.cjs` só deixa o electron-builder recompilar no
+  macOS, onde o app universal precisa de um `.node` x64 e um arm64 para o
+  lipo. No Windows/Linux o addon é Node-API e o binário existente é empacotado
+  como está — inclusive numa máquina sem MSVC. Nos pacotes ARM (empacotados
+  em runner x64) o addon é de outra arquitetura, falha ao carregar e o vídeo
+  cai no `<video>`. O cache `bin/` do `@electron/rebuild` fica fora do pacote
+  (`files` no `electron-builder.yml`): com as duas fatias levando cópias
+  idênticas, o merge universal recusava o binário.
 - **Licença**: o mpv padrão é GPL. Distribuir o binário exige um build
   `--enable-lgpl` (ou revisão jurídica) — o addon `electron-libmpv` em si é MIT.
 

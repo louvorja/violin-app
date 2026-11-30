@@ -68,10 +68,11 @@ electronLanguages:
 # Compressão máxima para reduzir tamanho do instalador
 compression: maximum
 
-# Rebuild de dependências nativas por arquitetura. O hook libera tudo na
-# arquitetura do próprio runner e no macOS (clang compila x64 em arm64), mas
-# pula o arm64 cruzado de Linux/Windows — ver scripts/electron-before-build.cjs
-# e a nota em docs/architecture.md ("Player de vídeo local").
+# Rebuild de dependências nativas por arquitetura. O hook só deixa o macOS
+# recompilar (o app universal precisa de um .node x64 e um arm64 para o lipo).
+# No Windows/Linux o addon é Node-API e vem do `npm ci` ou do
+# `npm run player:setup -- --addon`; sem ele o app cai no `<video>`.
+# Ver scripts/electron-before-build.cjs e docs/architecture.md.
 beforeBuild: scripts/electron-before-build.cjs
 
 # Empacotar em asar (melhor performance e segurança)

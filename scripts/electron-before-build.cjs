@@ -4,24 +4,24 @@
  * electron-builder `beforeBuild` — decide se as dependências nativas são
  * recompiladas para a arquitetura que está sendo empacotada.
  *
- * O único módulo nativo de produção hoje é `electron-libmpv` (Node-API, que
- * não precisa de rebuild para o Electron: o binário do `npm ci` já carrega).
- * Nos runners x64 do GitHub, empacotar arm64 faria o node-gyp tentar uma
- * compilação cruzada sem toolchain (aarch64-linux-gnu / MSVC ARM64), e um job
- * de release inteiro cairia por causa de um addon que hoje é opcional.
+ * O único módulo nativo de produção é o `electron-libmpv` (Node-API, que não
+ * precisa de rebuild para o Electron: o binário gerado pelo `npm ci` ou pelo
+ * `npm run player:setup -- --addon` carrega no Electron 41).
  *
- * macOS é a exceção: o clang da Apple compila as duas fatias e o merge
- * universal precisa de um binário por arquitetura. Devolver `false` nos demais
- * casos mantém o binário que o `npm ci` construiu na arquitetura do runner; no
- * pacote de outra arquitetura ele falha ao carregar e o vídeo cai no `<video>`.
+ * - **macOS**: recompila sempre, por arquitetura. O app universal é montado com
+ *   `lipo` e precisa de um `.node` x64 e um arm64.
+ * - **Windows/Linux**: nunca recompila aqui. Assim uma máquina sem MSVC (ou sem
+ *   a cross-toolchain ARM) consegue empacotar: usa o `.node` que já está em
+ *   `node_modules` — pré-compilado via `player:setup` ou gerado pelo `npm ci`.
+ *   Se ele não existir, o pacote sai sem o player e o vídeo cai no `<video>`
+ *   (a CI/release conferem o arquivo antes de empacotar).
  *
  * Revisar quando o `libmpv` for empacotado: aí os jobs precisam rodar na
  * arquitetura nativa (ou receber binários pré-compilados) e este hook sai.
  *
- * @param {{ platform: { nodeName: string }, arch: string }} context
+ * @param {{ platform: { nodeName: string } }} context
  * @returns {boolean}
  */
-module.exports = function beforeBuild({ platform, arch }) {
-  if (arch === process.arch) return true;
+module.exports = function beforeBuild({ platform }) {
   return platform.nodeName === "darwin";
 };
