@@ -47,6 +47,7 @@ function call(channel, ...args) {
 
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lj-library-files-")));
+  electronMock.dialog.showSaveDialog.mockReset();
   const filesDir = path.join(root, "acervo");
   fs.ensureDirSync(filesDir);
   vi.spyOn(paths, "filesDir").mockImplementation(() => filesDir);
@@ -170,8 +171,70 @@ describe("libraryFiles", () => {
     expect(fs.readFileSync(target)).toEqual(Buffer.from([80, 75]));
   });
 
-  it("openRead/readChunk/closeRead lê arquivo gerenciado em streaming e recusa caminho fora do acervo", async () => {
-    const rel = "media-library/vid1/cena.mp4";
+  it("export copia o arquivo gerenciado para o destino escolhido e recusa o resto", async () => {
+    const rel = "media-library/ex1/Culto 01.mp4";
+    fs.outputFileSync(path.join(paths.filesDir(), rel), "VIDEO");
+    const target = path.join(root, "Culto 01.mp4");
+    electronMock.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: target });
+
+    await expect(call("libraryFiles:export", rel, "Culto: 01")).resolves.toEqual({
+      ok: true,
+      path: target,
+    });
+    expect(fs.readFileSync(target, "utf8")).toBe("VIDEO");
+
+    const options = electronMock.dialog.showSaveDialog.mock.calls.at(-1)[1];
+    // O nome sugerido é título do item; o ":" não entra no arquivo.
+    expect(options.defaultPath).toBe(path.join(os.tmpdir(), "Culto 01.mp4"));
+    expect(options.filters[0]).toEqual({ name: "Arquivo MP4", extensions: ["mp4"] });
+
+    await expect(call("libraryFiles:export", "../fora.mp4", "x")).resolves.toEqual({
+      ok: false,
+      error: "invalid",
+    });
+    await expect(
+      call("libraryFiles:export", "media-library/ex1/nao-existe.mp4", "x")
+    ).resolves.toEqual({ ok: false, error: "missing" });
+    fs.mkdirSync(path.join(paths.filesDir(), "media-library/ex2"), { recursive: true });
+    await expect(call("libraryFiles:export", "media-library/ex2/pasta.mp4", "x")).resolves.toEqual({
+      ok: false,
+      error: "missing",
+    });
+
+    electronMock.dialog.showSaveDialog.mockResolvedValue({ canceled: true });
+    await expect(call("libraryFiles:export", rel, "Culto")).resolves.toEqual({
+      ok: false,
+      error: "cancelled",
+    });
+  });
+
+  it("export aceita caminho absoluto de registro antigo, só com extensão de biblioteca", async () => {
+    const legacy = path.join(root, "Desktop", "foto.jpg");
+    fs.outputFileSync(legacy, "FOTO");
+    const target = path.join(root, "foto-export.jpg");
+    electronMock.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: target });
+
+    await expect(call("libraryFiles:export", legacy, "Foto")).resolves.toEqual({
+      ok: true,
+      path: target,
+    });
+    expect(fs.readFileSync(target, "utf8")).toBe("FOTO");
+
+    // Sem extensão de biblioteca não é canal para copiar qualquer arquivo.
+    const segredo = path.join(root, "id_rsa");
+    fs.outputFileSync(segredo, "SEGREDO");
+    await expect(call("libraryFiles:export", segredo, "x")).resolves.toEqual({
+      ok: false,
+      error: "invalid",
+    });
+    expect(electronMock.dialog.showSaveDialog).toHaveBeenCalledTimes(1);
+
+    await expect(
+      call("libraryFiles:export", path.join(root, "nao-existe.mp4"), "x")
+    ).resolves.toEqual({ ok: false, error: "missing" });
+  });
+
+  it("openRead/readChunk/closeRead lê arquivo gerenciado em streaming e recusa caminho fora do acervo", async () => {    const rel = "media-library/vid1/cena.mp4";
     fs.outputFileSync(path.join(paths.filesDir(), rel), Buffer.from([10, 20, 30, 40, 50]));
 
     const opened = await call("libraryFiles:openRead", rel);

@@ -377,7 +377,7 @@ function videoMenuItems(video: OnlineVideo): LjMenuItem[] {
   const downloaded = downloads.stateOf(video.video_id) === "downloaded";
   return [
     {
-      label: tm("export_video"),
+      label: i18nT("actions.export"),
       icon: ICONS.ACTIONS.EXPORT,
       disabled: !downloaded,
       hint: downloaded ? undefined : tm("export_needs_download"),

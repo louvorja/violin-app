@@ -19,6 +19,7 @@ const require = createRequire(import.meta.url);
 const file = (rel) => fileURLToPath(new URL(rel, import.meta.url));
 const INDEX = file("../onlineVideo/index.js");
 const PATHS = file("../paths.js");
+const { exportFileName } = require("../exportName.js");
 
 const ID = "abcdefghijk";
 const roots = [];
@@ -70,22 +71,21 @@ afterAll(() => {
 });
 
 describe("exportFileName", () => {
-  it("troca o que o sistema não aceita e garante a extensão real", async () => {
-    await withFakeElectron(() => {
-      const { exportFileName } = require(INDEX);
-      expect(exportFileName("Culto: 01/02?", ".mp4")).toBe("Culto 01 02.mp4");
-      expect(exportFileName("  ", ".mp4")).toBe("video.mp4");
-      expect(exportFileName(null, ".webm")).toBe("video.webm");
-      expect(exportFileName("x".repeat(400), ".mp4")).toHaveLength(124);
-    });
+  it("troca o que o sistema não aceita e garante a extensão real", () => {
+    expect(exportFileName("Culto: 01/02?", ".mp4")).toBe("Culto 01 02.mp4");
+    expect(exportFileName("  ", ".mp4", "video")).toBe("video.mp4");
+    expect(exportFileName(null, ".webm", "video")).toBe("video.webm");
+    expect(exportFileName("x".repeat(400), ".mp4")).toHaveLength(124);
   });
 
-  it("não duplica a extensão quando o título já termina com ela", async () => {
-    await withFakeElectron(() => {
-      const { exportFileName } = require(INDEX);
-      expect(exportFileName("hino.mp4", ".mp4")).toBe("hino.mp4");
-      expect(exportFileName("HINO.MP4", ".mp4")).toBe("HINO.mp4");
-    });
+  it("não duplica a extensão quando o título já termina com ela", () => {
+    expect(exportFileName("hino.mp4", ".mp4")).toBe("hino.mp4");
+    expect(exportFileName("HINO.MP4", ".mp4")).toBe("HINO.mp4");
+  });
+
+  it("arquivo sem extensão mantém o nome", () => {
+    expect(exportFileName("LEIAME", "")).toBe("LEIAME");
+    expect(exportFileName("", "")).toBe("arquivo");
   });
 });
 

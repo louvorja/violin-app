@@ -555,7 +555,7 @@ function videoMenuItems(video: VideoItem): LjMenuItem[] {
 
   return [
     {
-      label: tm("export_video"),
+      label: t("actions.export"),
       icon: ICONS.ACTIONS.EXPORT,
       disabled: !downloaded,
       hint: downloaded ? undefined : tm("export_needs_download"),

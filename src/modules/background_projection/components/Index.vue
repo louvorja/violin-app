@@ -53,92 +53,97 @@
 
       <!-- Grid -->
       <div v-if="filteredFiles.length" class="bg-grid">
-        <div
-          v-for="file in filteredFiles"
-          :key="file.id"
-          class="bg-grid-item"
-          :class="{ 'lj-u-order-target': orderTargetId === file.id }"
-          :style="{ '--card-category-color': getCategoryColor(file.categoryId) }"
-          draggable="true"
-          @mouseenter="onHoverStart(file)"
-          @mouseleave="onHoverEnd"
-          @dragstart="onCardDragStart($event, file)"
-          @dragend="onCardDragEnd"
-          @dragover="onCardOrderDragOver($event, file.id)"
-          @dragleave="onCardOrderDragLeave($event, file.id)"
-          @drop="onCardOrderDrop($event, file.id)"
-          @touchstart.passive="onCardTouchStart($event, file)"
-          @contextmenu.prevent
-        >
-          <button
-            type="button"
-            class="bg-grid-thumb"
+        <LjContextMenu v-for="file in filteredFiles" :key="file.id" :items="fileMenuItems(file)">
+          <div
+            class="bg-grid-item"
+            :class="{ 'lj-u-order-target': orderTargetId === file.id }"
+            :style="{ '--card-category-color': getCategoryColor(file.categoryId) }"
             draggable="true"
-            :class="{
-              'bg-grid-thumb--selected': selectedId === file.id,
-              'bg-grid-thumb--playing': selectedId === file.id && isPlaying,
-            }"
-            :title="file.name"
-            @click="onCardClick(file)"
-            @dragstart.stop="onCardDragStart($event, file)"
+            @mouseenter="onHoverStart(file)"
+            @mouseleave="onHoverEnd"
+            @dragstart="onCardDragStart($event, file)"
             @dragend="onCardDragEnd"
+            @dragover="onCardOrderDragOver($event, file.id)"
+            @dragleave="onCardOrderDragLeave($event, file.id)"
+            @drop="onCardOrderDrop($event, file.id)"
+            @touchstart.passive="onCardTouchStart($event, file)"
           >
-            <img v-if="file.thumb" :src="file.thumb" class="bg-grid-img" alt="" draggable="false" />
-            <video
-              v-else-if="hoverFile?.id === file.id && file.type === 'video' && file.path"
-              ref="hoverVideoRef"
-              :src="resolvePath(file.path)"
-              class="bg-grid-img"
-              muted
-              autoplay
-              draggable="false"
-            />
-            <span v-else class="bg-grid-icon">
-              <LjIcon
-                :icon="file.type === 'image' ? ICONS.MEDIA.IMAGE : ICONS.MEDIA.VIDEO_FILE"
-                :size="32"
+            <button
+              type="button"
+              class="bg-grid-thumb"
+              draggable="true"
+              :class="{
+                'bg-grid-thumb--selected': selectedId === file.id,
+                'bg-grid-thumb--playing': selectedId === file.id && isPlaying,
+              }"
+              :title="file.name"
+              @click="onCardClick(file)"
+              @dragstart.stop="onCardDragStart($event, file)"
+              @dragend="onCardDragEnd"
+            >
+              <img
+                v-if="file.thumb"
+                :src="file.thumb"
+                class="bg-grid-img"
+                alt=""
+                draggable="false"
               />
-            </span>
-            <CategoryItemIcon
-              v-if="getCategory(file.categoryId)"
-              placement="top-left"
-              translucent
-              :icon="getCategory(file.categoryId)?.icon || ''"
-              :icon-type="getCategory(file.categoryId)?.iconType || 'icon'"
-              :color="getCategory(file.categoryId)?.color || 'var(--lj-gray-500)'"
-              :label="getCategory(file.categoryId)?.name || ''"
-            />
-            <span class="bg-grid-badge">{{ fileBadge(file) }}</span>
-            <span v-if="selectedId === file.id && !isPlaying" class="bg-grid-check">
-              <LjIcon :icon="ICONS.UI.CHECK_CIRCLE" :size="22" class="bg-grid-check__icon" />
-            </span>
-            <span v-if="selectedId === file.id && isPlaying" class="bg-grid-playing">
-              <LjIcon :icon="ICONS.PLAYER.PLAY" :size="20" class="bg-grid-playing__icon" />
-            </span>
-          </button>
-          <div class="bg-grid-name">{{ file.name }}</div>
-          <div class="bg-grid-actions" data-no-category-drag @dragstart.stop.prevent>
-            <LjButton
-              size="sm"
-              variant="ghost"
-              icon-only
-              :icon="ICONS.ACTIONS.EDIT"
-              :aria-label="tm('rename')"
-              :title="tm('rename')"
-              @click.stop="startRename(file)"
-            />
-            <LjButton
-              size="sm"
-              variant="ghost"
-              icon-only
-              class="bg-grid-actions__danger"
-              :icon="ICONS.ACTIONS.DELETE"
-              :aria-label="tm('delete')"
-              :title="tm('delete')"
-              @click.stop="removeFile(file)"
-            />
+              <video
+                v-else-if="hoverFile?.id === file.id && file.type === 'video' && file.path"
+                ref="hoverVideoRef"
+                :src="resolvePath(file.path)"
+                class="bg-grid-img"
+                muted
+                autoplay
+                draggable="false"
+              />
+              <span v-else class="bg-grid-icon">
+                <LjIcon
+                  :icon="file.type === 'image' ? ICONS.MEDIA.IMAGE : ICONS.MEDIA.VIDEO_FILE"
+                  :size="32"
+                />
+              </span>
+              <CategoryItemIcon
+                v-if="getCategory(file.categoryId)"
+                placement="top-left"
+                translucent
+                :icon="getCategory(file.categoryId)?.icon || ''"
+                :icon-type="getCategory(file.categoryId)?.iconType || 'icon'"
+                :color="getCategory(file.categoryId)?.color || 'var(--lj-gray-500)'"
+                :label="getCategory(file.categoryId)?.name || ''"
+              />
+              <span class="bg-grid-badge">{{ fileBadge(file) }}</span>
+              <span v-if="selectedId === file.id && !isPlaying" class="bg-grid-check">
+                <LjIcon :icon="ICONS.UI.CHECK_CIRCLE" :size="22" class="bg-grid-check__icon" />
+              </span>
+              <span v-if="selectedId === file.id && isPlaying" class="bg-grid-playing">
+                <LjIcon :icon="ICONS.PLAYER.PLAY" :size="20" class="bg-grid-playing__icon" />
+              </span>
+            </button>
+            <div class="bg-grid-name">{{ file.name }}</div>
+            <div class="bg-grid-actions" data-no-category-drag @dragstart.stop.prevent>
+              <LjButton
+                size="sm"
+                variant="ghost"
+                icon-only
+                :icon="ICONS.ACTIONS.EDIT"
+                :aria-label="tm('rename')"
+                :title="tm('rename')"
+                @click.stop="startRename(file)"
+              />
+              <LjButton
+                size="sm"
+                variant="ghost"
+                icon-only
+                class="bg-grid-actions__danger"
+                :icon="ICONS.ACTIONS.DELETE"
+                :aria-label="tm('delete')"
+                :title="tm('delete')"
+                @click.stop="removeFile(file)"
+              />
+            </div>
           </div>
-        </div>
+        </LjContextMenu>
       </div>
       <div v-else class="bg-empty">
         <LjEmpty :icon="ICONS.MEDIA.IMAGE_MULTIPLE" :title="tm('empty_library')" />
@@ -239,6 +244,7 @@ import { module as manifest } from "../manifest";
 import ModuleContainer from "@/components/ModuleContainer.vue";
 import {
   LjButton,
+  LjContextMenu,
   LjDialog,
   LjDivider,
   LjEmpty,
@@ -247,6 +253,7 @@ import {
   LjInput,
   LjSelect,
   LjTabs,
+  type LjMenuItem,
 } from "@/components/ui";
 import type { LjTab } from "@/components/ui";
 import $broadcast from "@/helpers/Broadcast";
@@ -287,6 +294,8 @@ import {
   storeLibraryStream,
   removeLibraryFile,
   isManagedLibraryPath,
+  exportLibraryFile,
+  canExportLibraryFile,
 } from "@/helpers/LibraryFiles";
 import { blobOf, byteSize } from "@/helpers/Bytes";
 import { fetchWithTimeout, NET_TIMEOUT } from "@/helpers/Http";
@@ -526,6 +535,35 @@ async function removeFile(file: BgFile): Promise<void> {
   await deleteFile(file.id);
   if (isManagedLibraryPath(file.path)) await removeLibraryFile(file.path);
   files.value = files.value.filter((f) => f.id !== file.id);
+}
+
+/**
+ * Menu do botão direito no card: exportar o arquivo do acervo para onde o
+ * operador escolher. Sem cópia gerenciada o item fica desabilitado.
+ */
+function fileMenuItems(file: BgFile): LjMenuItem[] {
+  const managed = canExportLibraryFile(file.path, file.data);
+  return [
+    {
+      label: t("actions.export"),
+      icon: ICONS.ACTIONS.EXPORT,
+      disabled: !managed,
+      hint: managed ? undefined : tm("export_unavailable"),
+      action: () => {
+        void exportFile(file);
+      },
+    },
+  ];
+}
+
+/** "Salvar como" (desktop) ou download do navegador (web). */
+async function exportFile(file: BgFile): Promise<void> {
+  const result = await exportLibraryFile(file.path, file.name, file.data);
+  if (result.ok) {
+    $snackbar.success(tm("export_saved"));
+  } else if (result.error !== "cancelled") {
+    $snackbar.error(tm("export_failed"));
+  }
 }
 
 const filteredFiles = computed(() => {

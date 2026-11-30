@@ -344,6 +344,18 @@ declare global {
       cleanupRestore: (restoreToken: string) => Promise<{ ok: boolean }>;
       remove: (rel: string) => Promise<{ removed: boolean }>;
       info: (rel: string) => Promise<{ exists: boolean; size: number; mtimeMs?: number }>;
+      /**
+       * Copia o arquivo da biblioteca para o destino escolhido no "Salvar como".
+       * `name` é só sugestão; o caminho de origem vem do acervo, nunca do renderer.
+       */
+      export: (
+        rel: string,
+        name?: string
+      ) => Promise<{
+        ok: boolean;
+        error?: "invalid" | "missing" | "cancelled" | "copy_failed";
+        path?: string;
+      }>;
       freeSpace: () => Promise<{ bytes: number | null }>;
       prune: (
         knownPaths: string[],

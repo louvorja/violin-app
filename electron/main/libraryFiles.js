@@ -38,6 +38,7 @@ const { Transform } = require("node:stream");
 const { pipeline, finished } = require("node:stream/promises");
 const paths = require("./paths.js");
 const storageAccess = require("./storageAccess.js");
+const { exportFileName } = require("./exportName.js");
 const { ensureCollectionSubdirectory, setNewCollectionFileMode } = require("./sharedCollectionDirs.js");
 
 const IMAGE_EXT = ["jpg", "jpeg", "png", "webp", "gif", "bmp", "svg", "heic", "heif"];
@@ -526,6 +527,82 @@ function registerIpc(ipcMain, deps = {}) {
       if (error.code === "ENOENT") return { exists: false, size: 0 };
       throw error;
     }
+  });
+
+  /**
+   * "Exportar": copia um arquivo da biblioteca para onde o operador escolher.
+   *
+   * Só caminho relativo das pastas gerenciadas (`_absForRel`) e arquivo
+   * regular. O nome sugerido vem do renderer (nome do item) e é normalizado
+   * aqui; sem sugestão, o nome real do arquivo é a sugestão. O destino é
+   * sempre o do diálogo do sistema.
+   */
+  /**
+   * De onde o export copia: caminho relativo do acervo **ou** caminho absoluto
+   * de registro antigo.
+   *
+   * Antes do acervo, as bibliotecas guardavam o caminho absoluto escolhido no
+   * seletor de arquivos; esses registros continuam abrindo (o protocolo
+   * `louvorja://local` serve o arquivo) e precisam exportar do mesmo lugar. Para
+   * fora do acervo só passa arquivo regular com extensão que alguma biblioteca
+   * aceita — o mesmo conjunto da importação, nunca um caminho qualquer.
+   *
+   * @param {unknown} source caminho relativo gerenciado ou absoluto
+   * @returns {string|null} caminho absoluto ou null quando não é exportável
+   */
+  function _exportSourceAbs(source) {
+    const raw = typeof source === "string" ? source.trim() : "";
+    if (!raw || raw.includes("\0")) return null;
+    if (!path.isAbsolute(raw)) return _absForRel(raw);
+    const abs = path.resolve(raw);
+    const ext = _extOf(abs);
+    const allowed = Object.values(KINDS).some((kind) => kind.exts.has(ext));
+    return allowed ? abs : null;
+  }
+
+  ipcMain.handle("libraryFiles:export", async (event, source, suggestedName) => {
+    let abs = null;
+    try {
+      abs = _exportSourceAbs(source);
+    } catch {
+      abs = null;
+    }
+    if (!abs) return { ok: false, error: "invalid" };
+    let stat;
+    try {
+      stat = await fs.lstat(abs);
+    } catch {
+      return { ok: false, error: "missing" };
+    }
+    if (stat.isSymbolicLink() || !stat.isFile()) return { ok: false, error: "missing" };
+
+    const ext = path.extname(abs);
+    const suggestion =
+      typeof suggestedName === "string" && suggestedName.trim()
+        ? suggestedName.trim()
+        : path.basename(abs);
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showSaveDialog(win, {
+      title: "Exportar arquivo",
+      defaultPath: path.join(
+        require("electron").app.getPath("downloads"),
+        exportFileName(suggestion, ext)
+      ),
+      filters: [
+        ...(ext
+          ? [{ name: `Arquivo ${ext.slice(1).toUpperCase()}`, extensions: [ext.slice(1)] }]
+          : []),
+        { name: "Todos os arquivos", extensions: ["*"] },
+      ],
+    });
+    if (result.canceled || !result.filePath) return { ok: false, error: "cancelled" };
+    try {
+      await fs.copyFile(abs, result.filePath);
+    } catch (error) {
+      console.warn("[libraryFiles] exportar falhou:", error?.message || error);
+      return { ok: false, error: "copy_failed" };
+    }
+    return { ok: true, path: result.filePath };
   });
 
   ipcMain.handle("libraryFiles:freeSpace", async () => {

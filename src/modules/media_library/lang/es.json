@@ -80,5 +80,8 @@
     "project_url": "Proyectar",
     "url_invalid": "Ese no es el enlace de un diseño de Canva. Pega algo como https://www.canva.com/design/..."
   },
-  "audios": "Audios"
+  "audios": "Audios",
+  "export_saved": "Archivo exportado.",
+  "export_failed": "No fue posible exportar el archivo.",
+  "export_unavailable": "Archivo sin copia en el acervo"
 }

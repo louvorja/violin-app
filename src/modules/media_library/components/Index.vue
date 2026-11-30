@@ -106,85 +106,94 @@
               />
             </div>
             <div v-if="filteredFiles.length" class="media-grid">
-              <div
+              <LjContextMenu
                 v-for="file in filteredFiles"
                 :key="file.id"
-                class="media-grid-item"
-                :class="{ 'lj-u-order-target': orderTargetId === file.id }"
-                :style="{ '--card-category-color': categoryColor(file.categoryId) }"
-                draggable="true"
-                @click="onCardClick(file)"
-                @dragstart="onCardDragStart($event, file)"
-                @dragend="onCardDragEnd"
-                @dragover="onCardOrderDragOver($event, file.id)"
-                @dragleave="onCardOrderDragLeave($event, file.id)"
-                @drop="onCardOrderDrop($event, file.id)"
-                @touchstart.passive="onCardTouchStart($event, file)"
-                @contextmenu.prevent
+                :items="fileMenuItems(file)"
               >
-                <div class="media-grid-item-thumb-wrap">
-                  <img
-                    v-if="file.thumb"
-                    :src="file.thumb"
-                    class="media-grid-item-thumb"
-                    alt=""
-                    loading="lazy"
-                    draggable="false"
-                    @error="thumbNaoCarregou(file)"
-                  />
-                  <div v-else class="media-grid-item-thumb media-grid-item-thumb--icon">
-                    <LjIcon :icon="fileTypeIcon(file.type)" :size="28" />
+                <div
+                  class="media-grid-item"
+                  :class="{ 'lj-u-order-target': orderTargetId === file.id }"
+                  :style="{ '--card-category-color': categoryColor(file.categoryId) }"
+                  draggable="true"
+                  @click="onCardClick(file)"
+                  @dragstart="onCardDragStart($event, file)"
+                  @dragend="onCardDragEnd"
+                  @dragover="onCardOrderDragOver($event, file.id)"
+                  @dragleave="onCardOrderDragLeave($event, file.id)"
+                  @drop="onCardOrderDrop($event, file.id)"
+                  @touchstart.passive="onCardTouchStart($event, file)"
+                >
+                  <div class="media-grid-item-thumb-wrap">
+                    <img
+                      v-if="file.thumb"
+                      :src="file.thumb"
+                      class="media-grid-item-thumb"
+                      alt=""
+                      loading="lazy"
+                      draggable="false"
+                      @error="thumbNaoCarregou(file)"
+                    />
+                    <div v-else class="media-grid-item-thumb media-grid-item-thumb--icon">
+                      <LjIcon :icon="fileTypeIcon(file.type)" :size="28" />
+                    </div>
+                    <CategoryItemIcon
+                      v-if="categoryFor(file.categoryId)"
+                      placement="top-left"
+                      translucent
+                      :icon="categoryFor(file.categoryId)?.icon || ''"
+                      :icon-type="categoryFor(file.categoryId)?.iconType || 'icon'"
+                      :color="categoryFor(file.categoryId)?.color || 'var(--lj-text-subtle)'"
+                      :label="categoryFor(file.categoryId)?.name || ''"
+                    />
                   </div>
-                  <CategoryItemIcon
-                    v-if="categoryFor(file.categoryId)"
-                    placement="top-left"
-                    translucent
-                    :icon="categoryFor(file.categoryId)?.icon || ''"
-                    :icon-type="categoryFor(file.categoryId)?.iconType || 'icon'"
-                    :color="categoryFor(file.categoryId)?.color || 'var(--lj-text-subtle)'"
-                    :label="categoryFor(file.categoryId)?.name || ''"
-                  />
+                  <div class="media-grid-item-name">{{ file.name }}</div>
+                  <div v-if="categoryFor(file.categoryId)" class="media-grid-item-footer">
+                    <span class="media-grid-item-category">
+                      {{ categoryName(file.categoryId) }}
+                    </span>
+                  </div>
+                  <!--
+                    Ações do card. O "+" vem primeiro porque enfileirar é a ação
+                    de rotina: o clique do card projeta o arquivo avulso, e é este
+                    botão que o coloca na playlist para percorrer depois com as
+                    setas.
+                  -->
+                  <div
+                    class="media-grid-item-actions"
+                    data-no-category-drag
+                    @dragstart.stop.prevent
+                  >
+                    <LjButton
+                      size="sm"
+                      variant="ghost"
+                      icon-only
+                      :icon="ICONS.ACTIONS.ADD"
+                      :title="tm('add_to_playlist')"
+                      :aria-label="tm('add_to_playlist')"
+                      @click.stop="adicionarItem(file)"
+                    />
+                    <LjButton
+                      size="sm"
+                      variant="ghost"
+                      icon-only
+                      :icon="ICONS.ACTIONS.EDIT"
+                      :title="tm('rename')"
+                      :aria-label="tm('rename')"
+                      @click.stop="startRename(file)"
+                    />
+                    <LjButton
+                      size="sm"
+                      variant="ghost"
+                      icon-only
+                      :icon="ICONS.ACTIONS.DELETE"
+                      :title="tm('delete')"
+                      :aria-label="tm('delete')"
+                      @click.stop="removeFile(file)"
+                    />
+                  </div>
                 </div>
-                <div class="media-grid-item-name">{{ file.name }}</div>
-                <div v-if="categoryFor(file.categoryId)" class="media-grid-item-footer">
-                  <span class="media-grid-item-category">{{ categoryName(file.categoryId) }}</span>
-                </div>
-                <!--
-                  Ações do card. O "+" vem primeiro porque enfileirar é a ação
-                  de rotina: o clique do card projeta o arquivo avulso, e é este
-                  botão que o coloca na playlist para percorrer depois com as
-                  setas.
-                -->
-                <div class="media-grid-item-actions" data-no-category-drag @dragstart.stop.prevent>
-                  <LjButton
-                    size="sm"
-                    variant="ghost"
-                    icon-only
-                    :icon="ICONS.ACTIONS.ADD"
-                    :title="tm('add_to_playlist')"
-                    :aria-label="tm('add_to_playlist')"
-                    @click.stop="adicionarItem(file)"
-                  />
-                  <LjButton
-                    size="sm"
-                    variant="ghost"
-                    icon-only
-                    :icon="ICONS.ACTIONS.EDIT"
-                    :title="tm('rename')"
-                    :aria-label="tm('rename')"
-                    @click.stop="startRename(file)"
-                  />
-                  <LjButton
-                    size="sm"
-                    variant="ghost"
-                    icon-only
-                    :icon="ICONS.ACTIONS.DELETE"
-                    :title="tm('delete')"
-                    :aria-label="tm('delete')"
-                    @click.stop="removeFile(file)"
-                  />
-                </div>
-              </div>
+              </LjContextMenu>
             </div>
             <div v-else class="media-empty">
               <LjEmpty :icon="ICONS.UI.FOLDER_OPEN" :title="tm('empty_library')" />
@@ -378,7 +387,17 @@ import CategoryManagerDialog, {
   type CategoryFileData,
 } from "@/components/CategoryManagerDialog.vue";
 import { nextCategorySelection } from "@/helpers/CategorySelection";
-import { LjButton, LjDialog, LjDivider, LjEmpty, LjIcon, LjInput, LjTabs } from "@/components/ui";
+import {
+  LjButton,
+  LjContextMenu,
+  LjDialog,
+  LjDivider,
+  LjEmpty,
+  LjIcon,
+  LjInput,
+  LjTabs,
+  type LjMenuItem,
+} from "@/components/ui";
 import CanvaTab from "./CanvaTab.vue";
 import $broadcast from "@/helpers/Broadcast";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
@@ -419,6 +438,8 @@ import {
   storeLibraryStream,
   removeLibraryFile,
   isManagedLibraryPath,
+  exportLibraryFile,
+  canExportLibraryFile,
 } from "@/helpers/LibraryFiles";
 import { blobOf, byteSize } from "@/helpers/Bytes";
 import { mimeForName } from "@/helpers/Mime";
@@ -1112,6 +1133,36 @@ async function removeFile(file: MediaFile): Promise<void> {
   await deleteFile(file.id);
   if (isManagedLibraryPath(file.path)) await removeLibraryFile(file.path);
   files.value = files.value.filter((f) => f.id !== file.id);
+}
+
+/**
+ * Menu do botão direito no card: exportar o arquivo do acervo para onde o
+ * operador escolher. Sem cópia gerenciada (registro antigo) o item fica
+ * desabilitado — não há arquivo para copiar.
+ */
+function fileMenuItems(file: MediaFile): LjMenuItem[] {
+  const managed = canExportLibraryFile(file.path, file.data);
+  return [
+    {
+      label: t("actions.export"),
+      icon: ICONS.ACTIONS.EXPORT,
+      disabled: !managed,
+      hint: managed ? undefined : tm("export_unavailable"),
+      action: () => {
+        void exportFile(file);
+      },
+    },
+  ];
+}
+
+/** "Salvar como" (desktop) ou download do navegador (web). */
+async function exportFile(file: MediaFile): Promise<void> {
+  const result = await exportLibraryFile(file.path, file.name, file.data);
+  if (result.ok) {
+    $snackbar.success(tm("export_saved"));
+  } else if (result.error !== "cancelled") {
+    $snackbar.error(tm("export_failed"));
+  }
 }
 
 /* ------------------------------------------------------------------ */

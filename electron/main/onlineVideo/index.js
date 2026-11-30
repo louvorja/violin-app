@@ -9,6 +9,7 @@ const { createManager } = require("./manager.js");
 const runner = require("./runner.js");
 const { createSpawnHost } = require("./spawnHost.js");
 const { isVideoId } = require("./ids.js");
+const { exportFileName } = require("../exportName.js");
 const { safeSend } = require("../safeWebContents.js");
 const { migrateDownloads } = require("./migration.js");
 const { WorkPriority, canStartWork } = require("../presentationAdmission.js");
@@ -195,30 +196,6 @@ async function fileFor(id) {
   return m.store.has(id) ? m.store.pathFor(id) : null;
 }
 
-/** Caracteres que o Windows recusa num nome de arquivo (e control chars nos demais). */
-const INVALID_FILE_NAME = /[\\/:*?"<>|\u0000-\u001f]+/g;
-
-/**
- * Nome sugerido no "Salvar como" do export.
- *
- * O nome vem do renderer (título do vídeo), então é fronteira: tira caractere
- * inválido em qualquer sistema, colapsa espaço, limita o tamanho e garante a
- * extensão REAL do arquivo baixado — o título pode já trazer `.mp4` ou não.
- *
- * @param {unknown} value
- * @param {string} ext extensão com ponto (`.mp4`)
- */
-function exportFileName(value, ext) {
-  const suffix = ext.startsWith(".") ? ext : `.${ext}`;
-  let base = String(value == null ? "" : value)
-    .replace(INVALID_FILE_NAME, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120)
-    .trim();
-  if (base.toLowerCase().endsWith(suffix.toLowerCase())) base = base.slice(0, -suffix.length).trim();
-  return `${base || "video"}${suffix}`;
-}
 
 /**
  * Registra os handlers IPC. Cada operação é específica e recebe só o ID do
@@ -284,7 +261,7 @@ function registerIpc(ipcMain) {
     const win = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showSaveDialog(win, {
       title: "Exportar vídeo",
-      defaultPath: path.join(app.getPath("downloads"), exportFileName(suggestedName, ext)),
+      defaultPath: path.join(app.getPath("downloads"), exportFileName(suggestedName, ext, "video")),
       filters: [
         { name: `Vídeo ${ext.slice(1).toUpperCase()}`, extensions: [ext.slice(1)] },
         { name: "Todos os arquivos", extensions: ["*"] },
@@ -344,5 +321,4 @@ module.exports = {
   diagnosticSnapshot,
   setStreamFailureReporter,
   setPresentationActive,
-  exportFileName,
 };

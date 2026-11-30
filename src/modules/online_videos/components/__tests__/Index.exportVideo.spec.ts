@@ -160,7 +160,7 @@ describe("online_videos — exportar o vídeo baixado pelo botão direito", () =
       .findAll(".stub-ctx-item")
       .map((el) => el.attributes("data-label"))
       .filter((label, index, all) => all.indexOf(label) === index);
-    expect(items).toEqual(["Exportar vídeo"]);
+    expect(items).toEqual([pt.actions.export]);
   });
 
   it("exportar fica desabilitado enquanto o vídeo não foi baixado", async () => {

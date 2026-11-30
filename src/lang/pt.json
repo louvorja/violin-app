@@ -197,7 +197,8 @@
     "open": "Abrir",
     "back": "Voltar",
     "next": "Próximo",
-    "previous": "Anterior"
+    "previous": "Anterior",
+    "export": "Exportar"
   },
   "options": {
     "general": {

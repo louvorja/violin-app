@@ -526,6 +526,8 @@ contextBridge.exposeInMainWorld("louvorjaApi", {
       ipcRenderer.invoke("libraryFiles:cleanupRestore", restoreToken),
     remove: (rel) => ipcRenderer.invoke("libraryFiles:remove", rel),
     info: (rel) => ipcRenderer.invoke("libraryFiles:info", rel),
+    /** Copia o arquivo da biblioteca para o destino escolhido no sistema. */
+    export: (rel, name) => ipcRenderer.invoke("libraryFiles:export", rel, name),
     freeSpace: () => ipcRenderer.invoke("libraryFiles:freeSpace"),
     prune: (knownPaths, options) => ipcRenderer.invoke("libraryFiles:prune", knownPaths, options),
   },

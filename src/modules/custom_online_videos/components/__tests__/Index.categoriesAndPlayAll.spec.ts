@@ -269,7 +269,7 @@ describe("custom_online_videos — categorias visíveis e Tocar Todas (#51, #67)
       .findAll(".stub-menu-item")
       .map((el) => el.attributes("data-label"));
     expect(labels).toEqual([
-      "export_video",
+      "actions.export",
       "delete",
       "move_to_category",
       "manage_categories",
@@ -296,7 +296,7 @@ describe("custom_online_videos — categorias visíveis e Tocar Todas (#51, #67)
 
     const exportItem = wrapper
       .findAll(".stub-menu-item")
-      .find((el) => el.attributes("data-label") === "export_video");
+      .find((el) => el.attributes("data-label") === "actions.export");
     expect(exportItem?.attributes("data-disabled")).toBe("true");
   });
 
@@ -307,7 +307,7 @@ describe("custom_online_videos — categorias visíveis e Tocar Todas (#51, #67)
 
     const exportItem = wrapper
       .findAll(".stub-menu-item")
-      .find((el) => el.attributes("data-label") === "export_video");
+      .find((el) => el.attributes("data-label") === "actions.export");
     expect(exportItem?.attributes("data-disabled")).toBeUndefined();
 
     await exportItem!.trigger("click");
