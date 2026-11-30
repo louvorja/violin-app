@@ -1515,15 +1515,25 @@ sharedTexture (IOSurface / D3D / nativePixmap) → preload → canvas
   `.node` existe para o pacote não sair sem o player. O binário sai do asar
   (`asarUnpack` no `electron-builder.yml`).
 - **Release multi-arquitetura.** O `npm ci` compila o addon na arquitetura do
-  runner (ou `player:setup --addon` traz um pronto);
-  `scripts/electron-before-build.cjs` só deixa o electron-builder recompilar no
-  macOS, onde o app universal precisa de um `.node` x64 e um arm64 para o
-  lipo. No Windows/Linux o addon é Node-API e o binário existente é empacotado
-  como está — inclusive numa máquina sem MSVC. Nos pacotes ARM (empacotados
-  em runner x64) o addon é de outra arquitetura, falha ao carregar e o vídeo
-  cai no `<video>`. O cache `bin/` do `@electron/rebuild` fica fora do pacote
-  (`files` no `electron-builder.yml`): com as duas fatias levando cópias
-  idênticas, o merge universal recusava o binário.
+  runner (ou `player:setup --addon` traz um pronto). No macOS o electron-builder
+  recompila por arquitetura (`npmRebuild` no padrão), porque o app universal
+  precisa de um `.node` x64 e um arm64 para o lipo. No Windows/Linux o rebuild é
+  desligado na linha de comando dos scripts (`--config.npmRebuild=false` em
+  `package.json`): o addon é Node-API e o binário existente é empacotado como
+  está — inclusive numa máquina sem MSVC.
+  Isso **não** pode ser feito com `beforeBuild` devolvendo `false`: no
+  electron-builder 26 esse retorno significa "node_modules tratados fora do
+  empacotador" e ele deixa de copiar **todas** as dependências de produção para
+  o `app.asar`. Foi assim que um instalador de Windows saiu com 816 entradas
+  (só o app) e morreu com `Cannot find module 'fs-extra'` — o primeiro `require`
+  do main process (`electron/main/storageBootstrap.js`). Por isso
+  `scripts/electron-after-pack.cjs` (`afterPack`) confere o pacote montado e
+  falha o empacotamento se faltar qualquer dependência de produção.
+  Nos pacotes ARM (empacotados em runner x64) o addon é de outra arquitetura,
+  falha ao carregar e o vídeo cai no `<video>`. O cache `bin/` do
+  `@electron/rebuild` fica fora do pacote (`files` no `electron-builder.yml`):
+  com as duas fatias levando cópias idênticas, o merge universal recusava o
+  binário.
 - **Licença**: o mpv padrão é GPL. Distribuir o binário exige um build
   `--enable-lgpl` (ou revisão jurídica) — o addon `electron-libmpv` em si é MIT.
 
@@ -1555,6 +1565,12 @@ Sem `--addon`, o script tenta o asset
 compila com `npm rebuild electron-libmpv`. `--build` força a compilação e
 `--check` mostra o diagnóstico sem baixar nada. Sem toolchain e sem binário, o
 app continua funcionando pelo `<video>`.
+
+Para gerar o instalador nessa mesma máquina, use `npm run electron:build:win`
+(ou `:win:arm64`): o script passa `--config.npmRebuild=false` e o
+electron-builder não tenta recompilar o addon. Um `npx electron-builder --win`
+puro ainda passa pelo rebuild e pede o toolchain — o resultado disso é o build
+falhando no node-gyp, não um pacote sem dependências.
 
 O workflow **Player addon** cobre Windows x64 e macOS (arm64/x64). No Linux o
 addon depende também do helper `electron-libmpv-helper` compilado junto, então

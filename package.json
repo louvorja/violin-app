@@ -43,10 +43,10 @@
     "git:tag": "node scripts/create-release-tag.mjs",
     "electron:dev": "concurrently -k \"cross-env VITE_TARGET=desktop npm run dev\" \"wait-on http://localhost:5002 && node scripts/electron-dev.mjs\"",
     "electron:build": "cross-env VITE_TARGET=desktop npm run build && node scripts/electron-build.mjs",
-    "electron:build:win": "cross-env VITE_TARGET=desktop npm run build && electron-builder --win",
-    "electron:build:win:arm64": "cross-env VITE_TARGET=desktop npm run build && electron-builder --win --arm64 -c.nsis.artifactName=LouvorJA.Violin-Setup-${version}-arm64.${ext}",
+    "electron:build:win": "cross-env VITE_TARGET=desktop npm run build && electron-builder --win --config.npmRebuild=false",
+    "electron:build:win:arm64": "cross-env VITE_TARGET=desktop npm run build && electron-builder --win --arm64 --config.npmRebuild=false -c.nsis.artifactName=LouvorJA.Violin-Setup-${version}-arm64.${ext}",
     "electron:build:mac": "cross-env VITE_TARGET=desktop npm run build && node scripts/electron-build.mjs mac",
-    "electron:build:linux": "cross-env VITE_TARGET=desktop npm run build && electron-builder --linux",
+    "electron:build:linux": "cross-env VITE_TARGET=desktop npm run build && electron-builder --linux --config.npmRebuild=false",
     "electron:start": "electron .",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -75,6 +75,7 @@
     "qr-code-styling": "^1.9.2"
   },
   "devDependencies": {
+    "@electron/asar": "^3.4.1",
     "@percy/cli": "^1.31.13",
     "@percy/playwright": "^1.1.0",
     "@playwright/test": "^1.64.1",

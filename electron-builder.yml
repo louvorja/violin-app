@@ -68,12 +68,23 @@ electronLanguages:
 # Compressão máxima para reduzir tamanho do instalador
 compression: maximum
 
-# Rebuild de dependências nativas por arquitetura. O hook só deixa o macOS
-# recompilar (o app universal precisa de um .node x64 e um arm64 para o lipo).
-# No Windows/Linux o addon é Node-API e vem do `npm ci` ou do
-# `npm run player:setup -- --addon`; sem ele o app cai no `<video>`.
-# Ver scripts/electron-before-build.cjs e docs/architecture.md.
-beforeBuild: scripts/electron-before-build.cjs
+# Rebuild de dependências nativas e integridade do pacote.
+#
+# O rebuild do addon é desligado com `--config.npmRebuild=false` nos scripts de
+# Windows e Linux (package.json): ele é Node-API e o `.node` do `npm ci` ou do
+# `npm run player:setup -- --addon` já serve, então uma máquina sem MSVC
+# consegue empacotar. No macOS o rebuild continua ligado, porque o app universal
+# precisa de um `.node` x64 e um arm64 para o lipo.
+#
+# NÃO resolva isso com `beforeBuild` devolvendo `false`: no electron-builder 26
+# esse retorno significa "node_modules tratados fora do empacotador" e ele para
+# de copiar TODAS as dependências de produção para o app.asar — o app quebra no
+# primeiro `require` (fs-extra em electron/main/storageBootstrap.js) e o
+# instalador sai assim mesmo.
+#
+# `afterPack` confere o pacote montado e falha se alguma dependência de produção
+# estiver faltando. Ver scripts/electron-after-pack.cjs e docs/architecture.md.
+afterPack: scripts/electron-after-pack.cjs
 
 # Empacotar em asar (melhor performance e segurança)
 asar: true
