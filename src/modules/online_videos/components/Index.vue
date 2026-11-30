@@ -20,18 +20,22 @@
         <div class="ov-section-title">{{ tm("search_results") }}</div>
         <div v-if="!searchResults.length" class="ov-empty">{{ tm("empty") }}</div>
         <div :class="viewMode === 'list' ? 'ov-list' : 'ov-grid'">
-          <OnlineVideoCard
+          <LjContextMenu
             v-for="video in searchResults"
             :key="video.video_id"
-            width="220"
-            height="150"
-            :entity="video"
-            variant="video"
-            :layout="viewMode"
-            :active="projectingId === video.video_id"
-            :subtitle="playlistTitle(video.playlist_id)"
-            @select="projectVideo(video)"
-          />
+            :items="videoMenuItems(video)"
+          >
+            <OnlineVideoCard
+              width="220"
+              height="150"
+              :entity="video"
+              variant="video"
+              :layout="viewMode"
+              :active="projectingId === video.video_id"
+              :subtitle="playlistTitle(video.playlist_id)"
+              @select="projectVideo(video)"
+            />
+          </LjContextMenu>
         </div>
       </template>
 
@@ -96,17 +100,21 @@
         <div class="ov-section-title">{{ tm("videos") }}</div>
         <div v-if="!videos.length" class="ov-empty">{{ tm("empty") }}</div>
         <div :class="viewMode === 'list' ? 'ov-list' : 'ov-grid'">
-          <OnlineVideoCard
+          <LjContextMenu
             v-for="video in videos"
             :key="video.video_id"
-            width="220"
-            height="150"
-            :entity="video"
-            variant="video"
-            :layout="viewMode"
-            :active="projectingId === video.video_id"
-            @select="projectVideo(video)"
-          />
+            :items="videoMenuItems(video)"
+          >
+            <OnlineVideoCard
+              width="220"
+              height="150"
+              :entity="video"
+              variant="video"
+              :layout="viewMode"
+              :active="projectingId === video.video_id"
+              @select="projectVideo(video)"
+            />
+          </LjContextMenu>
         </div>
       </template>
     </div>
@@ -114,7 +122,7 @@
 </template>
 
 <script setup lang="ts">
-import { LjAlert, LjButton, LjIcon, LjPopover, LjProgress } from "@/components/ui";
+import { LjAlert, LjButton, LjContextMenu, LjIcon, LjPopover, LjProgress } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ref, computed, watch, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
@@ -127,7 +135,12 @@ import OnlineVideoCard, {
 } from "./OnlineVideoCard.vue";
 import { useBroadcastListener } from "@/composables/useBroadcastListener";
 import Media from "@/composables/useMedia";
-import { prepare as prepareOnlineVideo } from "@/helpers/OnlineVideo";
+import {
+  prepare as prepareOnlineVideo,
+  exportFile as exportOnlineVideoFile,
+} from "@/helpers/OnlineVideo";
+import $snackbar from "@/helpers/Snackbar";
+import type { LjMenuItem } from "@/components/ui";
 import { useOnlineVideoDownloads } from "@/composables/useOnlineVideoDownloads";
 import { usePlaylistPlayback } from "@/modules/musics/composables/usePlaylistPlayback";
 import { useOnlineVideoStage } from "@/composables/useOnlineVideoStage";
@@ -357,6 +370,32 @@ async function projectVideo(video: OnlineVideo): Promise<void> {
       channel ? { subtitle: channel } : undefined
     )
   );
+}
+
+/** Menu do botão direito no card: exportar o arquivo que já está no disco. */
+function videoMenuItems(video: OnlineVideo): LjMenuItem[] {
+  const downloaded = downloads.stateOf(video.video_id) === "downloaded";
+  return [
+    {
+      label: tm("export_video"),
+      icon: ICONS.ACTIONS.EXPORT,
+      disabled: !downloaded,
+      hint: downloaded ? undefined : tm("export_needs_download"),
+      action: () => {
+        void exportVideoFile(video);
+      },
+    },
+  ];
+}
+
+/** Copia o vídeo baixado para onde o operador escolher no "Salvar como". */
+async function exportVideoFile(video: OnlineVideo): Promise<void> {
+  const result = await exportOnlineVideoFile(video.video_id, video.title);
+  if (result.ok) {
+    $snackbar.success(tm("export_saved"));
+  } else if (result.error !== "cancelled") {
+    $snackbar.error(tm("export_failed"));
+  }
 }
 
 useBroadcastListener(BROADCAST_TYPE.MODULE_RIBBON_ACTION, (payload: unknown) => {

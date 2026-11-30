@@ -10,6 +10,10 @@
   "search": "Buscar video...",
   "search_results": "Resultados",
   "play_all": "Reproducir todas",
+  "export_video": "Exportar",
+  "export_needs_download": "Descarga el video primero",
+  "export_saved": "Video exportado.",
+  "export_failed": "No fue posible exportar el video.",
   "actions": { "project": "Proyectar", "stop": "Detener" },
   "ribbon": {
     "title_ctx": "Vídeos En línea",

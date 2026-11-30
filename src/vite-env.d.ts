@@ -463,6 +463,19 @@ declare global {
       prepare: () => Promise<{ ok: boolean; ready?: boolean; error?: unknown }>;
       remove: (id: string) => Promise<boolean>;
       clear: () => Promise<number>;
+      /**
+       * Copia o vídeo já baixado para o destino escolhido no "Salvar como" do
+       * sistema. `name` é só a sugestão de nome — o main normaliza e o caminho
+       * de origem vem do store dele, nunca do renderer.
+       */
+      exportVideo: (
+        id: string,
+        name?: string
+      ) => Promise<{
+        ok: boolean;
+        error?: "invalid" | "not_downloaded" | "cancelled" | "copy_failed";
+        path?: string;
+      }>;
       onProgress: (
         cb: (progress: import("./helpers/OnlineVideo").OnlineVideoProgress) => void
       ) => () => void;

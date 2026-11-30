@@ -307,6 +307,11 @@
             </template>
           </LjMenu>
 
+          <!-- Menu de contexto: mesmo item de menu, aberto no botão direito. -->
+          <LjContextMenu :items="menuItems">
+            <div class="cat__ctx-target">Botão direito aqui</div>
+          </LjContextMenu>
+
           <LjPopover title="Formatação">
             <template #trigger>
               <LjButton :icon="ICONS.ACTIONS.FORMAT">Popover</LjButton>
@@ -526,6 +531,7 @@ import {
   LjCombobox,
   LjDialog,
   LjMenu,
+  LjContextMenu,
   LjPopover,
   LjIcon,
   LjSlider,
@@ -574,6 +580,14 @@ const menuItems: LjMenuItem[] = [
   { label: "Mesma janela", checked: true, action: () => {} },
   { label: "Tela principal", icon: ICONS.UI.MONITORS, hint: "1470×918", action: () => {} },
   { label: "Tela de retorno", icon: ICONS.UI.MONITORS, hint: "1470×918", action: () => {} },
+  {
+    label: "Outros monitores",
+    icon: ICONS.UI.MONITORS,
+    children: [
+      { label: "Monitor 3", action: () => {} },
+      { label: "Monitor 4", action: () => {} },
+    ],
+  },
   { separator: true },
   { label: "Identificar monitores", icon: ICONS.ACTIONS.SEARCH, shortcut: "F9", action: () => {} },
 ];
@@ -757,6 +771,19 @@ onMounted(() => {
   align-items: center;
   gap: var(--lj-space-4);
   margin-bottom: var(--lj-space-5);
+}
+
+/* Alvo do menu de contexto no catálogo: área tracejada, sem virar botão. */
+.cat__ctx-target {
+  display: inline-flex;
+  align-items: center;
+  height: var(--lj-ui-h-md);
+  padding: 0 var(--lj-space-4);
+  border: 1px dashed var(--lj-surface-border-strong);
+  border-radius: var(--lj-radius-sm);
+  color: var(--lj-text-muted);
+  font-size: var(--lj-text-sm);
+  user-select: none;
 }
 
 /* Formulário em coluna única: reproduz a densidade real da tela de Opções */

@@ -22,7 +22,7 @@ const MAIN = file("../../main.cjs");
 const PROTOCOL = file("../protocol.js");
 const PATHS = file("../paths.js");
 
-const FUNCTIONS = ["status", "ensure", "stream", "cancel", "has", "list", "keep", "prepare", "remove", "clear"];
+const FUNCTIONS = ["status", "ensure", "stream", "cancel", "has", "list", "keep", "prepare", "remove", "clear", "exportVideo"];
 
 async function withFakeElectron(platform, fn) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "lj-video-ipc-"));

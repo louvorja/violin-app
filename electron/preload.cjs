@@ -273,6 +273,8 @@ contextBridge.exposeInMainWorld("louvorjaApi", {
     prepare: () => ipcRenderer.invoke("onlineVideo:prepare"),
     remove: (id) => ipcRenderer.invoke("onlineVideo:remove", id),
     clear: () => ipcRenderer.invoke("onlineVideo:clear"),
+    /** Copia o vídeo baixado para o destino escolhido no diálogo do sistema. */
+    exportVideo: (id, name) => ipcRenderer.invoke("onlineVideo:exportVideo", id, name),
     /** Progresso do download iniciado por esta janela — retorna cleanup. */
     onProgress: (cb) => {
       const handler = (_e, data) => cb(data);

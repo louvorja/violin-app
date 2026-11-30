@@ -246,6 +246,29 @@
   box-shadow: var(--lj-ui-float-shadow);
 }
 
+/* Menu (dropdown e de contexto) compartilham a superfície e as medidas; os
+   itens ficam em `LjMenuItems.vue`, também compartilhado. */
+.lj-menu {
+  min-width: 180px;
+  max-width: 320px;
+  /* Um menu que lista dados do usuário (músicas, coletâneas, categorias) cresce
+     sem limite e passava da viewport. A Reka publica o espaço real disponível
+     do lado do gatilho — o nome da variável muda entre dropdown e contexto. */
+  max-height: min(
+    400px,
+    var(
+      --reka-context-menu-content-available-height,
+      var(--reka-dropdown-menu-content-available-height, 400px)
+    )
+  );
+  overflow-y: auto;
+  padding: var(--lj-space-1);
+  z-index: var(--lj-z-popup);
+  color: var(--lj-text);
+  font-family: var(--lj-font-shell);
+  font-size: var(--lj-text-base);
+}
+
 /* ---------------------------------------------------------------------------
  * Entrada e saída das camadas flutuantes
  *
