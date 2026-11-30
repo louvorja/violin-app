@@ -24,7 +24,17 @@
       }"
     />
 
-    <div v-if="bible" class="lj-u-col" style="width: fit-content; max-width: 100%" :style="textBox">
+    <!--
+      Por cima da imagem de fundo, como no telão (ProjectionBible). Sem
+      position/z-index, a imagem cobria a faixa do texto e deixava a letra
+      apagada na prévia.
+    -->
+    <div
+      v-if="bible"
+      class="lj-u-col bible-preview-box"
+      style="position: relative; z-index: 1; width: fit-content; max-width: 100%"
+      :style="textBox"
+    >
       <span
         v-if="displayText"
         class="bible-text"

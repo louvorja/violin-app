@@ -285,3 +285,30 @@ test("layout em grade: livro, capítulo e versículo pelos botões; desligado vo
   await expect(page.getByTestId("bible-grid")).toHaveCount(0);
   await expect(page.locator(".bible-col--books")).toBeVisible();
 });
+
+test("prévia: com imagem de fundo, a faixa do texto fica por cima, como no telão", async ({
+  page,
+}) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const { default: u } = await import("/src/helpers/UserData.ts");
+    const c = document.createElement("canvas");
+    c.width = c.height = 8;
+    const g = c.getContext("2d");
+    g.fillStyle = "#3366cc";
+    g.fillRect(0, 0, 8, 8);
+    u.set("modules.bible.image", c.toDataURL("image/png"));
+    u.set("modules.bible.text_background_enabled", true);
+    u.set("modules.bible.text_background_color", "#7a1010");
+  });
+  await page.locator("#listVerse_1").click();
+  const box = page.locator(".bible-col__preview .bible-preview-box");
+  await expect(box).toBeVisible();
+  // O que está no centro da faixa é a própria faixa (ou o texto dela), não a imagem.
+  const onTop = await box.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && el.contains(hit);
+  });
+  expect(onTop).toBe(true);
+});
