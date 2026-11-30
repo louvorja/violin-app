@@ -37,7 +37,7 @@ import type { Lyric } from "@/types/Lyric";
 import { LyricOpenParams } from "@/types/Lyric";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import { moverPaginaPdf } from "@/helpers/FileProjectionPage";
-import { MediaOpenParams } from "@/types/Media";
+import { MediaOpenParams, FileProjectionState } from "@/types/Media";
 import { MusicActionEnum } from "@/enums/MusicActionEnum";
 import AudioLibrary from "@/helpers/AudioLibrary";
 import { slideTimes } from "@/helpers/CustomSongs";
@@ -59,7 +59,9 @@ import { audioFailure } from "@/helpers/AudioFailure";
 import { prepareLocalMediaAudio } from "@/helpers/AudioPacketScan";
 import LocalVideoEngine from "@/helpers/LocalVideoEngine";
 import {
+  canLocalVideoEnginePlay,
   localVideoEngineOwnsAudio,
+  onLocalVideoEngineFailure,
   restartLocalVideoPlayback,
 } from "@/composables/useLocalVideoPlayback";
 import {
@@ -174,6 +176,8 @@ let _switchingMode = false;
  * para áudio). Ver `localVideoEngineOwnsAudio`.
  */
 let _engineOwnsAudio = false;
+/** Últimos parâmetros de `openAudio` — o que reabrir quando o mpv desiste. */
+let _lastAudioParams: MediaOpenParams | null = null;
 
 /** Música personalizada como o player a recebe: os slides do cantado e até duas faixas. */
 export interface CustomSongSource {
@@ -869,7 +873,7 @@ async function _openVideoFileProjection(
     title,
     stage_epoch: projectionEpoch,
   };
-  if (await LocalVideoEngine.canPlay(url)) payload.engine = true;
+  if (await canLocalVideoEnginePlay(url)) payload.engine = true;
   try {
     localStorage.setItem(KEYS.PROJECTION.LJ_FILE_PROJECTION, JSON.stringify(payload));
     localStorage.removeItem(KEYS.PROJECTION.LJ_YOUTUBE_PROJECTION);
@@ -2601,7 +2605,7 @@ const _self = {
      * quem vai tocar pelo `<video>`. */
     let engineVideo = false;
     if (projection.type === "video") {
-      engineVideo = await LocalVideoEngine.canPlay(projection.url);
+      engineVideo = await canLocalVideoEnginePlay(projection.url);
       if (stageEpoch !== _stageEpoch) return false;
     }
     /* Antes de qualquer janela ler o arquivo: a partir do registro, o protocolo
@@ -2819,6 +2823,7 @@ const _self = {
   ): Promise<void> {
     PlayerKeyboard.claim();
     params = _openParams(params);
+    _lastAudioParams = params;
     /** Vídeo local com som no mesmo arquivo: imagens e áudio pelo mpv. */
     let engineOwnsAudio = false;
     _closeAlbumForPresentation();
@@ -3775,5 +3780,66 @@ const _self = {
     _playlistOnPlayback = null;
   },
 };
+
+/**
+ * Tira `engine` da projeção de arquivo no ar e reenvia o payload.
+ *
+ * As janelas voltam a montar o `<video>` — com a mensagem de "indisponível" se
+ * ele também não conseguir decodificar. O `stage_epoch` sobe porque o portão da
+ * projeção ignora um payload com a mesma época (só aceita a primeira carga), e
+ * o `playback_id` é preservado para o vídeo e o retorno continuarem casados com
+ * o player que está sendo reaberto.
+ */
+function _demoteFileProjectionEngine(source: string): void {
+  if (!source) return;
+  let payload: FileProjectionState | null = null;
+  try {
+    const raw = localStorage.getItem(KEYS.PROJECTION.LJ_FILE_PROJECTION);
+    payload = raw ? (JSON.parse(raw) as FileProjectionState) : null;
+  } catch {
+    payload = null;
+  }
+  if (!payload || payload.engine !== true) return;
+  if (payload.type !== "video" || payload.url !== source) return;
+  const next: FileProjectionState = { ...payload, stage_epoch: nextFileProjectionEpoch() };
+  delete next.engine;
+  try {
+    localStorage.setItem(KEYS.PROJECTION.LJ_FILE_PROJECTION, JSON.stringify(next));
+  } catch {
+    /* cache de reabertura opcional */
+  }
+  $broadcast.send(BROADCAST_TYPE.FILE_PROJECTION, next);
+}
+
+let _localVideoFallbackBound = false;
+
+/**
+ * Devolve o vídeo local ao `<video>` quando o mpv desiste do arquivo.
+ *
+ * A janela principal é a única que conduz o motor, então o aviso chega aqui e
+ * não nas janelas de projeção: a projeção recebe o payload sem `engine` e o som
+ * volta ao caminho do Chromium (a fonte já está marcada como falha, então
+ * `localVideoEngineOwnsAudio` responde `false` e não há laço).
+ */
+function _bindLocalVideoFallback(): void {
+  if (_localVideoFallbackBound) return;
+  _localVideoFallbackBound = true;
+  onLocalVideoEngineFailure((failure) => {
+    Telemetry.breadcrumb?.("local_video_engine_failed", {
+      reason: failure.reason,
+      error: failure.error ? String(failure.error).slice(0, 200) : null,
+    });
+    _demoteFileProjectionEngine(failure.source);
+    const params = _lastAudioParams;
+    if (!params) return;
+    const urls = [params.url, params.videoUrl].filter(Boolean) as string[];
+    if (!urls.includes(failure.source)) return;
+    void _self.openAudio({ ...params }, true).catch((error) => {
+      console.warn("[useMedia] fallback do vídeo local falhou:", error);
+    });
+  });
+}
+
+_bindLocalVideoFallback();
 
 export default _self;

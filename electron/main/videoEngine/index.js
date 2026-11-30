@@ -31,17 +31,37 @@ const onlineVideo = require("../onlineVideo/index.js");
 const FRAME_WIDTH = 1920;
 const FRAME_HEIGHT = 1080;
 
+/**
+ * Intervalo mínimo entre dois `time` enviados à janela principal.
+ *
+ * O mpv emite `time-pos` a cada quadro; a janela só precisa de ~4 Hz para a
+ * barra e o controle remoto. Antes ela perguntava o estado por IPC 4×/s; agora
+ * o main empurra o relógio e a consulta vira rede de segurança.
+ */
+const TIME_EVENT_MS = 250;
+
 /** Extensões que nunca são vídeo (evita abrir áudio/imagem no motor). */
 const NON_VIDEO_EXT = /\.(mp3|m4a|aac|wav|flac|ogg|opus|oga|jpg|jpeg|png|gif|webp|bmp|heic|heif|pdf)$/i;
 
 const MAX_PENDING_FRAMES = 3;
+
+/**
+ * Quanto esperar antes de procurar o addon/libmpv de novo depois de uma falha.
+ *
+ * A falha não é definitiva: o operador pode instalar o mpv (ou o addon) com o
+ * app aberto e tentar o vídeo outra vez. Sem a carência, cada `canPlay` de cada
+ * vídeo repetiria a varredura de disco e a inicialização do addon.
+ */
+const RETRY_UNAVAILABLE_MS = 30_000;
 
 let _Mpv = null;
 let _addonError = null;
 let _player = null;
 let _init = null;
 let _libmpvPath = null;
+let _libmpvScanAt = 0;
 let _initFailed = false;
+let _initFailedAt = 0;
 let _session = null;
 /** Janelas com uma `canvas` registrada (recebem frames). */
 const _viewers = new Map();
@@ -121,8 +141,13 @@ function _libmpvCandidates() {
 }
 
 function resolveLibmpvPath() {
-  if (_libmpvPath !== null) return _libmpvPath;
+  if (_libmpvPath) return _libmpvPath;
+  const now = Date.now();
+  // Já procurou e não achou: só reexamina depois da carência (ver
+  // RETRY_UNAVAILABLE_MS). Também é o caminho de quem instala o mpv depois.
+  if (_libmpvPath === "" && now - _libmpvScanAt < RETRY_UNAVAILABLE_MS) return "";
   _libmpvPath = "";
+  _libmpvScanAt = now;
   for (const candidate of _libmpvCandidates()) {
     if (!candidate) continue;
     try {
@@ -215,6 +240,30 @@ function _updateSession(patch) {
   Object.assign(_session, patch);
 }
 
+let _lastTimeEventAt = 0;
+
+/**
+ * Empurra o relógio para a janela principal (a que carregou o arquivo).
+ *
+ * @param {boolean} [force] manda mesmo dentro da janela de throttle (fim de
+ *   arquivo, pausa e `file-loaded`, em que a transição precisa ser imediata)
+ */
+function _sendTime(force = false) {
+  if (!_session) return;
+  const now = Date.now();
+  if (!force && now - _lastTimeEventAt < TIME_EVENT_MS) return;
+  _lastTimeEventAt = now;
+  _sendEvent({
+    type: "time",
+    url: _session.url,
+    time: _session.time,
+    duration: _session.duration,
+    paused: _session.paused,
+    loaded: _session.loaded,
+    withAudio: _session.withAudio,
+  });
+}
+
 function _applyVideoTrack(on) {
   if (!_player || !_session || _videoTrackOn === on) return;
   _videoTrackOn = on;
@@ -258,10 +307,13 @@ function _onEvent(event) {
   if (event.type === "property-change") {
     if (event.name === "time-pos" && typeof event.value === "number") {
       _updateSession({ time: event.value });
+      _sendTime();
     } else if (event.name === "duration" && typeof event.value === "number") {
       _updateSession({ duration: event.value });
     } else if (event.name === "pause" && typeof event.value === "boolean") {
       _updateSession({ paused: event.value });
+      // Pausa/retomada muda a barra na hora, sem esperar o próximo quadro.
+      _sendTime(true);
     }
     return;
   }
@@ -286,6 +338,7 @@ function _onEvent(event) {
       hwdec: _player?.getRawProperty("hwdec-current") ?? null,
     });
     _sendEvent({ type: "loaded", duration: _session?.duration ?? 0 });
+    _sendTime(true);
     return;
   }
   if (event.type === "end-file") {
@@ -383,17 +436,19 @@ function _onFrame(frame) {
 
 function _ensurePlayer() {
   if (_player) return true;
-  if (_initFailed) return false;
-  const Mpv = _loadAddon();
-  if (!Mpv) {
+  if (_initFailed && Date.now() - _initFailedAt < RETRY_UNAVAILABLE_MS) return false;
+  _initFailed = false;
+  const fail = () => {
     _initFailed = true;
+    _initFailedAt = Date.now();
     return false;
-  }
+  };
+  const Mpv = _loadAddon();
+  if (!Mpv) return fail();
   const libmpv = resolveLibmpvPath();
   if (!libmpv) {
     _warn("libmpv não encontrado. Defina LJ_LIBMPV_PATH ou instale o mpv.");
-    _initFailed = true;
-    return false;
+    return fail();
   }
   let player = null;
   let init = null;
@@ -413,8 +468,7 @@ function _ensurePlayer() {
     });
   } catch (error) {
     _warn("inicialização falhou:", error?.message || error);
-    _initFailed = true;
-    return false;
+    return fail();
   }
   if (!init?.ok || init.sharedTexture !== true) {
     _warn("sem textura compartilhada:", init);
@@ -423,8 +477,7 @@ function _ensurePlayer() {
     } catch {
       /* ignore */
     }
-    _initFailed = true;
-    return false;
+    return fail();
   }
   _player = player;
   _init = init;
@@ -493,7 +546,6 @@ async function load(event, payload) {
   _controller = event.sender;
   _session = {
     url,
-    playbackId: typeof payload.playbackId === "string" ? payload.playbackId.slice(0, 128) : "",
     startTime,
     time: startTime,
     duration: 0,
@@ -521,32 +573,59 @@ async function load(event, payload) {
   return { ok: true };
 }
 
-function command(_event, payload) {
+/**
+ * Aplica um comando de transporte no player.
+ *
+ * Separado do IPC para ser testável sem Electron: devolve `true` quando a ação
+ * foi reconhecida. `stop` fica de fora porque mexe no estado do módulo.
+ *
+ * @param {{ property: (name: string, value: string) => void, command: (...args: unknown[]) => void } | null} player
+ * @param {unknown} action
+ * @param {unknown} value
+ */
+function applyPlayerCommand(player, action, value) {
+  if (!player) return false;
+  if (action === "play") player.property("pause", "no");
+  else if (action === "pause") player.property("pause", "yes");
+  else if (action === "seek" && typeof value === "number" && Number.isFinite(value)) {
+    player.command("seek", Math.max(0, value), "absolute");
+  } else if (action === "volume" && typeof value === "number" && Number.isFinite(value)) {
+    player.property("volume", Math.min(100, Math.max(0, value)));
+  } else if (action === "mute") {
+    player.property("mute", value ? "yes" : "no");
+  } else if (action === "rate" && typeof value === "number" && Number.isFinite(value)) {
+    player.property("speed", Math.min(4, Math.max(0.25, value)));
+  } else {
+    return false;
+  }
+  return true;
+}
+
+function command(event, payload) {
   if (!_player || !_session || !payload || typeof payload !== "object") return;
+  // Só a janela que carregou o arquivo conduz o transporte: as outras só
+  // desenham a textura (`attach`). Sem isso, qualquer janela com o preload
+  // poderia pausar ou parar a apresentação de outra.
+  if (!_controller || event?.sender !== _controller) return;
   const action = payload.action;
-  const value = payload.value;
-  try {
-    if (action === "play") _player.property("pause", "no");
-    else if (action === "pause") _player.property("pause", "yes");
-    else if (action === "seek" && typeof value === "number" && Number.isFinite(value)) {
-      _player.command("seek", Math.max(0, value), "absolute");
-    } else if (action === "volume" && typeof value === "number" && Number.isFinite(value)) {
-      _player.property("volume", Math.min(100, Math.max(0, value)));
-    } else if (action === "mute") {
-      _player.property("mute", value ? "yes" : "no");
-    } else if (action === "rate" && typeof value === "number" && Number.isFinite(value)) {
-      _player.property("speed", Math.min(4, Math.max(0.25, value)));
-    } else if (action === "stop") {
-      // Invalida uma carga em andamento: o `load` ainda não aplicado não pode
-      // começar a tocar depois deste pedido.
-      _loadRequest += 1;
+  if (action === "stop") {
+    // Invalida uma carga em andamento: o `load` ainda não aplicado não pode
+    // começar a tocar depois deste pedido.
+    _loadRequest += 1;
+    try {
       _player.command("stop");
-      _session = null;
-      if (_videoTrackTimer) {
-        clearTimeout(_videoTrackTimer);
-        _videoTrackTimer = null;
-      }
+    } catch (error) {
+      _warn("comando falhou:", action, error?.message || error);
     }
+    _session = null;
+    if (_videoTrackTimer) {
+      clearTimeout(_videoTrackTimer);
+      _videoTrackTimer = null;
+    }
+    return;
+  }
+  try {
+    applyPlayerCommand(_player, action, payload.value);
   } catch (error) {
     _warn("comando falhou:", action, error?.message || error);
   }
@@ -613,4 +692,6 @@ module.exports = {
   destroy,
   status,
   localFilePathFor,
+  /** Só para teste: aplica um comando de transporte sem IPC. */
+  applyPlayerCommand,
 };

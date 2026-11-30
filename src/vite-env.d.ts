@@ -60,7 +60,6 @@ declare global {
   /** Estado de uma sessão do player local (libmpv). */
   interface VideoEngineSession {
     url: string;
-    playbackId: string;
     time: number;
     duration: number;
     paused: boolean;
@@ -79,7 +78,6 @@ declare global {
 
   interface VideoEngineLoad {
     url: string;
-    playbackId?: string;
     startTime?: number;
     paused?: boolean;
     withAudio?: boolean;
@@ -92,10 +90,16 @@ declare global {
   }
 
   interface VideoEngineEvent {
-    type: "loaded" | "ended";
+    type: "loaded" | "ended" | "time";
     duration?: number;
     reason?: string;
     error?: string;
+    /** Só em `time`: o estado da sessão naquele instante. */
+    url?: string;
+    time?: number;
+    paused?: boolean;
+    loaded?: boolean;
+    withAudio?: boolean;
   }
 
   /**

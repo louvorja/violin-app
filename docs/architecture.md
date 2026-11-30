@@ -1474,6 +1474,7 @@ src/composables/useMedia.ts            ← decide e comanda (play/pause/seek/vol
   ▼
 src/composables/useLocalVideoPlayback.ts (só a janela principal)
   · carrega no mpv, acerta play/pausa/seek e publica o relógio em useAudioPlayback
+    (o main empurra `time` a ~4 Hz; o poll de 1 s é só rede de segurança)
   ▼
 electron/main/videoEngine/index.js     ← UMA sessão para todas as janelas
   · libmpv decodifica (hwdec=auto-safe cai para software sozinho)
@@ -1501,6 +1502,14 @@ sharedTexture (IOSurface / D3D / nativePixmap) → preload → canvas
 - **Fallback silencioso.** Sem o addon nativo, sem `libmpv` ou sem textura
   compartilhada, `videoEngine.canPlay()` responde `false`: nenhuma janela muda
   de superfície e o `<video>` de sempre assume (web/PWA inclusive).
+- **Falha no meio do arquivo.** Se o mpv desiste de um vídeo que já estava
+  tocando (`end-file` com erro: codec, I/O, arquivo removido), a janela
+  principal reenvia a projeção **sem** `engine` — as janelas remontam o
+  `<video>`, com a mensagem de indisponível se ele também não conseguir — e
+  reabre a mídia pelo Chromium. A fonte fica marcada como falha até o app
+  reiniciar, para o motor não voltar a ela em laço. Sem a textura, o mpv é
+  procurado de novo a cada 30 s: instalar o `libmpv` com o app aberto vale na
+  próxima tentativa.
 - **Onde está o libmpv.** `LJ_LIBMPV_PATH` (build LGPL local/apontado),
   `<resources>/libmpv/{libmpv.2.dylib,libmpv-2.dll,libmpv.so.2}`, e a
   instalação do sistema (Homebrew/`/usr/local`, `/usr/lib*`) como alternativa —
@@ -1543,9 +1552,11 @@ O addon compila com MSVC no Windows, mas o binário é Node-API: um `.node`
 gerado na CI serve em qualquer máquina da mesma plataforma/arquitetura. O
 script `scripts/player-setup.mjs` automatiza os dois caminhos.
 
-1. **Gerar o binário** (uma vez): Actions → **Player addon** → *Run workflow* e
-   baixe o artifact `player-addon-win32-x64` (extraia o zip; o `.node` e o
-   `.sha256` ficam lado a lado).
+1. **Gerar o binário**: enquanto o workflow não está na branch padrão, cada
+   push em `dev` roda o **Player addon** e publica os artifacts (`Run workflow`
+   só aparece na aba Actions depois que o arquivo chega em `main`). Baixe o
+   `player-addon-win32-x64` do run mais recente de `dev` (extraia o zip; o
+   `.node` e o `.sha256` ficam lado a lado).
 2. **Instalar no projeto** (o addon é `optionalDependency`, então o `npm
    install` já não falha sem VS):
    ```powershell
@@ -1572,7 +1583,9 @@ electron-builder não tenta recompilar o addon. Um `npx electron-builder --win`
 puro ainda passa pelo rebuild e pede o toolchain — o resultado disso é o build
 falhando no node-gyp, não um pacote sem dependências.
 
-O workflow **Player addon** cobre Windows x64 e macOS (arm64/x64). No Linux o
+O workflow **Player addon** cobre Windows x64 e macOS (arm64/x64) e roda a cada
+push em `dev` (enquanto o arquivo não estiver em `main`, onde o botão *Run
+workflow* substitui o gatilho). No Linux o
 addon depende também do helper `electron-libmpv-helper` compilado junto, então
 o caminho é `npm run player:setup -- --build` com os headers EGL/GBM
 (`libegl-dev libgles-dev libgbm-dev`).

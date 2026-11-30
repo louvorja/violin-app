@@ -76,6 +76,7 @@
   },
   "devDependencies": {
     "@electron/asar": "^3.4.1",
+    "@electron/rebuild": "^4.2.0",
     "@percy/cli": "^1.31.13",
     "@percy/playwright": "^1.1.0",
     "@playwright/test": "^1.64.1",

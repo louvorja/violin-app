@@ -9,14 +9,16 @@ name: Player addon
 # junto (`electron-libmpv-helper`), então o caminho é compilar localmente com
 # `npm run player:setup -- --build` (headers EGL/GBM) — a release já faz isso.
 #
-# Manual de propósito: não roda em toda PR e não publica nada sozinho.
+# Roda a cada push em `dev` (a branch de desenvolvimento) enquanto o workflow
+# não está na branch padrão: `workflow_dispatch` só aparece na aba Actions
+# quando o arquivo existe em `main`. Assim o binário do Windows, que não pode
+# ser compilado sem Visual Studio, está sempre a um artifact de distância.
+# Quando o arquivo chegar em `main`, o bloco `push` pode sair e o botão *Run
+# workflow* passa a bastar (ele não roda em PR nem publica nada sozinho).
 on:
   workflow_dispatch:
-  # TEMPORÁRIO: `workflow_dispatch` só aparece quando o arquivo está no branch
-  # padrão (`main`). Enquanto esta branch não for mergeada, o push gera o
-  # binário para o Windows. Remover este bloco depois de baixar o artifact.
   push:
-    branches: [feat/player-video]
+    branches: [dev]
 
 permissions:
   contents: read

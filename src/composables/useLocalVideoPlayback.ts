@@ -30,7 +30,14 @@ import { mediaDiagnosticLog } from "@/helpers/MediaDiagnostics";
 
 /** Diferença tolerada entre o relógio do áudio e o tempo do mpv (segundos). */
 const DRIFT_TOLERANCE_S = 0.45;
-const SYNC_INTERVAL_MS = 250;
+/**
+ * Rede de segurança do relógio. Com o som no mpv o main empurra `time` a cada
+ * 250 ms; a consulta fica lenta, só para o caso de um evento se perder. Com
+ * trilhas separadas o elemento de mídia é o relógio e a correção de drift
+ * precisa deste intervalo curto.
+ */
+const POLL_OWN_AUDIO_MS = 1000;
+const POLL_EXTERNAL_CLOCK_MS = 250;
 
 export interface LocalVideoSessionState {
   /** O mpv carregou o vídeo e está entregando frames. */
@@ -49,6 +56,48 @@ export function useLocalVideoSession() {
 }
 
 /**
+ * Fontes em que o mpv já falhou nesta sessão do app.
+ *
+ * Um `end-file` de erro (codec que o mpv não abre, arquivo removido no meio) é
+ * definitivo para este arquivo: insistir no motor só repetiria a tela preta. A
+ * fonte volta para o `<video>` — que é o fallback de sempre — e a marcação fica
+ * até o app reiniciar, para não entrar em laço com o reenvio da projeção.
+ */
+const _failedSources = new Set<string>();
+
+/** O motor pode tentar esta fonte? `false` depois de uma falha registrada. */
+export function canLocalVideoEnginePlay(url: string): Promise<boolean> {
+  const value = typeof url === "string" ? url : "";
+  if (!value || _failedSources.has(value)) return Promise.resolve(false);
+  return LocalVideoEngine.canPlay(value);
+}
+
+/** Falha do mpv que obriga o vídeo a voltar para o `<video>`. */
+export interface LocalVideoEngineFailure {
+  /** URL do arquivo que o motor estava tocando. */
+  source: string;
+  /** Motivo do `end-file` do mpv (`error`, `quit`…). */
+  reason: string;
+  error?: string;
+}
+
+type FailureListener = (failure: LocalVideoEngineFailure) => void;
+const _failureListeners = new Set<FailureListener>();
+
+/**
+ * Avisa quando o mpv desiste de um arquivo.
+ *
+ * `useMedia` usa isto para devolver a projeção ao `<video>` (o payload perde
+ * `engine`) e reabrir a mídia pelo caminho do Chromium.
+ */
+export function onLocalVideoEngineFailure(cb: FailureListener): () => void {
+  _failureListeners.add(cb);
+  return () => {
+    _failureListeners.delete(cb);
+  };
+}
+
+/**
  * O motor deve tocar o som deste vídeo?
  *
  * Só quando a imagem e o som vêm do mesmo arquivo. Com trilhas separadas o
@@ -58,8 +107,31 @@ export async function localVideoEngineOwnsAudio(
   videoUrl: string,
   audioUrl: string
 ): Promise<boolean> {
-  if (!videoUrl || !audioUrl || videoUrl !== audioUrl) return false;
-  return LocalVideoEngine.canPlay(videoUrl);
+  if (!videoUrl || !audioUrl || !sameMediaUrl(videoUrl, audioUrl)) return false;
+  return canLocalVideoEnginePlay(videoUrl);
+}
+
+/**
+ * Duas URLs apontam para o mesmo arquivo?
+ *
+ * O `?t=`/`#` de uma das pontas não muda o arquivo que o mpv vai abrir; sem
+ * normalizar, o motor recusaria o som e o `<audio>` voltaria a decodificar a
+ * trilha de vídeo que ele não consegue tocar.
+ */
+function sameMediaUrl(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  try {
+    const first = new URL(a);
+    const second = new URL(b);
+    first.hash = "";
+    second.hash = "";
+    first.search = "";
+    second.search = "";
+    return first.href === second.href;
+  } catch {
+    return false;
+  }
 }
 
 let _started = false;
@@ -88,6 +160,8 @@ export function startLocalVideoPlayback(): void {
   let timer: ReturnType<typeof setInterval> | null = null;
   let ticking = false;
   let warnedUnavailable = "";
+  /** O mpv também toca o som desta sessão (decide o ritmo do poll). */
+  let ownsAudio = false;
 
   function stopTimer(): void {
     if (!timer) return;
@@ -111,8 +185,12 @@ export function startLocalVideoPlayback(): void {
     stopTimer();
   }
 
-  function processStatus(status: VideoEngineStatus | null): void {
-    const session = status?.session;
+  /**
+   * Aplica um retrato da sessão do mpv (vindo do poll ou de um evento `time`).
+   *
+   * @param {VideoEngineSession | null | undefined} session
+   */
+  function applySession(session: VideoEngineSession | null | undefined): void {
     if (!session || session.url !== source) return;
     if (!session.loaded) {
       /* `keep-open` deixa o mpv parado no último quadro e `file-loaded` cai:
@@ -165,7 +243,7 @@ export function startLocalVideoPlayback(): void {
     void LocalVideoEngine.status()
       .then((status) => {
         if (current !== generation || !_session.value.active) return;
-        processStatus(status);
+        applySession(status?.session);
       })
       .catch(() => {
         /* status é diagnóstico; o próximo tick tenta de novo */
@@ -177,13 +255,13 @@ export function startLocalVideoPlayback(): void {
 
   function startTimer(): void {
     if (timer) return;
-    timer = setInterval(reconcile, SYNC_INTERVAL_MS);
+    timer = setInterval(reconcile, ownsAudio ? POLL_OWN_AUDIO_MS : POLL_EXTERNAL_CLOCK_MS);
   }
 
   async function loadSource(url: string, withAudio: boolean): Promise<void> {
     const current = ++generation;
     _session.value = { active: false, source: url, pending: true };
-    const canPlay = await LocalVideoEngine.canPlay(url);
+    const canPlay = await canLocalVideoEnginePlay(url);
     if (current !== generation) return;
     if (!canPlay) {
       _session.value = { active: false, source: "", pending: false };
@@ -199,8 +277,10 @@ export function startLocalVideoPlayback(): void {
       return;
     }
     if (withAudio) audio.beginExternalClock();
+    ownsAudio = withAudio;
     const el = audio.getElement();
     const startTime = Number.isFinite(el.currentTime) ? Math.max(0, el.currentTime) : 0;
+    const pausedAtLoad = withAudio ? audio.isPaused.value : el.paused || audio.isPaused.value;
     const result = await LocalVideoEngine.load({
       url,
       startTime,
@@ -208,7 +288,7 @@ export function startLocalVideoPlayback(): void {
       volume: Number($appdata.get(KEYS.MODULES.MEDIA.CONFIG.VOLUME) ?? 100),
       // O estado da UI manda no primeiro play: com o som ainda em buffer o
       // `paused` do elemento já é false, mas o player continua mostrando pausa.
-      paused: withAudio ? audio.isPaused.value : el.paused || audio.isPaused.value,
+      paused: pausedAtLoad,
     });
     if (current !== generation) {
       /* O main invalida a carga antiga quando outra chega (`superseded`), então
@@ -216,6 +296,7 @@ export function startLocalVideoPlayback(): void {
       return;
     }
     if (!result.ok) {
+      ownsAudio = false;
       if (result.reason === "superseded") return;
       _session.value = { active: false, source: "", pending: false };
       // Sem mpv não há player para este arquivo; não deixa o spinner aceso.
@@ -223,8 +304,14 @@ export function startLocalVideoPlayback(): void {
       console.warn("[LocalVideoPlayback] mpv não abriu o vídeo:", result.reason || "?");
       return;
     }
+    /* Play/pause durante o ida-e-volta do `load` ainda não têm sessão no main
+     * e seriam descartados; reafirma o estado atual da UI depois que ela existe. */
+    if (audio.isPaused.value !== pausedAtLoad) {
+      LocalVideoEngine.command(audio.isPaused.value ? "pause" : "play");
+    }
     source = url;
     _session.value = { active: true, source: url, pending: false };
+    stopTimer();
     startTimer();
   }
 
@@ -239,34 +326,70 @@ export function startLocalVideoPlayback(): void {
     }
     if (url === attemptedSource) return;
     attemptedSource = url;
-    void loadSource(url, !videoSource || videoSource === audioSource);
+    // Mesma comparação canônica do `useMedia`: `?`/`#` não fazem das trilhas
+    // dois arquivos diferentes — senão o som sairia do mpv E do elemento.
+    void loadSource(url, !videoSource || sameMediaUrl(videoSource, audioSource));
   }
 
   LocalVideoEngine.onEvent((event) => {
-    if (event?.type !== "ended") return;
-    // `stop` é o fechamento normal (trocamos de vídeo/fechamos a mídia); só
-    // erro de verdade merece aviso.
-    if (event.reason && event.reason !== "eof") {
-      if (event.reason !== "stop") {
-        console.warn("[LocalVideoPlayback] mpv encerrou:", {
-          reason: event.reason,
-          error: event.error || "",
-        });
-      }
+    if (!event?.type) return;
+    if (event.type === "time") {
+      /* O main empurra o relógio (4 Hz). É o caminho normal da barra, do
+       * controle remoto e do fim de faixa; o poll fica só como rede de
+       * segurança. */
+      if (!_session.value.active) return;
+      applySession({
+        url: typeof event.url === "string" ? event.url : "",
+        time: typeof event.time === "number" ? event.time : 0,
+        duration: typeof event.duration === "number" ? event.duration : 0,
+        paused: event.paused === true,
+        loaded: event.loaded === true,
+        withAudio: event.withAudio === true,
+        failed: false,
+      });
       return;
     }
-    // O mpv pausa no fim (`keep-open`); o player do app fecha a mídia quando
-    // vê o tempo encostar na duração E ainda estar tocando. Publica esse
-    // instante uma vez para o mesmo caminho de fim de faixa valer aqui.
-    if (!_session.value.active || !source) return;
-    void LocalVideoEngine.status().then((status) => {
-      const session = status?.session;
-      if (!session || session.url !== source || !session.withAudio) return;
-      audio.pushExternalClock(
-        { currentTime: session.duration, duration: session.duration, paused: false },
-        true
-      );
+    if (event.type !== "ended") return;
+    // `stop` é o fechamento normal (trocamos de vídeo/fechamos a mídia); só
+    // erro de verdade merece aviso.
+    if (!event.reason || event.reason === "eof") {
+      // O mpv pausa no fim (`keep-open`); o player do app fecha a mídia quando
+      // vê o tempo encostar na duração E ainda estar tocando. Publica esse
+      // instante uma vez para o mesmo caminho de fim de faixa valer aqui.
+      if (!_session.value.active || !source) return;
+      void LocalVideoEngine.status().then((status) => {
+        const session = status?.session;
+        if (!session || session.url !== source || !session.withAudio) return;
+        audio.pushExternalClock(
+          { currentTime: session.duration, duration: session.duration, paused: false },
+          true
+        );
+      });
+      return;
+    }
+    if (event.reason === "stop") return;
+    /* O mpv desistiu do arquivo (codec, I/O, arquivo removido). A tela ficaria
+     * no último quadro para sempre: marca a fonte como falha — o `<video>` de
+     * sempre assume no próximo pedido — e avisa quem reenvia a projeção. */
+    const failed = source || _session.value.source;
+    const failure: LocalVideoEngineFailure = {
+      source: failed,
+      reason: String(event.reason),
+      error: event.error || "",
+    };
+    console.warn("[LocalVideoPlayback] mpv encerrou:", {
+      reason: failure.reason,
+      error: failure.error,
     });
+    if (failed) _failedSources.add(failed);
+    stop();
+    for (const cb of _failureListeners) {
+      try {
+        cb(failure);
+      } catch (error) {
+        console.warn("[LocalVideoPlayback] fallback falhou:", error);
+      }
+    }
   });
 
   // `watchEffect` registra as chaves lidas dentro de `sync()` (AppData é Pinia).
