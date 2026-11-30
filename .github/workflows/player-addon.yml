@@ -1,0 +1,71 @@
+name: Player addon
+
+# Gera o binário nativo do player (`electron-libmpv`) por plataforma/arquitetura
+# em runners que já têm o toolchain (MSVC no Windows, Xcode no macOS). É o que
+# permite usar o player numa máquina sem Visual Studio: baixe o artifact e rode
+#   npm run player:setup -- --addon .\player-addon-win32-x64.node
+#
+# Linux fica de fora: lá o addon depende também do helper executável compilado
+# junto (`electron-libmpv-helper`), então o caminho é compilar localmente com
+# `npm run player:setup -- --build` (headers EGL/GBM) — a release já faz isso.
+#
+# Manual de propósito: não roda em toda PR e não publica nada sozinho.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32
+            arch: x64
+          - os: macos-26
+            platform: darwin
+            arch: arm64
+          - os: macos-26
+            platform: darwin
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Instalar dependências
+        run: npm ci
+        env:
+          HUSKY: "0"
+
+      # `npm ci` compila para a arquitetura do runner; o rebuild garante a
+      # arquitetura pedida na matriz (o macOS cruza x64/arm64 com clang).
+      - name: Compilar o addon
+        run: npx --no-install electron-rebuild -f -w electron-libmpv --arch=${{ matrix.arch }}
+
+      - name: Preparar artefato
+        shell: bash
+        run: |
+          node -e "const fs=require('node:fs'),crypto=require('node:crypto');const src='node_modules/electron-libmpv/build/Release/electron-libmpv.node';const name=process.env.ARTIFACT;const bytes=fs.readFileSync(src);if(bytes.length<1024)throw new Error('addon vazio');fs.writeFileSync(name,bytes);const hash=crypto.createHash('sha256').update(bytes).digest('hex');fs.writeFileSync(name+'.sha256',hash+'  '+name+'\n');console.log(name,bytes.length,'bytes',hash)"
+        env:
+          ARTIFACT: player-addon-${{ matrix.platform }}-${{ matrix.arch }}.node
+
+      - name: Publicar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-addon-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            player-addon-${{ matrix.platform }}-${{ matrix.arch }}.node
+            player-addon-${{ matrix.platform }}-${{ matrix.arch }}.node.sha256
+          if-no-files-found: error
+          retention-days: 30

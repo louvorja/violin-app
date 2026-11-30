@@ -26,6 +26,8 @@
 
 .DS_Store
 node_modules
+/native/libmpv/
+/player-addon-*
 /dist
 /dist_electron
 

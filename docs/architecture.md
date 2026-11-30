@@ -1506,10 +1506,14 @@ sharedTexture (IOSurface / D3D / nativePixmap) → preload → canvas
   instalação do sistema (Homebrew/`/usr/local`, `/usr/lib*`) como alternativa —
   útil em desenvolvimento, em teste do pacote e para quem já tem o mpv. Sem
   nenhuma delas, os vídeos continuam funcionando pelo `<video>`. O addon
-  (`electron-libmpv`, Node-API) compila no `npm install` com `node-gyp` — CI e
-  empacotamento precisam do toolchain nativo (Xcode CLT / MSVC / build-essential)
-  e, no Linux, dos headers EGL/GLES2/GBM (`libegl-dev libgles-dev libgbm-dev`);
-  o `.node` sai do asar (`asarUnpack` no `electron-builder.yml`).
+  (`electron-libmpv`, Node-API) compila no `npm install` com `node-gyp` —
+  toolchain nativo: Xcode CLT no macOS; **Visual Studio Build Tools com o
+  workload “Desktop development with C++”** no Windows; `build-essential` +
+  headers EGL/GLES2/GBM (`libegl-dev libgles-dev libgbm-dev`) no Linux. Ele é
+  `optionalDependency`: sem o toolchain (ex.: Windows só com Node/Python) o
+  `npm install` conclui e o app cai no `<video>`; CI e release conferem que o
+  `.node` existe para o pacote não sair sem o player. O binário sai do asar
+  (`asarUnpack` no `electron-builder.yml`).
 - **Release multi-arquitetura.** O `npm ci` compila o addon na arquitetura do
   runner; `scripts/electron-before-build.cjs` libera o rebuild na mesma
   arquitetura e no macOS (clang cruza x64/arm64 e o lipo gera um `.node`
@@ -1520,6 +1524,40 @@ sharedTexture (IOSurface / D3D / nativePixmap) → preload → canvas
   levando cópias idênticas, o merge universal recusava o binário.
 - **Licença**: o mpv padrão é GPL. Distribuir o binário exige um build
   `--enable-lgpl` (ou revisão jurídica) — o addon `electron-libmpv` em si é MIT.
+
+### Preparar o player sem toolchain (Windows sem Visual Studio)
+
+O addon compila com MSVC no Windows, mas o binário é Node-API: um `.node`
+gerado na CI serve em qualquer máquina da mesma plataforma/arquitetura. O
+script `scripts/player-setup.mjs` automatiza os dois caminhos.
+
+1. **Gerar o binário** (uma vez): Actions → **Player addon** → *Run workflow* e
+   baixe o artifact `player-addon-win32-x64` (extraia o zip; o `.node` e o
+   `.sha256` ficam lado a lado).
+2. **Instalar no projeto** (o addon é `optionalDependency`, então o `npm
+   install` já não falha sem VS):
+   ```powershell
+   npm install
+   npm run player:setup -- --addon .\player-addon-win32-x64.node
+   ```
+3. **Runtime do libmpv** (sem compilador; só o DLL):
+   ```powershell
+   npm run player:setup -- --libmpv C:\caminho\libmpv-2.dll
+   ```
+   O script grava em `native/libmpv/` (o app procura lá no desenvolvimento) e
+   sugere o `LJ_LIBMPV_PATH`.
+4. `npm run electron:dev`.
+
+Sem `--addon`, o script tenta o asset
+`player-addon-<plataforma>-<arch>.node` da última release e, se não existir,
+compila com `npm rebuild electron-libmpv`. `--build` força a compilação e
+`--check` mostra o diagnóstico sem baixar nada. Sem toolchain e sem binário, o
+app continua funcionando pelo `<video>`.
+
+O workflow **Player addon** cobre Windows x64 e macOS (arm64/x64). No Linux o
+addon depende também do helper `electron-libmpv-helper` compilado junto, então
+o caminho é `npm run player:setup -- --build` com os headers EGL/GBM
+(`libegl-dev libgles-dev libgbm-dev`).
 
 Arquivos: `electron/main/videoEngine/index.js`, `electron/preload.cjs`,
 `src/helpers/LocalVideoEngine.ts`, `src/composables/useLocalVideoPlayback.ts`,

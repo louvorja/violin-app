@@ -79,10 +79,17 @@ function _warn(...args) {
 function _libmpvCandidates() {
   const env = typeof process.env.LJ_LIBMPV_PATH === "string" ? process.env.LJ_LIBMPV_PATH : "";
   const resources = process.resourcesPath ? path.join(process.resourcesPath, "libmpv") : "";
+  const packagedNative = process.resourcesPath
+    ? path.join(process.resourcesPath, "native", "libmpv")
+    : "";
+  // `npm run player:setup -- --libmpv ...` grava aqui no desenvolvimento.
+  const devNative = path.join(__dirname, "..", "..", "..", "native", "libmpv");
   if (process.platform === "darwin") {
     return [
       env,
       resources && path.join(resources, "libmpv.2.dylib"),
+      packagedNative && path.join(packagedNative, "libmpv.2.dylib"),
+      path.join(devNative, "libmpv.2.dylib"),
       "/opt/homebrew/opt/mpv/lib/libmpv.2.dylib",
       "/opt/homebrew/lib/libmpv.2.dylib",
       "/usr/local/opt/mpv/lib/libmpv.2.dylib",
@@ -95,12 +102,16 @@ function _libmpvCandidates() {
       env,
       resources && path.join(resources, "libmpv-2.dll"),
       resources && path.join(resources, "mpv-2.dll"),
+      packagedNative && path.join(packagedNative, "libmpv-2.dll"),
+      path.join(devNative, "libmpv-2.dll"),
       path.join(path.dirname(process.execPath), "libmpv-2.dll"),
     ];
   }
   return [
     env,
     resources && path.join(resources, "libmpv.so.2"),
+    packagedNative && path.join(packagedNative, "libmpv.so.2"),
+    path.join(devNative, "libmpv.so.2"),
     "/usr/lib/x86_64-linux-gnu/libmpv.so.2",
     "/usr/lib/aarch64-linux-gnu/libmpv.so.2",
     "/usr/lib64/libmpv.so.2",

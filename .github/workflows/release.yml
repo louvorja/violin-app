@@ -100,6 +100,12 @@ jobs:
         env:
           HUSKY: "0"
 
+      # O addon é `optionalDependency` para o `npm install` não falhar em
+      # máquina sem toolchain nativo. Na release ele TEM de compilar: sem esta
+      # checagem um pacote sairia sem o player e ninguém perceberia.
+      - name: Conferir addon do player de vídeo
+        run: node -e "require('node:fs').accessSync('node_modules/electron-libmpv/build/Release/electron-libmpv.node')"
+
       - name: Instalar posthog-cli (Windows)
         # O instalador do @posthog/cli extrai o binário com o powershell.exe 5.1. Chamado de
         # um passo em pwsh, o 5.1 herda o PSModulePath do PowerShell 7 e carrega o
