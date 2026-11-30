@@ -1,5 +1,5 @@
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="projection" />
   <LibrasOverlay
     :verse-text="text"
     :bible-version="version"

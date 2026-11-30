@@ -140,7 +140,7 @@
     </Transition>
 
     <!-- Layer 2: Overlays -->
-    <OverlayRenderer />
+    <OverlayRenderer surface="return" />
   </div>
 </template>
 

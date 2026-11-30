@@ -38,7 +38,10 @@ describe("espelho de módulo na projeção: cor de aviso e alerta (#80)", () => 
 
   async function mountWith(slots: OverlaySlot[]) {
     stored.slots = slots;
-    const wrapper = mount(OverlayRenderer, { global: { plugins: [i18n] } });
+    const wrapper = mount(OverlayRenderer, {
+      props: { surface: "projection" },
+      global: { plugins: [i18n] },
+    });
     await flushPromises();
     return wrapper;
   }
