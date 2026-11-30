@@ -12,6 +12,11 @@ name: Player addon
 # Manual de propósito: não roda em toda PR e não publica nada sozinho.
 on:
   workflow_dispatch:
+  # TEMPORÁRIO: `workflow_dispatch` só aparece quando o arquivo está no branch
+  # padrão (`main`). Enquanto esta branch não for mergeada, o push gera o
+  # binário para o Windows. Remover este bloco depois de baixar o artifact.
+  push:
+    branches: [feat/player-video]
 
 permissions:
   contents: read
