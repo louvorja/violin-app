@@ -8,7 +8,7 @@
       class="projection-fill"
     />
   </div>
-  <OverlayRenderer />
+  <OverlayRenderer surface="projection" />
   <LibrasOverlay
     :slide-lyric="slide?.lyric"
     :music-id="Number(slide?.id_music) || undefined"

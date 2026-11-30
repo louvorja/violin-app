@@ -2,7 +2,7 @@ import $idb from "@/helpers/IndexedDB";
 import { DB_TABLE } from "@/constants/DbTables";
 import Platform from "@/helpers/Platform";
 import Path from "@/helpers/Path";
-import type { OverlayImageRecord, OverlaySlot } from "@/types/Overlay";
+import { normalizeOverlaySlot, type OverlayImageRecord, type OverlaySlot } from "@/types/Overlay";
 import { IMAGE_EXT } from "@/constants/FileTypes";
 import { localPathOf } from "@/helpers/FilePath";
 
@@ -15,7 +15,7 @@ const IMAGE_STORE = DB_TABLE.OVERLAY_IMAGES;
 
 export async function readAllSlots(): Promise<OverlaySlot[]> {
   const docs = await $idb.getAll<OverlaySlot>(SLOT_STORE);
-  return docs.sort((a, b) => a.order - b.order);
+  return docs.map(normalizeOverlaySlot).sort((a, b) => a.order - b.order);
 }
 
 export async function writeSlot(slot: OverlaySlot): Promise<void> {

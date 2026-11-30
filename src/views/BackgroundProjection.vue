@@ -214,7 +214,7 @@
     </Transition>
 
     <!-- Layer 4: Overlays -->
-    <OverlayRenderer />
+    <OverlayRenderer surface="projection" />
     <LibrasOverlay
       :slide-lyric="projType === 'music' ? (slide?.lyric as string) : undefined"
       :music-id="projType === 'music' ? (slide?.id_music as number | undefined) : undefined"

@@ -34,9 +34,31 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 import { useOverlayState } from "@/composables/useOverlayState";
-import type { OverlaySlot } from "@/types/Overlay";
+import { overlaySurfaceOfFeature } from "@/helpers/OverlaySurface";
+import type { OverlaySlot, OverlaySurface } from "@/types/Overlay";
+
+const props = defineProps<{
+  /** A tela que esta janela é: só aparecem os slots marcados para ela. */
+  surface: OverlaySurface;
+  /**
+   * Feature de uma janela cujo monitor o operador escolhe (utilitários). Com
+   * ela, a tela é decidida pelo monitor em que a feature abre: retorno se for o
+   * monitor de retorno, projeção nos outros casos. Até a resposta chegar nada
+   * aparece, para não piscar na tela errada.
+   */
+  feature?: string;
+}>();
+
+const resolvedSurface = ref<OverlaySurface | null>(props.feature ? null : props.surface);
+let disposedRenderer = false;
+
+onMounted(async () => {
+  if (!props.feature) return;
+  const surface = await overlaySurfaceOfFeature(props.feature);
+  if (!disposedRenderer) resolvedSurface.value = surface;
+});
 
 const {
   enabled,
@@ -47,7 +69,7 @@ const {
   imageStyle,
   textStyle,
   animationClass,
-} = useOverlayState();
+} = useOverlayState(resolvedSurface);
 
 const imageUrls = ref<Record<string, string>>({});
 const showCanvas: Ref<boolean> = ref(false);
@@ -55,6 +77,7 @@ const slotDataById: Record<string, OverlaySlot> = {};
 let imageLoadGeneration = 0;
 
 onBeforeUnmount(() => {
+  disposedRenderer = true;
   ++imageLoadGeneration;
 });
 

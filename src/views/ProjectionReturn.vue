@@ -1,5 +1,5 @@
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="return" />
   <div
     class="return-root"
     :class="{ 'return-root--ready': ready }"

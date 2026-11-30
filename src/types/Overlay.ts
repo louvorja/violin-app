@@ -2,6 +2,13 @@ import { ModuleEnum } from "@/enums/ModuleEnum";
 
 export type OverlaySlotType = "text" | "image" | "module_mirror";
 
+/**
+ * Telas em que uma sobreposição pode aparecer: a projeção que a igreja vê, o
+ * retorno (palco/operador) e a captura do OBS. Cada janela que desenha
+ * sobreposições declara qual delas ela é, e cada slot diz em quais aparece.
+ */
+export type OverlaySurface = "projection" | "return" | "obs";
+
 export type OverlayAnchor =
   | "top-left" | "top-center" | "top-right"
   | "center-left" | "center" | "center-right"
@@ -78,10 +85,22 @@ export interface OverlaySlot {
   source_module: string | null;
   position: OverlayPosition;
   style: OverlayStyle;
+  show_on_projection: boolean;
   show_on_return: boolean;
   show_on_obs: boolean;
   order: number;
+  /** Versão do formato do slot; ver `OVERLAY_SLOT_VERSION`. */
+  version: number;
 }
+
+/**
+ * Versão atual do formato do slot.
+ *
+ * 1 (sem o campo): as caixas de retorno e OBS eram gravadas, mas nenhuma tela as
+ * lia — todo slot ligado aparecia na projeção, no retorno e no OBS.
+ * 2: cada tela obedece à sua caixa, e existe `show_on_projection`.
+ */
+export const OVERLAY_SLOT_VERSION = 2;
 
 export const OVERLAY_STYLE_DEFAULTS: OverlayStyle = {
   font: "DINCondensedBold",
@@ -118,15 +137,59 @@ export function createOverlaySlot(overrides: Partial<OverlaySlot> = {}): Overlay
     source_module: null,
     position: { anchor: "bottom-center", offset_x: 0, offset_y: 0 },
     style: { ...OVERLAY_STYLE_DEFAULTS },
+    show_on_projection: true,
     show_on_return: true,
     show_on_obs: false,
     order: 0,
+    version: OVERLAY_SLOT_VERSION,
     ...overrides,
   };
   // `id: undefined` nos overrides (é como o duplicar pede um id novo) apagaria o
   // id gerado acima, e o slot chegaria ao IndexedDB sem chave.
   if (!slot.id) slot.id = crypto.randomUUID();
   return slot;
+}
+
+/**
+ * Completa um slot lido do disco e o traz para o formato atual.
+ *
+ * Slot da versão 1 continua aparecendo onde sempre apareceu: na projeção e no
+ * OBS, além do retorno que já estava gravado. A caixa do OBS nascia desmarcada
+ * e não valia nada; passar a obedecê-la tiraria do OBS o que estava lá. Depois
+ * da migração o slot é versão 2, então uma caixa desmarcada pelo operador fica
+ * desmarcada — mesmo que o slot só seja gravado de novo muito depois.
+ */
+export function normalizeOverlaySlot(raw: OverlaySlot): OverlaySlot {
+  const style = { ...OVERLAY_STYLE_DEFAULTS, ...(raw.style || {}) };
+  const version = Number(raw.version) || 1;
+  if (version < OVERLAY_SLOT_VERSION) {
+    return {
+      ...raw,
+      style,
+      show_on_projection: true,
+      show_on_return: raw.show_on_return !== false,
+      show_on_obs: true,
+      version: OVERLAY_SLOT_VERSION,
+    };
+  }
+  return {
+    ...raw,
+    style,
+    show_on_projection: raw.show_on_projection !== false,
+    show_on_return: raw.show_on_return !== false,
+    show_on_obs: raw.show_on_obs === true,
+  };
+}
+
+/**
+ * O slot aparece nesta tela? Um campo ausente vale o padrão de
+ * `normalizeOverlaySlot`, para um slot que chegue por outro caminho sem passar
+ * pela leitura do disco não sumir nem vazar para onde não devia.
+ */
+export function isOverlayVisibleOn(slot: OverlaySlot, surface: OverlaySurface): boolean {
+  if (surface === "projection") return slot.show_on_projection !== false;
+  if (surface === "return") return slot.show_on_return !== false;
+  return slot.show_on_obs === true;
 }
 
 export const OVERLAY_ANCHOR_CSS: Record<OverlayAnchor, Record<string, string>> = {

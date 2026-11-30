@@ -72,6 +72,7 @@
   },
   "visibility": {
     "title": "Visibilidade",
+    "show_on_projection": "Mostrar na projeção",
     "show_on_return": "Mostrar no retorno",
     "show_on_obs": "Mostrar no OBS"
   },
