@@ -11,7 +11,17 @@
  */
 
 const fs = require("node:fs");
-const { readAt, topLevelBox, child, children, findPath, handler, sampleEntry } = require("../mp4Box.js");
+const {
+  readAt,
+  topLevelBox,
+  boxes,
+  child,
+  children,
+  findPath,
+  handler,
+  sampleEntry,
+  sampleTable,
+} = require("../mp4Box.js");
 
 const MAX_MOOV_BYTES = 64 * 1024 * 1024;
 const MAX_SAMPLES = 2_000_000;
@@ -137,12 +147,8 @@ function _keyframes(buf, trak, movieScale) {
   return times.filter((t, i) => i === 0 || t !== times[i - 1]);
 }
 
-/**
- * @param {string} caminho
- * @param {number} fileSize
- * @returns {Promise<{ keyframes: number[] | null, videoTrakTypeOffsets: number[], playableAudio: boolean }>}
- */
-async function readVideoIndex(caminho, fileSize) {
+/** Índice do filme, com as trilhas de vídeo e de áudio separadas. */
+async function _readMoov(caminho, fileSize) {
   const fh = await fs.promises.open(caminho, "r");
   try {
     const moovBox = await topLevelBox(fh, fileSize, "moov");
@@ -154,23 +160,125 @@ async function readVideoIndex(caminho, fileSize) {
     if (child(buf, moov, "mvex")) throw new Mp4VideoUnsupported("fragmented");
     const mvhd = child(buf, moov, "mvhd");
     if (!mvhd) throw new Mp4VideoUnsupported("no_mvhd");
-    const movieScale = _timescale(buf, mvhd);
-
     const traks = children(buf, moov, "trak");
     const videoTraks = traks.filter((t) => handler(buf, t) === "vide");
     if (!videoTraks.length) throw new Mp4VideoUnsupported("no_video_track");
-    const audioTraks = traks.filter((t) => handler(buf, t) === "soun");
-    const playableAudio =
-      audioTraks.length > 0 && audioTraks.every((t) => PLAYABLE_AUDIO.has(sampleEntry(buf, t)?.type));
-
     return {
-      keyframes: _keyframes(buf, videoTraks[0], movieScale),
-      videoTrakTypeOffsets: videoTraks.map((t) => moovBox.pos + t.pos + 4),
-      playableAudio,
+      moovBox,
+      buf,
+      movieScale: _timescale(buf, mvhd),
+      videoTraks,
+      audioTraks: traks.filter((t) => handler(buf, t) === "soun"),
     };
   } finally {
     await fh.close().catch(() => {});
   }
 }
 
-module.exports = { readVideoIndex, Mp4VideoUnsupported };
+/**
+ * @param {string} caminho
+ * @param {number} fileSize
+ * @returns {Promise<{ keyframes: number[] | null, videoTrakTypeOffsets: number[], playableAudio: boolean }>}
+ */
+async function readVideoIndex(caminho, fileSize) {
+  const { moovBox, buf, movieScale, videoTraks, audioTraks } = await _readMoov(caminho, fileSize);
+  return {
+    keyframes: _keyframes(buf, videoTraks[0], movieScale),
+    videoTrakTypeOffsets: videoTraks.map((t) => moovBox.pos + t.pos + 4),
+    playableAudio:
+      audioTraks.length > 0 && audioTraks.every((t) => PLAYABLE_AUDIO.has(sampleEntry(buf, t)?.type)),
+  };
+}
+
+/** `avcC`: SPS/PPS, tamanho do prefixo de cada NAL e a string de codec do WebCodecs. */
+function _avcConfig(buf, trak) {
+  const entry = sampleEntry(buf, trak);
+  if (!entry || (entry.type !== "avc1" && entry.type !== "avc3")) return null;
+  let avcC = null;
+  for (const b of boxes(buf, entry.start + 78, entry.end)) if (b.type === "avcC") avcC = b;
+  if (!avcC || avcC.end - avcC.start < 7) return null;
+  const at = avcC.start;
+  const hex = (n) => n.toString(16).padStart(2, "0");
+  const parameterSets = [];
+  let p = at + 5;
+  for (const mask of [0x1f, 0xff]) {
+    const n = buf[p++] & mask;
+    for (let i = 0; i < n; i++) {
+      if (p + 2 > avcC.end) return null;
+      const len = buf.readUInt16BE(p);
+      if (p + 2 + len > avcC.end) return null;
+      parameterSets.push(Buffer.from(buf.subarray(p + 2, p + 2 + len)));
+      p += 2 + len;
+    }
+  }
+  return {
+    entry: entry.type,
+    profile: buf[at + 1],
+    lengthSize: (buf[at + 4] & 3) + 1,
+    parameterSets,
+    codecString: `${entry.type}.${hex(buf[at + 1])}${hex(buf[at + 2])}${hex(buf[at + 3])}`,
+    description: Buffer.from(buf.subarray(at, avcC.end)),
+  };
+}
+
+/**
+ * Tudo da trilha de vídeo que a varredura e o reparo precisam: posição, tamanho
+ * e tempos de cada amostra, quadros-chave e a configuração do H.264.
+ *
+ * @param {string} caminho
+ * @param {number} fileSize
+ */
+async function readVideoLayout(caminho, fileSize) {
+  const { moovBox, buf, movieScale, videoTraks } = await _readMoov(caminho, fileSize);
+  const trak = videoTraks[0];
+  const mdia = findPath(buf, trak, "mdia");
+  const minf = findPath(buf, trak, "mdia", "minf");
+  const stbl = findPath(buf, trak, "mdia", "minf", "stbl");
+  const mdhd = findPath(buf, trak, "mdia", "mdhd");
+  if (!mdia || !minf || !stbl || !mdhd) throw new Mp4VideoUnsupported("no_stbl");
+  const timescale = _timescale(buf, mdhd);
+  const { positions, sizes } = sampleTable(buf, trak, fileSize, (reason) => new Mp4VideoUnsupported(reason));
+  const count = sizes.length;
+  const dts = _decodeTimes(buf, stbl, count);
+  const cts = _compositionOffsets(buf, stbl, count);
+  const shift = _editShift(buf, trak, movieScale, timescale);
+  const stss = child(buf, stbl, "stss");
+  if (!stss) throw new Mp4VideoUnsupported("no_stss");
+  _need(stss, 8, "stss_truncated");
+  const syncCount = buf.readUInt32BE(stss.start + 4);
+  if (!syncCount || stss.start + 8 + syncCount * 4 > stss.end) throw new Mp4VideoUnsupported("stss_truncated");
+  const sync = new Uint32Array(syncCount);
+  const keyframeTimes = new Float64Array(syncCount);
+  for (let s = 0; s < syncCount; s++) {
+    const sample = buf.readUInt32BE(stss.start + 8 + s * 4) - 1;
+    if (sample < 0 || sample >= count || (s > 0 && sample <= sync[s - 1])) {
+      throw new Mp4VideoUnsupported("stss_order");
+    }
+    sync[s] = sample;
+    keyframeTimes[s] = Math.round(((dts[sample] + (cts ? cts[sample] : 0)) / timescale + shift) * 1e6) / 1e6;
+  }
+  const deltas = new Map();
+  for (let i = 1; i < count; i++) {
+    const d = dts[i] - dts[i - 1];
+    deltas.set(d, (deltas.get(d) || 0) + 1);
+  }
+  const frameDelta = [...deltas.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 0;
+  return {
+    fileSize,
+    moovPos: moovBox.pos,
+    moovBuf: buf,
+    boxes: { moov: { pos: 0, start: moovBox.header, end: buf.length }, trak, mdia, minf, stbl },
+    timescale,
+    count,
+    sizes,
+    offsets: positions,
+    dts,
+    cts,
+    sync,
+    keyframeTimes,
+    frameDelta,
+    codec: _avcConfig(buf, trak),
+  };
+}
+
+module.exports = { readVideoIndex, readVideoLayout, Mp4VideoUnsupported };

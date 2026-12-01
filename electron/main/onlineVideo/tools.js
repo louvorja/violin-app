@@ -339,6 +339,8 @@ function createTools(cfg) {
   const potSupported = Boolean(potAsset);
 
   let _ensuring = null;
+  /** Só o ffmpeg (reparo de vídeo local): não baixa o yt-dlp de quem nunca usa vídeo online. */
+  let _ensuringFfmpeg = null;
   const _listeners = new Set();
   /** Último andamento publicado pela instalação em curso: quem chega no meio parte dele, não de zero. */
   let _last = null;
@@ -684,6 +686,7 @@ function createTools(cfg) {
               throw blame(error, "yt-dlp");
             });
           }
+          await _ensuringFfmpeg?.catch(() => {});
           if (!fs.pathExistsSync(ffmpegPath)) {
             await installFfmpeg({ onProgress: notify }).catch((error) => {
               throw blame(error, "ffmpeg");
@@ -714,6 +717,30 @@ function createTools(cfg) {
       _ensuring.catch(() => {});
     }
     return abortable(_ensuring, signal);
+  }
+
+  /** O ffmpeg instalado; baixa só ele quando falta. */
+  function ensureFfmpeg({ signal } = {}) {
+    if (!ffmpegAssets[key]) {
+      return Promise.reject(new OnlineVideoError("unsupported", `Plataforma sem suporte: ${key}`));
+    }
+    if (fs.pathExistsSync(ffmpegPath)) return Promise.resolve(ffmpegPath);
+    if (_ensuring) return abortable(_ensuring.then(() => ffmpegPath), signal);
+    if (!_ensuringFfmpeg) {
+      _ensuringFfmpeg = (async () => {
+        try {
+          await fs.ensureDir(binDir);
+          await installFfmpeg({}).catch((error) => {
+            throw blame(error, "ffmpeg");
+          });
+          return ffmpegPath;
+        } finally {
+          _ensuringFfmpeg = null;
+        }
+      })();
+      _ensuringFfmpeg.catch(() => {});
+    }
+    return abortable(_ensuringFfmpeg, signal);
   }
 
   /**
@@ -900,6 +927,7 @@ function createTools(cfg) {
     potSupported,
     needsPot,
     ensure,
+    ensureFfmpeg,
     refreshYtdlp,
     cleanup,
     markUsed,

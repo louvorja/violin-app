@@ -133,16 +133,27 @@ const _MIME_TYPES = {
  */
 async function _responderArquivo(caminho, request) {
   const stat = await fs.stat(caminho);
-  const fileSize = stat.size;
+  // Vídeo com trechos regravados: o original intacto seguido do anexo do reparo.
+  const reparado = videoResilience.wantsRepaired(request.url)
+    ? await videoResilience.repairedView(caminho, stat)
+    : null;
+  const fileSize = reparado ? reparado.size : stat.size;
   const reparo = _juntarReparos(
+    stat.size,
     audioRepair.forFile(caminho, stat),
-    videoResilience.wantsAudioOnly(request.url) ? await videoResilience.audioOnlyView(caminho, stat) : null
+    reparado?.patch,
+    videoResilience.wantsAudioOnly(request.url)
+      ? await videoResilience.audioOnlyView(caminho, stat, reparado)
+      : null
   );
+  const abrir = reparado
+    ? () => videoResilience.openRepaired(caminho, reparado)
+    : () => fs.promises.open(caminho, "r");
   const rangeHeader = request.headers.get("range");
   const match = rangeHeader && rangeHeader.match(/^bytes=(\d+)-(\d*)$/);
 
   if (!match) {
-    return new Response(reparo ? _corpoReparado(caminho, 0, fileSize - 1, reparo) : fs.createReadStream(caminho), {
+    return new Response(reparo ? _corpoReparado(abrir, 0, fileSize - 1, reparo) : fs.createReadStream(caminho), {
       status: 200,
       headers: {
         "Content-Type": _getMimeType(caminho),
@@ -164,7 +175,7 @@ async function _responderArquivo(caminho, request) {
   }
 
   if (reparo) {
-    return new Response(_corpoReparado(caminho, start, end, reparo), {
+    return new Response(_corpoReparado(abrir, start, end, reparo), {
       status: 206,
       headers: {
         "Content-Type": _getMimeType(caminho),
@@ -242,14 +253,24 @@ async function _responderArquivo(caminho, request) {
 
 const _CHUNK_REPARADO = 64 * 1024;
 
-/** Quadros de áudio trocados por silêncio e visão só de áudio no mesmo corpo. */
-function _juntarReparos(audio, visao) {
-  if (!audio || !visao) return audio || visao;
+/**
+ * Quadros de áudio trocados por silêncio, visão só de áudio e reparo virtual no
+ * mesmo corpo. A espera da varredura de áudio só vale para os bytes do arquivo
+ * original — o anexo do reparo vem depois dele.
+ */
+function _juntarReparos(tamanhoOriginal, ...reparos) {
+  const ativos = reparos.filter(Boolean);
+  if (!ativos.length) return null;
   return {
-    waitFor: (until, budget) => audio.waitFor(until, budget),
+    waitFor(until, budget) {
+      for (const r of ativos) {
+        const espera = r.waitFor(Math.min(until, tamanhoOriginal), budget);
+        if (espera) return espera;
+      }
+      return null;
+    },
     apply(chunk, pos) {
-      audio.apply(chunk, pos);
-      visao.apply(chunk, pos);
+      for (const r of ativos) r.apply(chunk, pos);
     },
   };
 }
@@ -259,7 +280,7 @@ function _juntarReparos(audio, visao) {
  * silêncio (ver `audioRepair`). Lê sob demanda — só quando o player pede mais
  * — e não entrega bytes que a varredura ainda não conferiu.
  */
-function _corpoReparado(caminho, start, end, reparo) {
+function _corpoReparado(abrir, start, end, reparo) {
   let fh = null;
   let pos = start;
   let fechado = false;
@@ -275,7 +296,7 @@ function _corpoReparado(caminho, start, end, reparo) {
     async pull(controller) {
       try {
         if (!fh) {
-          const aberto = await fs.promises.open(caminho, "r");
+          const aberto = await abrir();
           if (fechado) {
             aberto.close().catch(() => {});
             return;

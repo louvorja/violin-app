@@ -22,6 +22,8 @@ const MAINTENANCE_RETRY_MS = 10 * 60 * 1000;
 
 let _manager = null;
 let _spawnHost = null;
+/** Ferramentas compartilhadas com o reparo de vídeo local. */
+let _tools = null;
 let _ready = null;
 let streamFailureReporter = null;
 let presentationActive = false;
@@ -68,6 +70,7 @@ function getManager() {
     const host = (_spawnHost ||= createSpawnHost());
     const children = { spawnImpl: host.spawn, killImpl: host.killTree };
     const tools = createTools({ binDir: path.join(paths.dataDir(), "bin"), execFileImpl: host.execFile });
+    _tools = tools;
     // Antes de qualquer yt-dlp deste processo rodar; não segura a inicialização.
     void tools.cleanup().catch((error) => console.warn("[onlineVideo] limpeza do yt-dlp falhou:", error?.message || error));
     _manager = createManager({
@@ -309,7 +312,22 @@ function diagnosticSnapshot() {
   return _manager ? _manager.diagnosticSnapshot() : inactiveDiagnosticSnapshot();
 }
 
+/**
+ * O ffmpeg das ferramentas de vídeo para outro uso (reparo de vídeo local), pelo
+ * mesmo processo utilitário: criar processo no main congelaria as janelas no
+ * Windows enquanto o antivírus examina o executável.
+ */
+function ffmpegRunner() {
+  getManager();
+  return {
+    ensure: (opts) => _tools.ensureFfmpeg(opts),
+    spawn: (...args) => _spawnHost.spawn(...args),
+    killTree: (child) => _spawnHost.killTree(child),
+  };
+}
+
 module.exports = {
+  ffmpegRunner,
   getManager,
   fileFor,
   serveStream,

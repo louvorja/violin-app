@@ -436,6 +436,18 @@ declare global {
     };
     videoResilience: {
       inspect: (url: string) => Promise<import("./helpers/VideoResilience").VideoInspectionResult>;
+      state: (
+        url: string
+      ) => Promise<{ ok: true; verdict: "clean" | "repaired" | null } | { ok: false; reason: string }>;
+      scanPlan: (url: string) => Promise<import("./helpers/VideoDamageScan").ScanPlanResult>;
+      markClean: (url: string) => Promise<{ ok: boolean; reason?: string }>;
+      repair: (
+        url: string,
+        gops: number[]
+      ) => Promise<
+        | { ok: true; frames: number; runs: number; sidecar_bytes: number; duration_ms: number }
+        | { ok: false; reason: string }
+      >;
     };
     onlineVideo: {
       status: () => Promise<{

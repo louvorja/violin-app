@@ -1857,8 +1857,15 @@ onlineVideo.registerIpc(ipcMain);
 // Quadros de áudio que o Chromium recusa, trocados por silêncio (audioRepair:*)
 // ---------------------------------------------------------------------------
 require("./main/audioRepair/index.js").registerIpc(ipcMain, protocolModule.localPathFromUrl);
-// Índice de quadros-chave e visão só de áudio do vídeo local (videoResilience:*)
-require("./main/videoResilience/index.js").registerIpc(ipcMain, protocolModule.filePathForUrl);
+// Vídeo local com trecho danificado: índice, visão só de áudio e reparo virtual (videoResilience:*)
+{
+  const videoResilience = require("./main/videoResilience/index.js");
+  videoResilience.configure({
+    repairDir: () => path.join(paths.dataDir(), "temp", "video-repair"),
+    ffmpeg: () => require("./main/onlineVideo/index.js").ffmpegRunner(),
+  });
+  videoResilience.registerIpc(ipcMain, protocolModule.filePathForUrl);
+}
 
 // ---------------------------------------------------------------------------
 // IPC handlers de displays e janelas (D4)

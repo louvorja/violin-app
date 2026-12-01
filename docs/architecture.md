@@ -1296,8 +1296,31 @@ desktop (`electron/main/videoResilience/` + `src/helpers/VideoResilience.ts`):
   `videoResilience:inspect`. Sem índice, saltos crescentes; no máximo
   `MAX_RECOVERIES` por fonte. Telemetria: `*_video_recovered`.
 
-O trecho em que a imagem fica parada é o que o arquivo tem estragado. Teste
-opt-in no Electron real: `e2e/damaged-video.electron.spec.js`.
+O trecho em que a imagem fica parada é o que o arquivo tem estragado (1–2,4 s por
+trecho no arquivo medido). Para não haver nem isso, o vídeo é preparado antes:
+
+- **Varredura** (`src/helpers/VideoDamageScan.ts`): o WebCodecs decodifica GOP por
+  GOP — cada um esvaziado antes do próximo — com o mesmo decodificador do
+  `<video>`, e devolve os GOPs que ele recusa. O ffmpeg empacotado (6.x) não serve
+  aqui: ele oculta o dano de conteúdo que o VideoToolbox recusa.
+- **Reparo virtual** (`electron/main/videoResilience/repair.js` +
+  `repairSidecar.js`): o ffmpeg regrava só os GOPs danificados (libx264, dois
+  núcleos, mesma contagem de quadros, SPS/PPS em banda) e o quadro-chave seguinte
+  recebe de volta o SPS/PPS original. O arquivo do usuário não muda: um anexo em
+  `<perfil>/temp/video-repair/` guarda `[mdat com os quadros novos][moov novo]`, e
+  o protocolo entrega, com `?lj_fix=1`, o original com o `moov` virado `free`
+  seguido do anexo. Só quem abre depois do reparo recebe a URL — trocar os bytes
+  no meio de uma reprodução os misturaria. O ffmpeg é baixado sozinho
+  (`ensureFfmpeg`, sem o yt-dlp) quando o primeiro dano aparece.
+- **Quando** (`src/helpers/VideoRepairQueue.ts`): a liturgia é vigiada (todos os
+  dias) e cada vídeo MP4/MOV local entra numa fila de um por vez, que espera
+  enquanto houver mídia tocando. O veredito (`limpo` ou `reparado`, por caminho +
+  tamanho + mtime) evita varrer de novo. O `projectFile` pede a URL do reparo
+  (`repairedUrlFor`) depois de reservar o palco.
+
+Telemetria: `video_damage_scan`, `video_repair`. Teste opt-in no Electron real,
+com os dois cenários e a medida da imagem parada:
+`e2e/damaged-video.electron.spec.js`.
 
 ---
 

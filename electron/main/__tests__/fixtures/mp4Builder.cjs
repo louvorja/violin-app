@@ -172,8 +172,11 @@ function buildMp4(opts) {
  *   mdhd64?: boolean,
  *   audioCodec?: string | null,
  *   fragmented?: boolean,
+ *   samples?: Buffer[],
+ *   avcC?: { profile: number, sps: Buffer, pps: Buffer },
  * }} opts  `sync` são números de amostra a partir de 1; `null` omite a `stss`.
- * @returns {{ file: Buffer, videoTrakTypeOffset: number }}
+ *   Com `samples`, as amostras vão de verdade para o `mdat` (uma por bloco).
+ * @returns {{ file: Buffer, videoTrakTypeOffset: number, sampleOffsets: number[] }}
  */
 function buildVideoMp4(opts) {
   const { deltas, mediaScale = 30000, movieScale = 1000 } = opts;
@@ -198,7 +201,20 @@ function buildVideoMp4(opts) {
     : null;
   const sync = opts.sync === undefined ? [1] : opts.sync;
   const stss = sync ? fullbox("stss", u32(sync.length), ...sync.map(u32)) : null;
-  const stsz = fullbox("stsz", u32(100), u32(count));
+  const samples = opts.samples || null;
+  const stsz = samples
+    ? fullbox("stsz", u32(0), u32(count), ...samples.map((b) => u32(b.length)))
+    : fullbox("stsz", u32(100), u32(count));
+  const chunkTables = (offsets) =>
+    samples ? [fullbox("stsc", u32(1), u32(1), u32(1), u32(1)), fullbox("stco", u32(count), ...offsets.map(u32))] : [];
+  const avcC = opts.avcC
+    ? box(
+        "avcC",
+        u8(1), u8(opts.avcC.profile), u8(0), u8(0x28), u8(0xff),
+        u8(0xe1), u16(opts.avcC.sps.length), opts.avcC.sps,
+        u8(1), u16(opts.avcC.pps.length), opts.avcC.pps
+      )
+    : Buffer.alloc(0);
   const edts = opts.edits
     ? box(
         "edts",
@@ -220,7 +236,7 @@ function buildVideoMp4(opts) {
         )
       )
     : null;
-  const videoTrak = box(
+  const videoTrak = (offsets) => box(
     "trak",
     ...(edts ? [edts] : []),
     box(
@@ -229,7 +245,15 @@ function buildVideoMp4(opts) {
       fullbox("hdlr", u32(0), str("vide"), Buffer.alloc(12), str("v\0")),
       box(
         "minf",
-        box("stbl", fullbox("stsd", u32(1), box("avc1", Buffer.alloc(78))), stts, ...(ctts ? [ctts] : []), ...(stss ? [stss] : []), stsz)
+        box(
+          "stbl",
+          fullbox("stsd", u32(1), box("avc1", Buffer.alloc(78), avcC)),
+          stts,
+          ...(ctts ? [ctts] : []),
+          ...(stss ? [stss] : []),
+          stsz,
+          ...chunkTables(offsets)
+        )
       )
     )
   );
@@ -247,18 +271,28 @@ function buildVideoMp4(opts) {
     : null;
   const mvhd = fullbox("mvhd", u32(0), u32(0), u32(movieScale), u32(0), Buffer.alloc(80));
   const ftyp = box("ftyp", "isom", u32(512), "isomiso2mp41");
-  const moov = box(
-    "moov",
-    mvhd,
-    videoTrak,
-    ...(audioTrak ? [audioTrak] : []),
-    ...(opts.fragmented ? [box("mvex", fullbox("trex", Buffer.alloc(20)))] : [])
-  );
-  const mdat = box("mdat", Buffer.alloc(64, 0xab));
+  const moovFor = (offsets) =>
+    box(
+      "moov",
+      mvhd,
+      videoTrak(offsets),
+      ...(audioTrak ? [audioTrak] : []),
+      ...(opts.fragmented ? [box("mvex", fullbox("trex", Buffer.alloc(20)))] : [])
+    );
+  const relative = [];
+  let at = 0;
+  for (const b of samples || []) {
+    relative.push(at);
+    at += b.length;
+  }
+  const mdat = samples ? box("mdat", ...samples) : box("mdat", Buffer.alloc(64, 0xab));
+  const mdatData = ftyp.length + moovFor(relative).length + 8;
+  const sampleOffsets = relative.map((r) => r + mdatData);
+  const moov = moovFor(sampleOffsets);
   const file = Buffer.concat([ftyp, moov, mdat]);
   // `moov` + 8 (cabeçalho) + `mvhd` = início do `trak` de vídeo; +4 = o tipo.
   const videoTrakTypeOffset = ftyp.length + 8 + mvhd.length + 4;
-  return { file, videoTrakTypeOffset };
+  return { file, videoTrakTypeOffset, sampleOffsets };
 }
 
 module.exports = { buildMp4, buildVideoMp4 };

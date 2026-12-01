@@ -58,6 +58,7 @@ import { nextFileProjectionEpoch } from "@/presentation/FileProjectionActivation
 import { audioFailure } from "@/helpers/AudioFailure";
 import { prepareLocalMediaAudio } from "@/helpers/AudioPacketScan";
 import { inspectVideo, soundSourceFor } from "@/helpers/VideoResilience";
+import { repairedUrlFor } from "@/helpers/VideoRepairQueue";
 import {
   mediaSourceDetails,
   mediaElementDetails,
@@ -2591,9 +2592,20 @@ const _self = {
           ? payload.playback_id
           : _newPlaybackId(),
     };
+    const stageEpoch = _nextStageEpoch();
+    /* Vídeo já reparado (trechos danificados regravados antes do culto): todas
+       as janelas abrem o reparo e o arquivo toca inteiro (ver VideoRepairQueue). */
+    if (projection.type === "video") {
+      const [url, audioUrl] = await Promise.all([
+        repairedUrlFor(projection.url),
+        videoAudioUrl ? repairedUrlFor(videoAudioUrl) : undefined,
+      ]);
+      if (stageEpoch !== _stageEpoch) return false;
+      projection.url = url;
+      videoAudioUrl = audioUrl;
+    }
     const effectiveVideoAudioUrl =
       projection.type === "video" ? videoAudioUrl || projection.url : undefined;
-    const stageEpoch = _nextStageEpoch();
     /* Antes de qualquer janela ler o arquivo: a partir do registro, o protocolo
        só entrega áudio já conferido (ver AudioPacketScan). */
     const audioChecked =
