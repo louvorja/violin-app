@@ -40,10 +40,14 @@ type VideoResilienceApi = NonNullable<Window["louvorjaApi"]>["videoResilience"];
 const AUDIO_TRACK_PARAM = "lj_track";
 const LOCAL_MEDIA = /^louvorja:\/\/(local|files|onlinevideo)\//i;
 const INSPECTION_TTL_MS = 5 * 60_000;
-/** Um arquivo inteiro estragado não vira laço de recargas. */
+/** Um arquivo inteiro estragado não vira laço de recargas; saltos do operador ao longo do culto não esgotam a conta. */
 export const MAX_RECOVERIES = 24;
+const RECOVERY_WINDOW_MS = 120_000;
 /** Sem índice, cada salto seguido no mesmo trecho vai mais longe. */
 const FALLBACK_STEPS_S = [1, 2, 4, 8];
+/** Erro até 1 s depois da chave em que a imagem retomou: o mesmo trecho falhou de novo. */
+const SAME_STRETCH_S = 1;
+const SAME_STRETCH_BEFORE_S = 0.1;
 /** Voltar para antes do trecho danificado (o operador buscou) desfaz a espera. */
 const SEEK_BACK_RELEASE_S = 1;
 const HOLD_POSITION_TOLERANCE_S = 0.04;
@@ -54,6 +58,7 @@ interface RecoveryState {
   lastKey: number;
   streak: number;
   count: number;
+  recent: number[];
   hold: { from: number; until: number } | null;
 }
 
@@ -146,21 +151,29 @@ export async function recoverVideo(
   if (!isDecodeError(el)) return null;
   let st = _recoveries.get(el);
   if (!st || st.url !== url || st.elementSrc !== el.src) {
-    st = { url, elementSrc: el.src, lastKey: -Infinity, streak: 0, count: 0, hold: null };
+    st = { url, elementSrc: el.src, lastKey: -Infinity, streak: 0, count: 0, recent: [], hold: null };
     _recoveries.set(el, st);
   }
-  if (st.count >= MAX_RECOVERIES) return null;
+  const now = Date.now();
+  st.recent = st.recent.filter((at) => now - at < RECOVERY_WINDOW_MS);
+  if (st.recent.length >= MAX_RECOVERIES) return null;
   const errorAt = Math.max(
     Number.isFinite(el.currentTime) ? el.currentTime : 0,
     failedPacketTime(el.error?.message) ?? 0
   );
   const inspection = await inspectVideo(url);
   if (_recoveries.get(el) !== st || st.elementSrc !== el.src) return null;
-  st.streak = errorAt < st.lastKey + 1 ? st.streak + 1 : 0;
+  // O último salto só vale quando o erro vem logo depois dele. Antes dele (o operador voltou a um
+  // trecho já passado) ou bem depois (outro trecho), a conta recomeça do erro — senão a imagem
+  // esperaria numa chave lá na frente e não voltaria.
+  const sameStretch = errorAt >= st.lastKey - SAME_STRETCH_BEFORE_S && errorAt < st.lastKey + SAME_STRETCH_S;
+  st.streak = sameStretch ? st.streak + 1 : 0;
+  if (!sameStretch) st.lastKey = -Infinity;
   const resumeAt = resumePoint(inspection?.keyframes ?? null, errorAt, st.lastKey, st.streak, el.duration);
   if (resumeAt === null) return null;
   st.lastKey = resumeAt;
   st.count++;
+  st.recent.push(now);
   st.hold = { from: errorAt, until: resumeAt };
   el.load();
   return { errorAt, resumeAt, attempt: st.count, withIndex: Boolean(inspection?.keyframes?.length) };

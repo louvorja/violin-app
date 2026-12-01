@@ -1,9 +1,11 @@
 /**
  * Vídeo local com trechos danificados, projetado pela liturgia no Electron real.
  *
- * O Chromium encerra o `<video>` no primeiro pacote que recusa. Dois cenários:
+ * O Chromium encerra o `<video>` no primeiro pacote que recusa. Cenários:
  * - sem reparo (rede de segurança): o som segue até o fim sem erro e a imagem
  *   volta sozinha, sincronizada, depois de cada trecho;
+ * - salto do operador para dentro de cada trecho, e de volta a um já passado: a
+ *   imagem volta em vez de esperar numa chave lá na frente;
  * - reparado antes do culto: o vídeo entra na liturgia, é varrido e reparado, e
  *   a projeção toca inteira — nenhuma recuperação, imagem sempre andando.
  * Os dois medem quanto tempo a imagem ficou parada em cada trecho.
@@ -13,7 +15,8 @@
  *   LJ_DAMAGED_FFMPEG=/caminho/ffmpeg \
  *     npx playwright test e2e/damaged-video.electron.spec.js
  * `LJ_DAMAGED_ZONES` são os segundos dos trechos. `LJ_DAMAGED_FFMPEG` é o ffmpeg
- * que o app baixaria (o teste roda sem internet); sem ele, só o primeiro cenário.
+ * que o app baixaria (o teste roda sem internet); sem ele, o último cenário fica de fora.
+ * `LJ_DEV_URL` aponta para outro Vite quando a 5002 é de outra sessão.
  */
 import { test, expect } from "@playwright/test";
 import { _electron as electron } from "playwright";
@@ -24,6 +27,7 @@ import nodeProcess from "node:process";
 import { closeElectronApp } from "./helpers/electron-processes.mjs";
 
 const damagedVideo = nodeProcess.env.LJ_DAMAGED_VIDEO || "";
+const devHost = new URL(nodeProcess.env.LJ_DEV_URL || "http://localhost:5002").host;
 const ffmpeg = nodeProcess.env.LJ_DAMAGED_FFMPEG || "";
 const zones = (nodeProcess.env.LJ_DAMAGED_ZONES || "21")
   .split(",")
@@ -79,9 +83,7 @@ async function launch({ withFfmpeg }) {
       () => {
         main = app
           .windows()
-          .find(
-            (page) => page.url().includes("localhost:5002") && !page.url().includes("/projection")
-          );
+          .find((page) => page.url().includes(devHost) && !page.url().includes("/projection"));
         return Boolean(main);
       },
       { timeout: 60_000 }
@@ -101,8 +103,8 @@ async function launch({ withFfmpeg }) {
   return { app, main, root };
 }
 
-/** Projeta pela interface e passa por cada trecho; devolve a medição. */
-async function projectAndPlay({ app, main }) {
+/** Projeta pela interface; devolve as janelas e leitores do som e da imagem. */
+async function openProjection({ app, main }) {
   const tip = main.getByRole("dialog").filter({ hasText: "Dica do LouvorJA" });
   if (await tip.isVisible().catch(() => false)) {
     await tip.getByRole("button", { name: "Fechar" }).last().click();
@@ -169,6 +171,23 @@ async function projectAndPlay({ app, main }) {
     });
 
   await expect.poll(async () => (await sound()).t, { timeout: 30_000 }).toBeGreaterThan(0.5);
+  return { projection, logs, sound, picture };
+}
+
+/** Por quanto tempo de parede o quadro ficou o mesmo enquanto o som andava, na janela [de, até]. */
+function stillSeconds(pictureSamples, from, to) {
+  const pics = pictureSamples.filter(([w]) => w >= from && w <= to);
+  let still = 0;
+  for (let i = 1; i < pics.length; i++) {
+    if (Math.abs(pics[i][1] - pics[i - 1][1]) < 0.001) still += pics[i][0] - pics[i - 1][0];
+  }
+  return Number((still / 1000).toFixed(2));
+}
+
+/** Projeta e passa por cada trecho; devolve a medição. */
+async function projectAndPlay(run) {
+  const { main } = run;
+  const { projection, logs, sound, picture } = await openProjection(run);
   const sources = { sound: (await sound()).src, picture: (await picture()).src };
 
   for (const zone of zones) {
@@ -230,13 +249,7 @@ async function projectAndPlay({ app, main }) {
   const frozen = zones.map((zone) => {
     const inZone = soundSamples.filter(([, t]) => t >= zone - 1 && t <= zone + 4);
     if (inZone.length < 2) return null;
-    const [from, to] = [inZone[0][0], inZone[inZone.length - 1][0]];
-    const pics = pictureSamples.filter(([w]) => w >= from && w <= to);
-    let still = 0;
-    for (let i = 1; i < pics.length; i++) {
-      if (Math.abs(pics[i][1] - pics[i - 1][1]) < 0.001) still += pics[i][0] - pics[i - 1][0];
-    }
-    return Number((still / 1000).toFixed(2));
+    return stillSeconds(pictureSamples, inZone[0][0], inZone[inZone.length - 1][0]);
   });
   return {
     sources,
@@ -265,6 +278,66 @@ test("sem reparo: o som segue até o fim e a imagem volta sincronizada depois de
         erros_do_som: result.soundErrors,
       })
     );
+  } finally {
+    await closeElectronApp(run?.app).catch(() => {});
+    if (run) await fs.rm(run.root, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+/** O operador salta direto para dentro do trecho danificado (e volta a um já passado). */
+async function seekIntoDamage(run) {
+  const { main } = run;
+  const { projection, logs, sound, picture } = await openProjection(run);
+  const targets = [...zones.map((z) => z + 0.4), zones[0] + 0.4];
+  const results = [];
+  for (const target of targets) {
+    const recoveriesBefore = logs.filter((line) => line.includes("trecho danificado")).length;
+    const at = await main.evaluate((t) => {
+      document.getElementById("__audio").currentTime = t;
+      return Date.now();
+    }, target);
+    await new Promise((r) => setTimeout(r, 7000));
+    const [s, p] = [await sound(), await picture()];
+    const pictureSamples = await projection.evaluate(() => window.__ljPicture).catch(() => []);
+    results.push({
+      salto_para: Number(target.toFixed(2)),
+      imagem_parada_s: stillSeconds(pictureSamples, at, at + 7000),
+      voltou: !p.paused && Math.abs(p.t - s.t) < 0.3,
+      som_t: Number(s.t.toFixed(2)),
+      imagem_t: Number(p.t.toFixed(2)),
+      recuperacoes:
+        logs.filter((line) => line.includes("trecho danificado")).length - recoveriesBefore,
+    });
+  }
+  return {
+    results,
+    logs,
+    soundErrors: (await sound()).errors,
+    failed: logs.filter((line) => line.includes("vídeo local falhou")),
+  };
+}
+
+test("salto para dentro do trecho danificado: a imagem volta sincronizada", async () => {
+  test.setTimeout(240_000);
+  let run;
+  try {
+    run = await launch({ withFfmpeg: false });
+    const result = await seekIntoDamage(run);
+    console.log(
+      "[damaged-video:salto]",
+      JSON.stringify({
+        saltos: result.results,
+        falhas: result.failed,
+        erros_do_som: result.soundErrors,
+      })
+    );
+    for (const line of result.logs.filter((l) =>
+      /trecho danificado|falhou|VideoResilience/i.test(l)
+    ))
+      console.log("  log:", line.slice(0, 220));
+    expect(result.soundErrors).toBe(0);
+    expect(result.failed).toEqual([]);
+    for (const r of result.results) expect(r.voltou).toBe(true);
   } finally {
     await closeElectronApp(run?.app).catch(() => {});
     if (run) await fs.rm(run.root, { recursive: true, force: true }).catch(() => {});

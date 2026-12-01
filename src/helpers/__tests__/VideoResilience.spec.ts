@@ -172,6 +172,39 @@ describe("recoverVideo + holdVideoAtResume", () => {
     expect((await recoverVideo(el, url))?.resumeAt).toBe(21.333333);
   });
 
+  it("voltar a um trecho já passado retoma logo depois dele, não depois do último salto", async () => {
+    // Caso do Diego: passou pelos trechos de 21 s e 101 s; ao voltar para 21 s a imagem esperava
+    // na chave de 102,87 s e não voltava mais (perto do fim, a reprodução encerrava).
+    const url = freshUrl();
+    const el = fakeVideo();
+    expect((await recoverVideo(el, url))?.resumeAt).toBe(21.333333);
+    expect(holdVideoAtResume(el, 21.34)).toBe("released");
+    Object.assign(el, { error: { code: 3, message: "" }, currentTime: 101.423 });
+    expect((await recoverVideo(el, url))?.resumeAt).toBe(102.866667);
+    expect(holdVideoAtResume(el, 102.9)).toBe("released");
+    Object.assign(el, { error: { code: 3, message: "" }, currentTime: 21.672 });
+    expect((await recoverVideo(el, url))?.resumeAt).toBe(23.233333);
+  });
+
+  it("a conta de recargas é por janela de tempo: um culto inteiro de saltos não a esgota", async () => {
+    inspect.mockResolvedValue({ ok: true, keyframes: null, audioOnly: false });
+    const url = freshUrl();
+    const el = fakeVideo({ currentTime: 0, duration: Infinity });
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      for (let i = 0; i < MAX_RECOVERIES; i++) {
+        Object.assign(el, { error: { code: 3, message: "" }, currentTime: i * 3 });
+        expect(await recoverVideo(el, url)).not.toBeNull();
+      }
+      Object.assign(el, { error: { code: 3, message: "" }, currentTime: 200 });
+      expect(await recoverVideo(el, url)).toBeNull();
+      now.mockReturnValue(1_000_000 + 121_000);
+      expect(await recoverVideo(el, url)).not.toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("erro que não é de decodificação (arquivo sumiu, formato) não é recuperado", async () => {
     for (const code of [1, 2, 4]) {
       const el = fakeVideo({ error: { code, message: "" } });
