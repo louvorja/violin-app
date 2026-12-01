@@ -355,7 +355,10 @@
       "double_click_playback": "Playback",
       "double_click_lyrics": "Só a letra",
       "double_click_audio": "Só o áudio",
-      "double_click_hint": "Se a música não tiver playback, toca a cantada. Shift + duplo clique continua tocando o playback."
+      "shift_double_click": "Shift + duplo clique toca:",
+      "double_click_sung_plain": "Cantada",
+      "double_click_playback_default": "Playback (padrão)",
+      "double_click_hint": "Se a música não tiver playback, toca a cantada."
     },
     "background": {
       "title": "Imagem de Fundo",

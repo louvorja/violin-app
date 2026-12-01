@@ -79,9 +79,9 @@ export function quickPlayFromRow(
   // O duplo clique seleciona a palavra sob o cursor; numa linha de tabela isso
   // só deixa o título "pintado" depois de tocar.
   window.getSelection?.()?.removeAllRanges();
-  // Shift continua pedindo o playback, como no Enter.
-  if (event.shiftKey) return quickPlay(item, true);
-  return playAs(item, doubleClickAction());
+  // Shift + duplo clique tem a sua própria escolha (padrão: playback, como no
+  // Shift+Enter).
+  return playAs(item, event.shiftKey ? shiftDoubleClickAction() : doubleClickAction());
 }
 
 /** O que o duplo clique toca, escolhido em Opções → Slides. */
@@ -89,17 +89,26 @@ export type DoubleClickAction = "sung" | "playback" | "lyrics" | "audio";
 
 const DOUBLE_CLICK_ACTIONS: DoubleClickAction[] = ["sung", "playback", "lyrics", "audio"];
 
-export function doubleClickAction(): DoubleClickAction {
-  const saved = $userdata.get<string>(KEYS.OPTIONS.SLIDE.DOUBLE_CLICK_ACTION, "sung");
+function savedAction(key: string, fallback: DoubleClickAction): DoubleClickAction {
+  const saved = $userdata.get<string>(key, fallback);
   return DOUBLE_CLICK_ACTIONS.includes(saved as DoubleClickAction)
     ? (saved as DoubleClickAction)
-    : "sung";
+    : fallback;
+}
+
+export function doubleClickAction(): DoubleClickAction {
+  return savedAction(KEYS.OPTIONS.SLIDE.DOUBLE_CLICK_ACTION, "sung");
+}
+
+/** O que o Shift + duplo clique toca; o padrão segue sendo o playback. */
+export function shiftDoubleClickAction(): DoubleClickAction {
+  return savedAction(KEYS.OPTIONS.SLIDE.SHIFT_DOUBLE_CLICK_ACTION, "playback");
 }
 
 /**
  * Toca a música do jeito escolhido. Sem playback na música, o "Playback" cai
  * na cantada em silêncio: o duplo clique é um atalho, e tocar algo é melhor
- * que não tocar nada (o Shift+duplo clique, pedido explícito, continua avisando).
+ * que não tocar nada.
  */
 function playAs(item: QuickPlayItem | null | undefined, action: DoubleClickAction): boolean {
   if (!item) return false;

@@ -297,6 +297,8 @@ export const KEYS = {
       TEXT_ALIGN: `${OPTIONS_SLIDE}.text_align`,
       /** O que o duplo clique numa música toca: sung | playback | lyrics | audio. */
       DOUBLE_CLICK_ACTION: `${OPTIONS_SLIDE}.double_click_action`,
+      /** O que o Shift + duplo clique toca; mesmos valores, padrão playback. */
+      SHIFT_DOUBLE_CLICK_ACTION: `${OPTIONS_SLIDE}.shift_double_click_action`,
       SHOW_TITLE_FIRST_SLIDE: `${OPTIONS_SLIDE}.show_title_first_slide`,
       SHOW_PROJECTION_PROGRESS_BAR: `${OPTIONS_SLIDE}.show_projection_progress_bar`,
       CUSTOM_TEXT_FORMAT: `${OPTIONS_SLIDE}.custom_text_format`,

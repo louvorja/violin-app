@@ -244,25 +244,20 @@ test("confirmação de excluir não abre armada: Enter não exclui", async ({ pa
   await expect(item).toHaveCount(0);
 });
 
-test("Músicas: duplo clique na faixa toca o cantado; Shift+duplo clique pede o playback", async ({
-  page,
-}) => {
+test("Músicas: Shift+duplo clique sem playback cai na cantada, sem aviso", async ({ page }) => {
   await start(page);
   await page.locator("#ribbon-tab-collections").click();
   await page.locator('[data-testid="ribbon-btn-musics"]').click();
   const row = page.locator('[data-testid="music-row-3"]');
   await expect(row).toBeVisible();
 
-  // Sem playback no acervo de teste: o Shift avisa e não toca a voz no lugar.
+  // Sem playback no acervo de teste: o Shift (padrão Playback) cai na cantada, sem aviso.
   await row
     .locator("td")
     .first()
     .dblclick({ modifiers: ["Shift"] });
-  await expect(page.getByText("não tem playback")).toBeVisible();
-  await expectNothingPlays(page);
-
-  await row.locator("td").first().dblclick();
   await expect(slide(page)).toContainText("Grandioso És Tu");
+  await expect(page.getByText("não tem playback")).toHaveCount(0);
   // O duplo clique não deixa o título "pintado" de seleção.
   expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
 });

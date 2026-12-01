@@ -169,10 +169,23 @@ describe("duplo clique — o que tocar (Opções → Slides)", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("Shift + duplo clique continua pedindo o playback", () => {
+  it("Shift + duplo clique: padrão playback, independente do duplo clique", () => {
     setAction("lyrics");
     quickPlayFromRow(row(true), { id_music: 7, has_instrumental_music: true });
     expect(open).toHaveBeenCalledWith({ id_music: 7, mode: "instrumental" });
+  });
+
+  it("Shift + duplo clique tem a sua própria escolha", () => {
+    prefs[KEYS.OPTIONS.SLIDE.SHIFT_DOUBLE_CLICK_ACTION] = "audio";
+    quickPlayFromRow(row(true), { id_music: 7, has_instrumental_music: true });
+    expect(openAudio).toHaveBeenCalledWith(7);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("Shift + duplo clique em playback sem playback na música cai na cantada", () => {
+    quickPlayFromRow(row(true), { id_music: 7, has_instrumental_music: false });
+    expect(open).toHaveBeenCalledWith({ id_music: 7, mode: "audio" });
+    expect(warning).not.toHaveBeenCalled();
   });
 
   it("valor salvo desconhecido volta para a cantada", () => {
