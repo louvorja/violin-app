@@ -133,23 +133,12 @@ const _MIME_TYPES = {
  */
 async function _responderArquivo(caminho, request) {
   const stat = await fs.stat(caminho);
-  // Vídeo com trechos regravados: o original intacto seguido do anexo do reparo.
-  const revisao = videoResilience.repairedRevision(request.url);
-  const reparado = revisao
-    ? await videoResilience.repairedView(caminho, stat, revisao)
-    : null;
-  const fileSize = reparado ? reparado.size : stat.size;
-  const reparo = _juntarReparos(
-    stat.size,
-    audioRepair.forFile(caminho, stat),
-    reparado?.patch,
-    videoResilience.wantsAudioOnly(request.url)
-      ? await videoResilience.audioOnlyView(caminho, stat, reparado)
-      : null
-  );
-  const abrir = reparado
-    ? () => videoResilience.openRepaired(caminho, reparado)
-    : () => fs.promises.open(caminho, "r");
+  // Vídeo com trechos regravados (`lj_fix`) e caixas a virar `free` (`lj_free`, a visão só
+  // de áudio): o original intacto, seguido do anexo do reparo quando houver.
+  const visao = await videoResilience.view(caminho, stat, request.url);
+  const fileSize = visao ? visao.size : stat.size;
+  const reparo = _juntarReparos(stat.size, audioRepair.forFile(caminho, stat), visao?.patch);
+  const abrir = visao ? visao.open : () => fs.promises.open(caminho, "r");
   const rangeHeader = request.headers.get("range");
   const match = rangeHeader && rangeHeader.match(/^bytes=(\d+)-(\d*)$/);
 

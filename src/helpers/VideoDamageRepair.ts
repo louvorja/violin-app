@@ -225,7 +225,7 @@ export async function repairRun(url: string, loaded: LoadedPlan, a: number, b: n
   if (typeof VideoEncoder === "undefined") return { ok: false, reason: "no_encoder" };
   const { plan, config } = loaded;
   const swConfig: VideoDecoderConfig = { ...config, hardwareAcceleration: "prefer-software" };
-  const swLoaded: LoadedPlan = { plan, config: swConfig };
+  const swLoaded: LoadedPlan = { ...loaded, config: swConfig };
   const g = plan.sync.indexOf(a);
   if (g < 0) return { ok: false, reason: "not_keyframe" };
   let from = a;

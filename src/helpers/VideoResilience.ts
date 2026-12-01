@@ -1,29 +1,32 @@
 /**
- * Vídeo local que segue depois de um trecho danificado.
+ * Vídeo local que segue depois de um trecho danificado — no desktop e no navegador.
  *
  * O Chromium encerra o `<video>` no primeiro pacote que o decodificador recusa.
  * Duas peças evitam que isso derrube a reprodução no telão:
  *
  * - **Som**: o elemento de som da janela principal toca a visão só de áudio do
- *   arquivo (`?lj_track=audio`, servida pelo protocolo). Ele não decodifica
- *   imagem, então nenhum quadro danificado o atinge.
+ *   arquivo (`?lj_free=<posições>`: quem entrega — o protocolo no desktop, o
+ *   service worker do OPFS no navegador — vira `free` o tipo dos `trak` de vídeo).
+ *   Ele não decodifica imagem, então nenhum quadro danificado o atinge.
  * - **Imagem**: quando um `<video>` morre, ele é recarregado e espera parado no
  *   primeiro quadro-chave depois do erro até o som chegar lá; daí volta à
  *   sincronia normal. O trecho que fica parado é o que o arquivo tem estragado.
  *
+ * O índice vem da própria URL (ver Mp4Source): o mesmo leitor no desktop e no web.
+ * Um `blob:` (navegador sem service worker) não tem quem entregue as trocas: a
+ * visão só de áudio vira um `Blob` montado aqui, com fatias do original.
+ *
  * @category helper-puro
  */
-import Platform from "@/helpers/Platform";
-
-export type VideoInspectionResult =
-  | { ok: true; keyframes: number[] | null; audioOnly: boolean }
-  | { ok: false; reason: string };
+import { blobOf, readIndexAt } from "@/helpers/Mp4Source";
 
 export interface VideoInspection {
   /** Quadros-chave em segundos de apresentação; `null` sem índice. */
   keyframes: number[] | null;
-  /** O protocolo serve uma visão só de áudio que toca. */
+  /** Há uma visão só de áudio que toca. */
   audioOnly: boolean;
+  /** Onde está o tipo de cada `trak` de vídeo (do arquivo como esta URL o entrega). */
+  videoTrakTypeOffsets: number[];
 }
 
 export interface VideoRecovery {
@@ -35,11 +38,11 @@ export interface VideoRecovery {
 
 export type HoldDecision = "none" | "hold" | "released";
 
-type VideoResilienceApi = NonNullable<Window["louvorjaApi"]>["videoResilience"];
-
-const AUDIO_TRACK_PARAM = "lj_track";
+const FREE_PARAM = "lj_free";
 const REPAIRED_PARAM = "lj_fix";
 const LOCAL_MEDIA = /^louvorja:\/\/(local|files|onlinevideo)\//i;
+/** Arquivo da biblioteca do navegador, servido pelo service worker do OPFS. */
+const OPFS_MEDIA = /^(?:https?:\/\/[^/?#]+)?\/(?:[^?#]*\/)?__opfs\/[^?#]+/i;
 const INSPECTION_TTL_MS = 5 * 60_000;
 /** Um arquivo inteiro estragado não vira laço de recargas; saltos do operador ao longo do culto não esgotam a conta. */
 export const MAX_RECOVERIES = 24;
@@ -66,34 +69,9 @@ interface RecoveryState {
 const _inspections = new Map<string, { at: number; result: Promise<VideoInspection | null> }>();
 const _recoveries = new WeakMap<HTMLMediaElement, RecoveryState>();
 
-function _baseUrl(url: string): string {
-  const cut = url.search(/[?#]/);
-  return cut < 0 ? url : url.slice(0, cut);
-}
-
+/** Mídia local que alguém do app entrega com faixas e com as trocas `lj_free`/`lj_fix`. */
 export function isLocalMediaUrl(url: unknown): url is string {
-  return typeof url === "string" && LOCAL_MEDIA.test(url);
-}
-
-function _validInspection(raw: unknown): VideoInspection | null {
-  if (!raw || typeof raw !== "object" || (raw as { ok?: unknown }).ok !== true) return null;
-  const { keyframes, audioOnly } = raw as { keyframes?: unknown; audioOnly?: unknown };
-  const valid =
-    Array.isArray(keyframes) &&
-    keyframes.every((k) => typeof k === "number" && Number.isFinite(k) && k >= 0);
-  return { keyframes: valid ? (keyframes as number[]) : null, audioOnly: audioOnly === true };
-}
-
-/** Índice do vídeo local; `null` no web, fora do protocolo ou sem MP4 legível. */
-export function inspectVideo(url: string): Promise<VideoInspection | null> {
-  const api = Platform.videoResilience as VideoResilienceApi | null;
-  if (!api || !isLocalMediaUrl(url)) return Promise.resolve(null);
-  const key = _baseUrl(url);
-  const known = _inspections.get(key);
-  if (known && Date.now() - known.at < INSPECTION_TTL_MS) return known.result;
-  const result = api.inspect(key).then(_validInspection, () => null);
-  _inspections.set(key, { at: Date.now(), result });
-  return result;
+  return typeof url === "string" && (LOCAL_MEDIA.test(url) || OPFS_MEDIA.test(url));
 }
 
 function _withParam(url: string, name: string, value: string): string {
@@ -103,12 +81,7 @@ function _withParam(url: string, name: string, value: string): string {
   return `${head}${head.includes("?") ? "&" : "?"}${name}=${value}${tail}`;
 }
 
-export function audioOnlyUrl(url: string): string {
-  return _withParam(url, AUDIO_TRACK_PARAM, "audio");
-}
-
-/** A URL sem a revisão do reparo: a mesma mídia, qualquer que seja a revisão. */
-export function withoutRepair(url: string): string {
+function _withoutParams(url: string, names: string[]): string {
   const hash = url.indexOf("#");
   const head = hash < 0 ? url : url.slice(0, hash);
   const q = head.indexOf("?");
@@ -116,8 +89,39 @@ export function withoutRepair(url: string): string {
   const params = head
     .slice(q + 1)
     .split("&")
-    .filter((p) => !p.startsWith(`${REPAIRED_PARAM}=`));
+    .filter((p) => !names.some((name) => p.startsWith(`${name}=`)));
   return `${head.slice(0, q)}${params.length ? `?${params.join("&")}` : ""}${hash < 0 ? "" : url.slice(hash)}`;
+}
+
+/**
+ * Índice do vídeo como esta URL o entrega (a revisão do reparo conta: é outro
+ * arquivo); `null` fora da mídia local ou sem MP4 legível.
+ */
+export function inspectVideo(url: string): Promise<VideoInspection | null> {
+  if (!url.startsWith("blob:") && !isLocalMediaUrl(url)) return Promise.resolve(null);
+  const key = _withoutParams(url, [FREE_PARAM]);
+  const known = _inspections.get(key);
+  if (known && Date.now() - known.at < INSPECTION_TTL_MS) return known.result;
+  const result = readIndexAt(key).then(
+    (index) => ({
+      keyframes: index.keyframes,
+      audioOnly: index.playableAudio && index.videoTrakTypeOffsets.length > 0,
+      videoTrakTypeOffsets: index.videoTrakTypeOffsets,
+    }),
+    () => null
+  );
+  _inspections.set(key, { at: Date.now(), result });
+  return result;
+}
+
+/** A visão só de áudio: os `trak` de vídeo, nestas posições, entregues como `free`. */
+export function audioOnlyUrl(url: string, videoTrakTypeOffsets: number[]): string {
+  return _withParam(_withoutParams(url, [FREE_PARAM]), FREE_PARAM, videoTrakTypeOffsets.join(","));
+}
+
+/** A URL sem a revisão do reparo: a mesma mídia, qualquer que seja a revisão. */
+export function withoutRepair(url: string): string {
+  return _withoutParams(url, [REPAIRED_PARAM]);
 }
 
 /**
@@ -136,10 +140,31 @@ export function repairedUrl(url: string, revision: number): string {
   return _withParam(withoutRepair(url), REPAIRED_PARAM, String(revision));
 }
 
+let _lastAudioOnlyBlob: string | null = null;
+
+/** A visão só de áudio de um `blob:`: o mesmo arquivo em fatias, com o tipo dos `trak` de vídeo trocado. */
+async function _audioOnlyBlobUrl(url: string, offsets: number[]): Promise<string> {
+  const blob = await blobOf(url);
+  const parts: BlobPart[] = [];
+  let pos = 0;
+  for (const at of [...offsets].sort((a, b) => a - b)) {
+    if (at < pos || at + 4 > blob.size) continue;
+    parts.push(blob.slice(pos, at), "free");
+    pos = at + 4;
+  }
+  parts.push(blob.slice(pos));
+  // Um som de cada vez: a visão anterior (que só referencia o original) é solta.
+  if (_lastAudioOnlyBlob) URL.revokeObjectURL(_lastAudioOnlyBlob);
+  _lastAudioOnlyBlob = URL.createObjectURL(new Blob(parts, { type: blob.type || "video/mp4" }));
+  return _lastAudioOnlyBlob;
+}
+
 /** Fonte do elemento de som de um vídeo local: a visão só de áudio, quando existe. */
 export async function soundSourceFor(url: string): Promise<string> {
   const inspection = await inspectVideo(url);
-  return inspection?.audioOnly ? audioOnlyUrl(url) : url;
+  if (!inspection?.audioOnly) return url;
+  if (url.startsWith("blob:")) return _audioOnlyBlobUrl(url, inspection.videoTrakTypeOffsets).catch(() => url);
+  return audioOnlyUrl(url, inspection.videoTrakTypeOffsets);
 }
 
 /** O pacote recusado, quando a mensagem traz (decodificador por software). */

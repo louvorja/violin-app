@@ -6,14 +6,25 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const scanPlan = vi.fn();
-vi.mock("@/helpers/Platform", () => ({
-  default: {
-    get videoResilience() {
-      return { scanPlan };
-    },
-  },
-}));
+const readLayoutAt = vi.fn();
+vi.mock("@/helpers/Mp4Source", () => ({ readLayoutAt: (...a: unknown[]) => readLayoutAt(...a) }));
+
+/** Layout falso: o que o leitor compartilhado devolveria para este plano (µs = escala da mídia). */
+function layoutFor(p: { offsets: number[]; sizes: number[]; sync: number[]; pts: number[]; frameUs: number }) {
+  return {
+    fileSize: 1000,
+    moovPos: 0,
+    count: p.sizes.length,
+    offsets: p.offsets,
+    sizes: p.sizes,
+    sync: p.sync,
+    dts: p.pts,
+    cts: null,
+    timescale: 1_000_000,
+    frameDelta: p.frameUs,
+    codec: { codecString: "avc1.640028", description: new Uint8Array([1]), lengthSize: 4 },
+  };
+}
 
 const fetchWithTimeout = vi.fn();
 vi.mock("@/helpers/Http", () => ({
@@ -118,7 +129,7 @@ describe("gopRanges / gopAt", () => {
   });
 
   it("o GOP na tela num instante", async () => {
-    scanPlan.mockResolvedValue(fixture().plan);
+    readLayoutAt.mockResolvedValue(layoutFor(fixture().plan));
     const { plan } = (await loadScanPlan(URL_))!;
     expect(gopAt(plan, 0)).toBe(0);
     expect(gopAt(plan, 5.5)).toBe(1);
@@ -127,16 +138,16 @@ describe("gopRanges / gopAt", () => {
 });
 
 describe("loadScanPlan", () => {
-  it("não varre o que não sabe: plano inválido, codec sem suporte ou sem WebCodecs", async () => {
+  it("não varre o que não sabe: MP4 ilegível, sem chave no começo, sem H.264, codec sem suporte ou sem WebCodecs", async () => {
     const { plan } = fixture();
-    scanPlan.mockResolvedValue({ ok: false, reason: "codec" });
+    readLayoutAt.mockRejectedValue(new Error("no_moov"));
     expect(await loadScanPlan(URL_)).toBeNull();
-    scanPlan.mockResolvedValue({ ...plan, sync: [1, 4] });
+    readLayoutAt.mockResolvedValue(layoutFor({ ...plan, sync: [1, 4] }));
     expect(await loadScanPlan(URL_)).toBeNull();
-    scanPlan.mockResolvedValue({ ...plan, pts: plan.pts.slice(1) });
+    readLayoutAt.mockResolvedValue({ ...layoutFor(plan), codec: null });
     expect(await loadScanPlan(URL_)).toBeNull();
 
-    scanPlan.mockResolvedValue(plan);
+    readLayoutAt.mockResolvedValue(layoutFor(plan));
     vi.stubGlobal("VideoDecoder", Object.assign(class extends FakeDecoder {}, { isConfigSupported: async () => ({ supported: false }) }));
     expect(await loadScanPlan(URL_)).toBeNull();
     vi.stubGlobal("VideoDecoder", undefined);
@@ -149,7 +160,7 @@ describe("loadScanPlan", () => {
 describe("decodeChunks / isGopDamaged", () => {
   it("quadros entregues antes do erro apontam o pacote culpado; pular o pacote passa", async () => {
     const { file, plan } = fixture(6);
-    scanPlan.mockResolvedValue(plan);
+    readLayoutAt.mockResolvedValue(layoutFor(plan));
     fetchWithTimeout.mockImplementation(serve(file));
     const loaded = (await loadScanPlan(URL_))!;
     const samples = await readSamples(URL_, loaded.plan, 4, 8);
@@ -160,7 +171,7 @@ describe("decodeChunks / isGopDamaged", () => {
 
   it("acha só o GOP do quadro recusado, com um decodificador novo por tentativa", async () => {
     const { file, plan } = fixture(6);
-    scanPlan.mockResolvedValue(plan);
+    readLayoutAt.mockResolvedValue(layoutFor(plan));
     fetchWithTimeout.mockImplementation(serve(file));
     const loaded = (await loadScanPlan(URL_))!;
     const results = [];
@@ -171,7 +182,7 @@ describe("decodeChunks / isGopDamaged", () => {
 
   it("falha passageira (uma vez só) não marca o GOP", async () => {
     const { file, plan } = fixture();
-    scanPlan.mockResolvedValue(plan);
+    readLayoutAt.mockResolvedValue(layoutFor(plan));
     fetchWithTimeout.mockImplementation(serve(file));
     failOnce.add(9_000_000);
     expect(await isGopDamaged(URL_, (await loadScanPlan(URL_))!, 2)).toBe(false);

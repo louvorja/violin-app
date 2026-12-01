@@ -9,27 +9,24 @@
  * @category helper-puro
  */
 import { fetchWithTimeout, NET_TIMEOUT } from "@/helpers/Http";
-import Platform from "@/helpers/Platform";
+import { readLayoutAt, type VideoLayout } from "@/helpers/Mp4Source";
 
-export type ScanPlanResult =
-  | {
-      ok: true;
-      codec: string;
-      description: Uint8Array;
-      offsets: number[];
-      sizes: number[];
-      sync: number[];
-      /** Instante de exibição de cada amostra, em µs. */
-      pts: number[];
-      frameUs: number;
-    }
-  | { ok: false; reason: string };
-
-export type ScanPlan = Extract<ScanPlanResult, { ok: true }>;
+export interface ScanPlan {
+  codec: string;
+  description: Uint8Array;
+  offsets: number[];
+  sizes: number[];
+  sync: number[];
+  /** Instante de exibição de cada amostra, em µs. */
+  pts: number[];
+  frameUs: number;
+}
 
 export interface LoadedPlan {
   plan: ScanPlan;
   config: VideoDecoderConfig;
+  /** O índice completo do arquivo, para montar as revisões do reparo. */
+  layout: VideoLayout;
 }
 
 export interface DecodeOptions {
@@ -50,44 +47,36 @@ export interface DecodeResult {
   outputs: number;
 }
 
-type VideoResilienceApi = NonNullable<Window["louvorjaApi"]>["videoResilience"];
-
 const QUEUE_LIMIT = 6;
 /** Um pedido de faixa por GOP; GOP enorme (alta taxa, chave rara) é dividido. */
 const MAX_RANGE_BYTES = 32 * 1024 * 1024;
 
-function _validPlan(raw: unknown): ScanPlan | null {
-  if (!raw || typeof raw !== "object" || (raw as { ok?: unknown }).ok !== true) return null;
-  const p = raw as ScanPlan;
-  const n = p.sizes?.length;
-  if (
-    typeof p.codec !== "string" ||
-    !(p.description instanceof Uint8Array) ||
-    !Array.isArray(p.offsets) ||
-    !Array.isArray(p.sizes) ||
-    !Array.isArray(p.sync) ||
-    !Array.isArray(p.pts) ||
-    !n ||
-    p.offsets.length !== n ||
-    p.pts.length !== n ||
-    !p.sync.length ||
-    p.sync[0] !== 0 ||
-    !p.sync.every((s, i) => Number.isInteger(s) && s >= 0 && s < n && (i === 0 || s > p.sync[i - 1]))
-  ) {
-    return null;
-  }
-  return p;
+/** O plano da varredura a partir do índice; `null` quando não é H.264 que dê para varrer. */
+export function planFromLayout(layout: VideoLayout): ScanPlan | null {
+  const codec = layout.codec;
+  if (!codec || codec.lengthSize !== 4 || !layout.count || !layout.sync.length || layout.sync[0] !== 0) return null;
+  return {
+    codec: codec.codecString,
+    description: codec.description,
+    offsets: Array.from(layout.offsets),
+    sizes: Array.from(layout.sizes),
+    sync: Array.from(layout.sync),
+    pts: Array.from({ length: layout.count }, (_, i) =>
+      Math.round(((layout.dts[i] + (layout.cts ? layout.cts[i] : 0)) / layout.timescale) * 1e6)
+    ),
+    frameUs: layout.frameDelta ? Math.round((layout.frameDelta / layout.timescale) * 1e6) : 33_333,
+  };
 }
 
 /** Plano da varredura e configuração do decodificador; `null` quando não dá para varrer. */
 export async function loadScanPlan(url: string): Promise<LoadedPlan | null> {
-  const api = Platform.videoResilience as VideoResilienceApi | null;
-  if (!api || typeof VideoDecoder === "undefined") return null;
-  const plan = _validPlan(await api.scanPlan(url).catch(() => null));
-  if (!plan) return null;
+  if (typeof VideoDecoder === "undefined") return null;
+  const layout = await readLayoutAt(url).catch(() => null);
+  const plan = layout && planFromLayout(layout);
+  if (!layout || !plan) return null;
   const config: VideoDecoderConfig = { codec: plan.codec, description: plan.description };
   const support = await VideoDecoder.isConfigSupported(config).catch(() => null);
-  return support?.supported ? { plan, config } : null;
+  return support?.supported ? { plan, config, layout } : null;
 }
 
 /** Amostras `[from, to)` do GOP `g`. */

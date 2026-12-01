@@ -435,18 +435,14 @@ declare global {
       ) => Promise<{ ok: boolean; patched?: number; unpatchable?: number }>;
     };
     videoResilience: {
-      inspect: (url: string) => Promise<import("./helpers/VideoResilience").VideoInspectionResult>;
-      state: (url: string) => Promise<
-        | { ok: true; verdict: "clean" | "repaired" | null; revision: number | null; complete: boolean }
-        | { ok: false; reason: string }
-      >;
-      scanPlan: (url: string) => Promise<import("./helpers/VideoDamageScan").ScanPlanResult>;
-      markClean: (url: string) => Promise<{ ok: boolean; reason?: string }>;
-      saveRepair: (
+      state: (
+        url: string
+      ) => Promise<import("./helpers/VideoRepairStore").RepairState | { ok: false; reason: string }>;
+      markClean: (url: string, fileSize: number) => Promise<{ ok: boolean; reason?: string }>;
+      saveRevision: (
         url: string,
-        runs: { a: number; b: number; samples: Uint8Array[] }[],
-        opts?: { complete?: boolean }
-      ) => Promise<{ ok: true; revision: number; sidecar_bytes: number } | { ok: false; reason: string }>;
+        revision: import("./helpers/VideoRepairStore").RevisionToSave
+      ) => Promise<{ ok: true; revision: number } | { ok: false; reason: string }>;
       completeRepair: (url: string, revision: number) => Promise<{ ok: boolean; reason?: string }>;
     };
     onlineVideo: {

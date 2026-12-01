@@ -9,14 +9,25 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const scanPlan = vi.fn();
-vi.mock("@/helpers/Platform", () => ({
-  default: {
-    get videoResilience() {
-      return { scanPlan };
-    },
-  },
-}));
+const readLayoutAt = vi.fn();
+vi.mock("@/helpers/Mp4Source", () => ({ readLayoutAt: (...a: unknown[]) => readLayoutAt(...a) }));
+
+/** Layout falso: o que o leitor compartilhado devolveria para este plano (µs = escala da mídia). */
+function layoutFor(p: { offsets: number[]; sizes: number[]; sync: number[]; pts: number[]; frameUs: number }) {
+  return {
+    fileSize: 1000,
+    moovPos: 0,
+    count: p.sizes.length,
+    offsets: p.offsets,
+    sizes: p.sizes,
+    sync: p.sync,
+    dts: p.pts,
+    cts: null,
+    timescale: 1_000_000,
+    frameDelta: p.frameUs,
+    codec: { codecString: "avc1.640028", description: new Uint8Array([1]), lengthSize: 4 },
+  };
+}
 const fetchWithTimeout = vi.fn();
 vi.mock("@/helpers/Http", () => ({
   NET_TIMEOUT: { MEDIA: 30000 },
@@ -119,16 +130,13 @@ function setup(bad: number[] = []) {
   const file = new Uint8Array(240);
   for (let i = 0; i < 12; i++) file.fill(i + 1, offsets[i], offsets[i] + 10);
   for (const i of bad) file[offsets[i]] = BAD;
-  scanPlan.mockResolvedValue({
-    ok: true,
-    codec: "avc1.640028",
-    description: new Uint8Array([1]),
+  readLayoutAt.mockResolvedValue(layoutFor({
     offsets,
     sizes,
     sync: [0, 4, 8],
     pts: Array.from({ length: 12 }, (_, i) => i * 1_000_000),
     frameUs: 1_000_000,
-  });
+  }));
   fetchWithTimeout.mockImplementation(async (_url: string, init: { headers: { Range: string } }) => {
     const [, a, b] = /bytes=(\d+)-(\d+)/.exec(init.headers.Range)!;
     const slice = file.slice(Number(a), Number(b) + 1);

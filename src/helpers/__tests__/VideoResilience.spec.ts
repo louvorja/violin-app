@@ -7,13 +7,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const inspect = vi.fn();
-vi.mock("@/helpers/Platform", () => ({
-  default: {
-    get videoResilience() {
-      return { inspect };
-    },
-  },
+const readIndexAt = vi.fn();
+const blobOf = vi.fn();
+vi.mock("@/helpers/Mp4Source", () => ({
+  readIndexAt: (...a: unknown[]) => readIndexAt(...a),
+  blobOf: (...a: unknown[]) => blobOf(...a),
 }));
 
 import {
@@ -54,9 +52,11 @@ function fakeVideo(over: Record<string, unknown> = {}) {
   } as unknown as HTMLVideoElement & { load: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> };
 }
 
+const INDEX = { keyframes: KEYS, playableAudio: true, videoTrakTypeOffsets: [4242] };
+
 beforeEach(() => {
-  inspect.mockReset();
-  inspect.mockResolvedValue({ ok: true, keyframes: KEYS, audioOnly: true });
+  readIndexAt.mockReset();
+  readIndexAt.mockResolvedValue(INDEX);
 });
 
 describe("resumePoint", () => {
@@ -91,10 +91,10 @@ describe("leituras auxiliares", () => {
     expect(failedPacketTime(undefined)).toBeNull();
   });
 
-  it("URL da visão só de áudio preserva consulta e âncora", () => {
-    expect(audioOnlyUrl("louvorja://local/C:/v.mp4")).toBe("louvorja://local/C:/v.mp4?lj_track=audio");
-    expect(audioOnlyUrl("louvorja://files/a.mp4?x=1")).toBe("louvorja://files/a.mp4?x=1&lj_track=audio");
-    expect(audioOnlyUrl("louvorja://local/v.mp4#t")).toBe("louvorja://local/v.mp4?lj_track=audio#t");
+  it("URL da visão só de áudio: as posições dos `trak` de vídeo, preservando consulta e âncora", () => {
+    expect(audioOnlyUrl("louvorja://local/C:/v.mp4", [4242])).toBe("louvorja://local/C:/v.mp4?lj_free=4242");
+    expect(audioOnlyUrl("louvorja://files/a.mp4?x=1", [1, 2])).toBe("louvorja://files/a.mp4?x=1&lj_free=1,2");
+    expect(audioOnlyUrl("/__opfs/liturgy-files/r/v.mp4?lj_fix=2#t", [9])).toBe("/__opfs/liturgy-files/r/v.mp4?lj_fix=2&lj_free=9#t");
   });
 
   it("revisão do reparo na URL: troca a anterior e preserva consulta e âncora", () => {
@@ -120,42 +120,63 @@ describe("leituras auxiliares", () => {
     expect(repairUpgrade(null, "p1", cur)).toBeNull();
   });
 
-  it("só o protocolo local tem índice", () => {
+  it("mídia local: o protocolo do desktop e o OPFS do navegador (quem entrega com faixas e trocas)", () => {
     expect(isLocalMediaUrl("louvorja://local/C:/v.mp4")).toBe(true);
     expect(isLocalMediaUrl("louvorja://onlinevideo/abcdefghijk.mp4")).toBe(true);
+    expect(isLocalMediaUrl("/__opfs/liturgy-files/abc/culto.mp4")).toBe(true);
+    expect(isLocalMediaUrl("https://app.louvorja.com.br/app/__opfs/media-library/abc/v.mp4")).toBe(true);
     expect(isLocalMediaUrl("blob:louvorja://app/123")).toBe(false);
     expect(isLocalMediaUrl("https://exemplo.com/v.mp4")).toBe(false);
   });
 });
 
 describe("inspectVideo / soundSourceFor", () => {
-  it("pergunta ao main uma vez por arquivo, sem a consulta da URL", async () => {
+  it("lê o índice uma vez por URL, sem as trocas `lj_free` (a revisão do reparo é outro arquivo)", async () => {
     const url = freshUrl();
     await inspectVideo(url);
-    await inspectVideo(`${url}?lj_track=audio`);
-    expect(inspect).toHaveBeenCalledTimes(1);
-    expect(inspect).toHaveBeenCalledWith(url);
+    await inspectVideo(`${url}?lj_free=4242`);
+    expect(readIndexAt).toHaveBeenCalledTimes(1);
+    expect(readIndexAt).toHaveBeenCalledWith(url);
+    await inspectVideo(`${url}?lj_fix=2`);
+    expect(readIndexAt).toHaveBeenLastCalledWith(`${url}?lj_fix=2`);
   });
 
-  it("o som usa a visão só de áudio quando existe", async () => {
-    expect(await soundSourceFor(freshUrl())).toMatch(/\?lj_track=audio$/);
-    inspect.mockResolvedValue({ ok: true, keyframes: KEYS, audioOnly: false });
+  it("o som usa a visão só de áudio quando o áudio toca sozinho", async () => {
+    const url = freshUrl();
+    expect(await soundSourceFor(url)).toBe(`${url}?lj_free=4242`);
+    readIndexAt.mockResolvedValue({ ...INDEX, playableAudio: false });
     const semAudio = freshUrl();
     expect(await soundSourceFor(semAudio)).toBe(semAudio);
   });
 
-  it("resposta inválida ou falha do IPC: segue com a URL original e sem índice", async () => {
-    inspect.mockResolvedValue({ ok: true, keyframes: ["x"], audioOnly: "sim" });
-    expect(await inspectVideo(freshUrl())).toEqual({ keyframes: null, audioOnly: false });
-    inspect.mockRejectedValue(new Error("ipc"));
+  it("MP4 que não dá para ler: segue com a URL original e sem índice", async () => {
+    readIndexAt.mockRejectedValue(new Error("no_moov"));
     const url = freshUrl();
     expect(await inspectVideo(url)).toBeNull();
     expect(await soundSourceFor(url)).toBe(url);
   });
 
-  it("fora do protocolo local nem pergunta", async () => {
-    expect(await inspectVideo("blob:louvorja://app/1")).toBeNull();
-    expect(inspect).not.toHaveBeenCalled();
+  it("fora da mídia local nem lê", async () => {
+    expect(await inspectVideo("https://exemplo.com/v.mp4")).toBeNull();
+    expect(readIndexAt).not.toHaveBeenCalled();
+  });
+
+  it("`blob:` (navegador sem service worker): o som é um Blob com o `trak` de vídeo trocado por `free`", async () => {
+    const original = new Blob(["0123trak89abtrakef"], { type: "video/mp4" });
+    blobOf.mockResolvedValue(original);
+    readIndexAt.mockResolvedValue({ ...INDEX, videoTrakTypeOffsets: [4, 12] });
+    const made: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(Object.create(URL), {
+      createObjectURL: (b: Blob) => (made.push(b), `blob:som-${made.length}`),
+      revokeObjectURL: vi.fn(),
+    }));
+    try {
+      expect(await soundSourceFor("blob:louvorja://app/9")).toBe("blob:som-1");
+      expect(await made[0].text()).toBe("0123free89abfreeef");
+      expect(made[0].type).toBe("video/mp4");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -213,7 +234,7 @@ describe("recoverVideo + holdVideoAtResume", () => {
   });
 
   it("a conta de recargas é por janela de tempo: um culto inteiro de saltos não a esgota", async () => {
-    inspect.mockResolvedValue({ ok: true, keyframes: null, audioOnly: false });
+    readIndexAt.mockResolvedValue({ keyframes: null, playableAudio: false, videoTrakTypeOffsets: [] });
     const url = freshUrl();
     const el = fakeVideo({ currentTime: 0, duration: Infinity });
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
@@ -246,7 +267,7 @@ describe("recoverVideo + holdVideoAtResume", () => {
   });
 
   it("arquivo inteiro estragado não vira laço de recargas", async () => {
-    inspect.mockResolvedValue({ ok: true, keyframes: null, audioOnly: false });
+    readIndexAt.mockResolvedValue({ keyframes: null, playableAudio: false, videoTrakTypeOffsets: [] });
     const url = freshUrl();
     const el = fakeVideo({ currentTime: 0, duration: Infinity });
     let ok = 0;

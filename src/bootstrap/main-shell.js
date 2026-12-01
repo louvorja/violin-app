@@ -2680,7 +2680,8 @@ $storage.hydrate().then(async () => {
         .then(() => _bootStage("post_paint_maintenance_ready"));
 
       bootOrchestrator.idleMaintenance(
-        Platform.isDesktop
+        // Pela capacidade, não pelo sistema: o navegador com WebCodecs repara igual ao desktop.
+        typeof VideoDecoder !== "undefined" && typeof VideoEncoder !== "undefined"
           ? [
               {
                 // Varre os vídeos locais da liturgia e repara o trecho que o decodificador recusa.

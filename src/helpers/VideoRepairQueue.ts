@@ -17,16 +17,17 @@ import { watch } from "vue";
 import $appdata from "@/helpers/AppData";
 import $userdata from "@/helpers/UserData";
 import Path from "@/helpers/Path";
-import Platform from "@/helpers/Platform";
+import $idb from "@/helpers/IndexedDB";
+import { DB_TABLE } from "@/constants/DbTables";
 import Telemetry from "@/helpers/Telemetry";
 import { KEYS } from "@/constants/UserDataKeys";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { LiturgyItem } from "@/types/Liturgy";
-import { gopAt, gopBounds, isGopDamaged, loadScanPlan } from "@/helpers/VideoDamageScan";
+import { gopAt, gopBounds, isGopDamaged, loadScanPlan, readSamples } from "@/helpers/VideoDamageScan";
 import { repairRun } from "@/helpers/VideoDamageRepair";
 import { isLocalMediaUrl, repairedUrl } from "@/helpers/VideoResilience";
-
-type VideoResilienceApi = NonNullable<Window["louvorjaApi"]>["videoResilience"];
+import { repairStoreFor, type RevisionEntry } from "@/helpers/VideoRepairStore";
+import { buildRevision } from "@root/electron/shared/mp4Video.mjs";
 
 export interface LiveRepairOptions {
   /** Onde a reprodução está (s): a varredura começa ali. */
@@ -56,10 +57,6 @@ const _jobs = new Map<string, Job>();
 let _chain: Promise<void> = Promise.resolve();
 let _liveKey: string | null = null;
 let _watching = false;
-
-function _api(): VideoResilienceApi | null {
-  return (Platform.videoResilience as VideoResilienceApi | null) ?? null;
-}
 
 function _baseUrl(url: string): string {
   const cut = url.search(/[?#]/);
@@ -100,11 +97,11 @@ function _publish(job: Job, revision: number): void {
 }
 
 async function _run(job: Job): Promise<void> {
-  const api = _api();
-  if (!api) return;
   const url = job.key;
-  const state = await api.state(url).catch(() => null);
-  if (!state?.ok || state.complete) return;
+  const store = repairStoreFor(url);
+  if (!store) return;
+  const state = await store.state(url);
+  if (!state || state.complete) return;
   await _waitTurn(job);
   const loaded = await loadScanPlan(url).catch(() => null);
   const live = _isLive(job);
@@ -112,16 +109,51 @@ async function _run(job: Job): Promise<void> {
     Telemetry.track("video_damage_scan", { outcome: "unsupported", live });
     return;
   }
-  const { plan } = loaded;
+  const { plan, layout } = loaded;
   const total = plan.sync.length;
   // Ao vivo, do GOP que toca (um antes, pela folga) até o fim, e depois o começo.
   const first = live ? Math.max(0, gopAt(plan, job.startAt()) - 1) : 0;
   const order = [...Array(total).keys()].map((i) => (first + i) % total);
   const runs = new Map<number, { a: number; b: number; samples: Uint8Array[] }>();
+  const afterRuns = new Map<number, Uint8Array>();
   const damaged: number[] = [];
   const started = performance.now();
+  // O anexo como está: cada revisão nova vai no fim e vira `free` os `moov` anteriores.
+  let sidecarSize = state.sidecarSize;
+  let revs: RevisionEntry[] = state.revs;
   let repairs: Promise<void> = Promise.resolve();
   let lastRevision: number | null = null;
+
+  /** Revisão com todos os trechos regravados até aqui; montada aqui, guardada pelo store. */
+  const saveRevision = async () => {
+    const all = [...runs.values()].sort((x, y) => x.a - y.a);
+    const starts = new Set(all.map((r) => r.a));
+    for (const { b } of all) {
+      if (b < layout.count && !starts.has(b) && !afterRuns.has(b)) {
+        afterRuns.set(b, (await readSamples(url, plan, b, b + 1))[0]);
+      }
+    }
+    const built = buildRevision(layout, all, afterRuns, layout.fileSize + sidecarSize);
+    const entry: RevisionEntry = {
+      rev: (revs[revs.length - 1]?.rev ?? 0) + 1,
+      end: sidecarSize + built.sidecar.length,
+      free: [layout.moovPos + 4, ...revs.map((r) => r.moovTypeOffset)],
+      moovTypeOffset: built.moovTypeOffset,
+      videoTrakTypeOffset: built.videoTrakTypeOffset,
+    };
+    const saved = await store.saveRevision(url, {
+      fileSize: layout.fileSize,
+      start: sidecarSize,
+      chunk: built.sidecar,
+      entry,
+      complete: false,
+    });
+    if (saved === null) return;
+    sidecarSize = entry.end;
+    revs = [...revs, entry];
+    lastRevision = saved;
+    _publish(job, saved);
+  };
 
   const closeRun = (ga: number, gb: number) => {
     const a = gopBounds(plan, ga)[0];
@@ -149,13 +181,7 @@ async function _run(job: Job): Promise<void> {
       });
       if (!result.ok) return;
       runs.set(a, { a, b, samples: result.samples });
-      const saved = await api
-        .saveRepair(url, [...runs.values()].sort((x, y) => x.a - y.a), { complete: false })
-        .catch(() => null);
-      if (saved?.ok) {
-        lastRevision = saved.revision;
-        _publish(job, saved.revision);
-      }
+      await saveRevision().catch(() => {});
     });
   };
 
@@ -187,8 +213,8 @@ async function _run(job: Job): Promise<void> {
     duration_ms: scanMs,
     ready_ms: Math.round(performance.now() - started),
   });
-  if (!damaged.length) await api.markClean(url).catch(() => {});
-  else if (lastRevision !== null) await api.completeRepair(url, lastRevision).catch(() => {});
+  if (!damaged.length) await store.markClean(url, layout.fileSize);
+  else if (lastRevision !== null) await store.completeRepair(url, lastRevision);
 }
 
 function _createJob(key: string): Job {
@@ -222,7 +248,7 @@ function _createJob(key: string): Job {
  * avisa cada revisão nova.
  */
 export function prepareLocalVideo(url: string, { live }: { live?: LiveRepairOptions } = {}): Promise<void> {
-  if (!_api() || !isLocalMediaUrl(url) || !REPAIRABLE.test(_baseUrl(url))) return Promise.resolve();
+  if (!isLocalMediaUrl(url) || !REPAIRABLE.test(_baseUrl(url)) || !repairStoreFor(url)) return Promise.resolve();
   const key = _baseUrl(url);
   let job = _jobs.get(key);
   if (!job) {
@@ -255,37 +281,56 @@ export function prepareLocalVideo(url: string, { live }: { live?: LiveRepairOpti
  * conferido (ou a mais nova do reparo ao vivo em andamento).
  */
 export async function repairedUrlFor(url: string): Promise<string> {
-  const api = _api();
-  if (!api || !isLocalMediaUrl(url)) return url;
+  if (!isLocalMediaUrl(url)) return url;
   const key = _baseUrl(url);
+  const store = repairStoreFor(key);
+  if (!store) return url;
   const running = _jobs.get(key)?.revision;
   if (running) return repairedUrl(url, running);
-  const state = await api.state(key).catch(() => null);
-  if (!state?.ok || state.verdict !== "repaired" || !state.complete || !state.revision) return url;
+  const state = await store.state(key).catch(() => null);
+  if (!state || state.verdict !== "repaired" || !state.complete || !state.revision) return url;
   return repairedUrl(url, state.revision);
 }
 
-function _liturgyVideos(): string[] {
+/** Tabela em que um item da liturgia guarda o arquivo (navegador: bytes no OPFS). */
+const STORED_IN: Partial<Record<string, string>> = {
+  [LiturgyItemTypeEnum.ARQUIVO]: DB_TABLE.LITURGY_FILES,
+  [LiturgyItemTypeEnum.MEDIA_LIBRARY]: DB_TABLE.MEDIA_LIBRARY,
+};
+
+/**
+ * A URL local de um item da liturgia que vale preparar, também quando o arquivo está
+ * guardado num registro (`ref_id` → caminho no OPFS do navegador).
+ */
+export async function liturgyItemVideoUrl(item: LiturgyItem): Promise<string | null> {
+  const direct = liturgyVideoUrl(item);
+  if (direct) return direct;
+  const table = item.ref_id ? STORED_IN[item.tipo] : undefined;
+  if (!table) return null;
+  const rec = await $idb.get<{ path?: unknown; name?: unknown }>(table, item.ref_id as string).catch(() => null);
+  const path = typeof rec?.path === "string" ? rec.path : "";
+  const name = typeof rec?.name === "string" ? rec.name : path;
+  if (!path || !REPAIRABLE.test(name.split(/[?#]/)[0])) return null;
+  const url = Path.media(path);
+  return isLocalMediaUrl(url) ? _baseUrl(url) : null;
+}
+
+function _liturgyItems(): LiturgyItem[] {
   const days = $userdata.get<Record<string, LiturgyItem[]>>(KEYS.MODULES.LITURGY.DAYS, {}) || {};
-  const urls = new Set<string>();
-  for (const items of Object.values(days)) {
-    if (!Array.isArray(items)) continue;
-    for (const item of items) {
-      const url = item && liturgyVideoUrl(item);
-      if (url) urls.add(url);
-    }
-  }
-  return [...urls];
+  return Object.values(days).flatMap((items) => (Array.isArray(items) ? items.filter(Boolean) : []));
 }
 
 /** Vigia a liturgia (todos os dias): vídeo local novo entra na fila de preparo. */
 export function startVideoRepairWatcher(): void {
-  if (_watching || !_api()) return;
+  if (_watching) return;
   _watching = true;
   watch(
-    _liturgyVideos,
-    (urls) => {
-      for (const url of urls) void prepareLocalVideo(url);
+    () => _liturgyItems().map((item) => `${item.tipo}|${item.ref_id ?? ""}|${item.dir ?? ""}`).join("\n"),
+    async () => {
+      for (const item of _liturgyItems()) {
+        const url = await liturgyItemVideoUrl(item);
+        if (url) void prepareLocalVideo(url);
+      }
     },
     { immediate: true }
   );

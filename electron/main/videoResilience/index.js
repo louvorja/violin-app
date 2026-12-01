@@ -1,71 +1,53 @@
 "use strict";
 
 /**
- * Vídeo local que não morre no meio por causa de um trecho danificado.
+ * Vídeo local com trecho danificado — a parte do desktop que guarda e entrega.
  *
- * O Chromium encerra o `<video>` inteiro no primeiro pacote que o decodificador
- * recusa, e o elemento de som da janela principal — que também decodifica o
- * vídeo — morre junto. Daqui saem as peças para isso não acontecer:
+ * Quem decide é o renderer, com o mesmo código no desktop e no navegador
+ * (`electron/shared/mp4Video.mjs` + `src/helpers/Video*.ts`): ele lê o MP4 pela
+ * própria URL, varre, regrava os trechos e monta cada revisão do anexo. Aqui:
  *
- * - o índice de quadros-chave, para a imagem recomeçar logo depois do dano;
- * - a visão só de áudio (`?lj_track=audio` no protocolo), em que o tipo de cada
- *   `trak` de vídeo vira `free`: o som não decodifica imagem e segue até o fim;
- * - o reparo virtual (`?lj_fix=<revisão>`): o renderer acha os GOPs que o
- *   decodificador do player recusa e os regrava com o próprio WebCodecs; aqui só
- *   se monta o anexo. O arquivo do usuário não muda: o protocolo o entrega
- *   seguido do anexo com os quadros regravados.
+ * - o veredito e o anexo de cada arquivo, em `<perfil>/temp/video-repair/`
+ *   (o arquivo do usuário não muda);
+ * - a entrega pelo protocolo: `?lj_fix=<revisão>` serve o original seguido do
+ *   anexo até o fim daquela revisão, com os `moov` anteriores virados `free`;
+ *   `?lj_free=<posições>` vira `free` o tipo dessas caixas (a visão só de áudio
+ *   troca o `trak` de vídeo) — só onde os bytes forem mesmo `trak`/`moov`.
+ *
+ * O web entrega igual pelo service worker do OPFS (`public/opfs-sw.js`).
  */
 
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { readVideoIndex, readVideoLayout, Mp4VideoUnsupported } = require("./mp4VideoIndex.js");
-const { buildRevision } = require("./repairSidecar.js");
+const {
+  currentRepairMeta,
+  repairState,
+  cleanRepairMeta,
+  appendRepairRevision,
+  completeRepairMeta,
+} = require("../../shared/mp4Video.mjs");
 
-const AUDIO_TRACK_PARAM = "lj_track";
 const REPAIRED_PARAM = "lj_fix";
+const FREE_PARAM = "lj_free";
 const FREE = Buffer.from("free", "latin1");
-const MAX_CACHED = 64;
+const FREEABLE = new Set(["trak", "moov", "free"]);
+const MAX_FREES = 16;
 const MAX_URL_LENGTH = 4096;
-const MAX_RUNS = 1000;
-/** Teto do que o renderer manda numa revisão: quadros regravados de trechos danificados, não o vídeo. */
-const MAX_REVISION_BYTES = 512 * 1024 * 1024;
-const VERDICT_VERSION = 2;
 
-/** caminho → { size, mtimeMs, result: Promise } */
-const _cache = new Map();
 /** caminho → veredito gravado (limpo ou reparado) */
 const _verdicts = new Map();
-let _repairDir = null;
-/** caminho → fila das gravações de revisão daquele arquivo */
+/** caminho → fila das gravações daquele arquivo */
 const _writes = new Map();
-/** caminho → { size, mtimeMs, layout: Promise } */
-const _layouts = new Map();
+let _repairDir = null;
 
 /** @param {{ repairDir: () => string }} opts */
 function configure({ repairDir }) {
   _repairDir = repairDir;
 }
 
-/** Pasta dos vereditos e anexos; o perfil só fica definido depois do boot. */
 function _dir() {
   return _repairDir ? _repairDir() : null;
-}
-
-function _inspectFile(caminho, stat) {
-  const known = _cache.get(caminho);
-  if (known && known.size === stat.size && known.mtimeMs === stat.mtimeMs) return known.result;
-  const result = readVideoIndex(caminho, stat.size).then(
-    (index) => ({ ok: true, ...index }),
-    (error) => ({
-      ok: false,
-      reason: error instanceof Mp4VideoUnsupported ? error.reason : "read_failed",
-    })
-  );
-  _cache.delete(caminho);
-  _cache.set(caminho, { size: stat.size, mtimeMs: stat.mtimeMs, result });
-  if (_cache.size > MAX_CACHED) _cache.delete(_cache.keys().next().value);
-  return result;
 }
 
 async function _stat(caminho) {
@@ -77,35 +59,12 @@ async function _stat(caminho) {
   }
 }
 
-/**
- * @param {string} caminho
- * @returns {Promise<{ ok: true, keyframes: number[] | null, audioOnly: boolean } | { ok: false, reason: string }>}
- */
-async function inspect(caminho) {
-  caminho = path.normalize(caminho);
-  let stat;
-  try {
-    stat = await fs.promises.stat(caminho);
-  } catch {
-    return { ok: false, reason: "not_found" };
-  }
-  if (!stat.isFile()) return { ok: false, reason: "not_file" };
-  const index = await _inspectFile(caminho, stat);
-  if (!index.ok) return index;
-  return { ok: true, keyframes: index.keyframes, audioOnly: index.playableAudio };
-}
-
 function _param(requestUrl, name) {
   try {
     return new URL(requestUrl).searchParams.get(name);
   } catch {
     return null;
   }
-}
-
-/** O pedido é da visão só de áudio? */
-function wantsAudioOnly(requestUrl) {
-  return _param(requestUrl, AUDIO_TRACK_PARAM) === "audio";
 }
 
 /**
@@ -116,6 +75,17 @@ function repairedRevision(requestUrl) {
   const raw = _param(requestUrl, REPAIRED_PARAM);
   const rev = raw && /^\d{1,6}$/.test(raw) ? Number(raw) : 0;
   return rev >= 1 ? rev : null;
+}
+
+/** Posições (do arquivo entregue) cujo tipo de caixa o pedido quer como `free`. */
+function freedOffsets(requestUrl) {
+  const raw = _param(requestUrl, FREE_PARAM);
+  if (!raw) return [];
+  const out = [];
+  for (const part of raw.split(",").slice(0, MAX_FREES)) {
+    if (/^\d{1,15}$/.test(part)) out.push(Number(part));
+  }
+  return out;
 }
 
 function _patcher(offsets) {
@@ -132,23 +102,8 @@ function _patcher(offsets) {
   };
 }
 
-/**
- * Troca o tipo das caixas `trak` de vídeo por `free` nos bytes entregues.
- * `null` quando o arquivo não tem uma visão só de áudio que toque. Com o reparo
- * virtual, a trilha de vídeo que vale é a do `moov` novo, no anexo.
- *
- * @param {string} caminho
- * @param {{ size: number, mtimeMs: number }} stat
- * @param {{ videoTrakTypeOffset: number } | null} [repaired]
- */
-async function audioOnlyView(caminho, stat, repaired = null) {
-  const index = await _inspectFile(path.normalize(caminho), stat);
-  if (!index.ok || !index.playableAudio) return null;
-  return _patcher(repaired ? [repaired.videoTrakTypeOffset] : index.videoTrakTypeOffsets);
-}
-
 // ---------------------------------------------------------------------------
-// Vereditos e reparo virtual
+// Veredito e anexo
 // ---------------------------------------------------------------------------
 
 function _key(caminho) {
@@ -163,6 +118,8 @@ function _sidecarPath(caminho) {
   return path.join(_dir(), `${_key(caminho)}.bin`);
 }
 
+const _identity = (stat) => ({ size: stat.size, stamp: stat.mtimeMs });
+
 async function _verdict(caminho, stat) {
   if (!_repairDir) return null;
   let meta = _verdicts.get(caminho);
@@ -174,12 +131,8 @@ async function _verdict(caminho, stat) {
     }
     _verdicts.set(caminho, meta);
   }
-  if (!meta || meta.v !== VERDICT_VERSION || meta.size !== stat.size || meta.mtimeMs !== stat.mtimeMs) return null;
-  if (meta.verdict === "repaired") {
-    const side = await _stat(_sidecarPath(caminho));
-    if (!side || side.size < meta.sidecarSize) return null;
-  }
-  return meta;
+  const side = meta?.verdict === "repaired" ? await _stat(_sidecarPath(caminho)) : null;
+  return currentRepairMeta(meta, _identity(stat), side ? side.size : 0);
 }
 
 async function _writeVerdict(caminho, meta) {
@@ -201,136 +154,57 @@ function _serial(caminho, fn) {
   return job;
 }
 
-function _layoutFor(caminho, stat) {
-  const known = _layouts.get(caminho);
-  if (known && known.size === stat.size && known.mtimeMs === stat.mtimeMs) return known.layout;
-  const layout = readVideoLayout(caminho, stat.size);
-  _layouts.set(caminho, { size: stat.size, mtimeMs: stat.mtimeMs, layout });
-  layout.catch(() => _layouts.delete(caminho));
-  return layout;
-}
-
 /**
- * `{ verdict: "clean" | "repaired" | null, revision, complete }` do arquivo como ele está agora.
- * `complete: false` é um reparo ao vivo interrompido: ainda falta varrer parte do arquivo.
+ * O veredito do arquivo como ele está agora. `complete: false` é um reparo ao vivo
+ * interrompido: ainda falta varrer parte do arquivo. `revs` traz o que a próxima
+ * revisão precisa (onde o anexo termina e onde ficam os `moov` anteriores).
  */
 async function state(caminho) {
   caminho = path.normalize(caminho);
   const stat = await _stat(caminho);
   if (!stat) return { ok: false, reason: "not_found" };
-  const meta = await _verdict(caminho, stat);
-  return {
-    ok: true,
-    verdict: meta?.verdict ?? null,
-    revision: meta?.verdict === "repaired" ? meta.rev : null,
-    complete: meta ? meta.verdict === "clean" || meta.complete === true : false,
-  };
+  return repairState(await _verdict(caminho, stat), _identity(stat));
 }
 
-function markClean(caminho) {
+function markClean(caminho, fileSize) {
   caminho = path.normalize(caminho);
   return _serial(caminho, async () => {
     const stat = await _stat(caminho);
     if (!stat || !_repairDir) return { ok: false, reason: stat ? "unavailable" : "not_found" };
-    await _writeVerdict(caminho, { v: VERDICT_VERSION, verdict: "clean", size: stat.size, mtimeMs: stat.mtimeMs, at: Date.now() });
+    if (stat.size !== fileSize) return { ok: false, reason: "changed" };
+    await _writeVerdict(caminho, cleanRepairMeta(_identity(stat)));
     return { ok: true };
   });
 }
 
-/** Trechos que o renderer mandou, conferidos contra o índice do arquivo. */
-function _validRuns(runs, layout) {
-  if (!Array.isArray(runs) || !runs.length || runs.length > MAX_RUNS) return null;
-  const sync = new Set(layout.sync);
-  let bytes = 0;
-  let lastEnd = -1;
-  const out = [];
-  for (const run of [...runs].sort((x, y) => (x?.a ?? 0) - (y?.a ?? 0))) {
-    const { a, b, samples } = run || {};
-    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b <= a || b > layout.count) return null;
-    if (a < lastEnd || !sync.has(a) || (b < layout.count && !sync.has(b))) return null;
-    if (!Array.isArray(samples) || samples.length !== b - a) return null;
-    const buffers = [];
-    for (const s of samples) {
-      if (!(s instanceof Uint8Array) || s.length < 5) return null;
-      bytes += s.length;
-      buffers.push(Buffer.from(s.buffer, s.byteOffset, s.length));
-    }
-    if (bytes > MAX_REVISION_BYTES) return null;
-    lastEnd = b;
-    out.push({ a, b, samples: buffers });
-  }
-  return out;
-}
-
 /**
- * Grava uma revisão do reparo com TODOS os trechos regravados até agora (o anexo cresce
- * no fim; as revisões anteriores seguem legíveis para quem ainda as toca).
+ * Acrescenta uma revisão montada pelo renderer: `chunk` vai em `start` do anexo (o fim
+ * atual), e a revisão passa a ser servida com `lj_fix=<entry.rev>`.
  *
  * @param {string} caminho
- * @param {{ a: number, b: number, samples: Uint8Array[] }[]} runs
- * @param {{ complete?: boolean }} [opts]  `complete`: a varredura cobriu o arquivo inteiro
+ * @param {{ fileSize: number, start: number, chunk: Uint8Array, complete?: boolean,
+ *   entry: { rev: number, end: number, free: number[], moovTypeOffset: number, videoTrakTypeOffset: number } }} revision
  */
-function saveRepair(caminho, runs, { complete = false } = {}) {
+function saveRevision(caminho, revision) {
   caminho = path.normalize(caminho);
   return _serial(caminho, async () => {
     if (!_repairDir) return { ok: false, reason: "unavailable" };
     const stat = await _stat(caminho);
     if (!stat) return { ok: false, reason: "not_found" };
+    const previous = await _verdict(caminho, stat);
+    const next = appendRepairRevision(previous, revision, _identity(stat));
+    if (!next.ok) return next;
+    const appending = previous?.verdict === "repaired";
+    await fs.promises.mkdir(_dir(), { recursive: true });
+    const side = await fs.promises.open(_sidecarPath(caminho), appending ? "r+" : "w");
     try {
-      const layout = await _layoutFor(caminho, stat);
-      if (!layout.codec || layout.codec.lengthSize !== 4) return { ok: false, reason: "codec" };
-      const valid = _validRuns(runs, layout);
-      if (!valid) return { ok: false, reason: "invalid_runs" };
-      const afterRuns = new Map();
-      const fh = await fs.promises.open(caminho, "r");
-      try {
-        for (const { b } of valid) {
-          if (b >= layout.count) continue;
-          const buf = Buffer.alloc(layout.sizes[b]);
-          const { bytesRead } = await fh.read(buf, 0, buf.length, layout.offsets[b]);
-          if (bytesRead !== buf.length) return { ok: false, reason: "sample_truncated" };
-          afterRuns.set(b, buf);
-        }
-      } finally {
-        await fh.close().catch(() => {});
-      }
-      const previous = await _verdict(caminho, stat);
-      const appendTo = previous?.verdict === "repaired" ? previous : null;
-      const sidecarStart = appendTo ? appendTo.sidecarSize : 0;
-      const revision = buildRevision(layout, valid, afterRuns, stat.size + sidecarStart);
-      await fs.promises.mkdir(_dir(), { recursive: true });
-      const side = await fs.promises.open(_sidecarPath(caminho), appendTo ? "r+" : "w");
-      try {
-        await side.write(revision.sidecar, 0, revision.sidecar.length, sidecarStart);
-        await side.truncate(sidecarStart + revision.sidecar.length);
-      } finally {
-        await side.close().catch(() => {});
-      }
-      const rev = (appendTo?.rev || 0) + 1;
-      const sidecarSize = sidecarStart + revision.sidecar.length;
-      await _writeVerdict(caminho, {
-        v: VERDICT_VERSION,
-        verdict: "repaired",
-        complete: complete === true,
-        size: stat.size,
-        mtimeMs: stat.mtimeMs,
-        originalMoovTypeOffset: layout.moovPos + 4,
-        rev,
-        revs: [
-          ...(appendTo?.revs || []),
-          { rev, end: sidecarSize, moovTypeOffset: revision.moovTypeOffset, videoTrakTypeOffset: revision.videoTrakTypeOffset },
-        ],
-        sidecarSize,
-        runs: valid.map((r) => [r.a, r.b]),
-        at: Date.now(),
-      });
-      return { ok: true, revision: rev, sidecar_bytes: revision.sidecar.length };
-    } catch (error) {
-      return {
-        ok: false,
-        reason: error instanceof Mp4VideoUnsupported ? error.reason : String(error?.message || "repair_failed").slice(0, 80),
-      };
+      await side.write(revision.chunk, 0, revision.chunk.length, revision.start);
+      await side.truncate(next.meta.sidecarSize);
+    } finally {
+      await side.close().catch(() => {});
     }
+    await _writeVerdict(caminho, next.meta);
+    return { ok: true, revision: next.rev };
   });
 }
 
@@ -341,53 +215,40 @@ function completeRepair(caminho, revision) {
     const stat = await _stat(caminho);
     if (!stat) return { ok: false, reason: "not_found" };
     const meta = await _verdict(caminho, stat);
-    if (meta?.verdict !== "repaired" || meta.rev !== revision) return { ok: false, reason: "stale" };
-    if (!meta.complete) await _writeVerdict(caminho, { ...meta, complete: true });
+    const done = completeRepairMeta(meta, revision);
+    if (!done.ok) return done;
+    if (done.meta !== meta) await _writeVerdict(caminho, done.meta);
     return { ok: true };
   });
 }
 
-/**
- * Uma revisão do arquivo reparado, como o protocolo a entrega: o original (com o `moov`
- * antigo virado `free`) seguido do anexo até o fim daquela revisão, com os `moov` das
- * revisões anteriores também virados `free`. `null` sem essa revisão.
- */
-async function repairedView(caminho, stat, rev) {
-  caminho = path.normalize(caminho);
-  const meta = await _verdict(caminho, stat);
-  if (meta?.verdict !== "repaired" || !Array.isArray(meta.revs)) return null;
-  const entry = meta.revs.find((r) => r.rev === rev);
-  if (!entry) return null;
-  const older = meta.revs.filter((r) => r.rev < rev).map((r) => r.moovTypeOffset);
-  return {
-    size: stat.size + entry.end,
-    originalSize: stat.size,
-    sidecarPath: _sidecarPath(caminho),
-    videoTrakTypeOffset: entry.videoTrakTypeOffset,
-    patch: _patcher([meta.originalMoovTypeOffset, ...older]),
-  };
-}
+// ---------------------------------------------------------------------------
+// Entrega
+// ---------------------------------------------------------------------------
 
-/** Leitura do arquivo virtual com a mesma assinatura de `FileHandle.read`. */
-async function openRepaired(caminho, view) {
+/** Leitura do original seguido do anexo (até `size`), com a assinatura de `FileHandle.read`. */
+async function _openVirtual(caminho, sidecarPath, originalSize, size) {
   const original = await fs.promises.open(caminho, "r");
-  let sidecar;
-  try {
-    sidecar = await fs.promises.open(view.sidecarPath, "r");
-  } catch (error) {
-    await original.close().catch(() => {});
-    throw error;
+  let sidecar = null;
+  if (sidecarPath) {
+    try {
+      sidecar = await fs.promises.open(sidecarPath, "r");
+    } catch (error) {
+      await original.close().catch(() => {});
+      throw error;
+    }
   }
   return {
     async read(buffer, offset, length, position) {
       let done = 0;
-      const end = Math.min(position + length, view.size);
+      const end = Math.min(position + length, size);
       while (position + done < end) {
         const at = position + done;
-        const inOriginal = at < view.originalSize;
+        const inOriginal = at < originalSize;
         const fh = inOriginal ? original : sidecar;
-        const from = inOriginal ? at : at - view.originalSize;
-        const max = (inOriginal ? Math.min(end, view.originalSize) : end) - at;
+        if (!fh) break;
+        const from = inOriginal ? at : at - originalSize;
+        const max = (inOriginal ? Math.min(end, originalSize) : end) - at;
         const { bytesRead } = await fh.read(buffer, offset + done, max, from);
         if (bytesRead === 0) break;
         done += bytesRead;
@@ -395,39 +256,44 @@ async function openRepaired(caminho, view) {
       return { bytesRead: done };
     },
     async close() {
-      await Promise.allSettled([original.close(), sidecar.close()]);
+      await Promise.allSettled([original.close(), sidecar?.close()]);
     },
   };
 }
 
 /**
- * O que o renderer precisa para decodificar o vídeo com o WebCodecs, GOP por
- * GOP: onde está cada amostra, quais são chave e a configuração do H.264.
+ * Como o protocolo entrega este pedido: a revisão do reparo (`lj_fix`) e as caixas a
+ * virar `free` (`lj_free`, conferidas no próprio byte). `null` quando o pedido não pede
+ * nada disso — o arquivo vai como está.
+ *
+ * @returns {Promise<{ size: number, open: () => Promise<{ read: Function, close: Function }>, patch: object } | null>}
  */
-async function scanPlan(caminho) {
+async function view(caminho, stat, requestUrl) {
+  if (typeof requestUrl !== "string" || requestUrl.length > MAX_URL_LENGTH) return null;
   caminho = path.normalize(caminho);
-  const stat = await _stat(caminho);
-  if (!stat) return { ok: false, reason: "not_found" };
-  let layout;
-  try {
-    layout = await readVideoLayout(caminho, stat.size);
-  } catch (error) {
-    return { ok: false, reason: error instanceof Mp4VideoUnsupported ? error.reason : "read_failed" };
+  const rev = repairedRevision(requestUrl);
+  const asked = freedOffsets(requestUrl);
+  if (!rev && !asked.length) return null;
+  const meta = rev ? await _verdict(caminho, stat) : null;
+  const entry = meta?.verdict === "repaired" ? meta.revs.find((r) => r.rev === rev) : null;
+  const size = stat.size + (entry ? entry.end : 0);
+  const sidecarPath = entry ? _sidecarPath(caminho) : null;
+  const open = () => _openVirtual(caminho, sidecarPath, stat.size, size);
+  const frees = entry ? [...entry.free] : [];
+  if (asked.length) {
+    const handle = await open();
+    try {
+      const four = Buffer.alloc(4);
+      for (const at of asked) {
+        if (at + 4 > size) continue;
+        const { bytesRead } = await handle.read(four, 0, 4, at);
+        if (bytesRead === 4 && FREEABLE.has(four.toString("latin1"))) frees.push(at);
+      }
+    } finally {
+      await handle.close();
+    }
   }
-  if (!layout.codec) return { ok: false, reason: "codec" };
-  return {
-    ok: true,
-    codec: layout.codec.codecString,
-    description: new Uint8Array(layout.codec.description),
-    offsets: Array.from(layout.offsets),
-    sizes: Array.from(layout.sizes),
-    sync: Array.from(layout.sync),
-    // Instante de exibição de cada amostra (µs): o reparo devolve os quadros nesta ordem.
-    pts: Array.from({ length: layout.count }, (_, i) =>
-      Math.round(((layout.dts[i] + (layout.cts ? layout.cts[i] : 0)) / layout.timescale) * 1e6)
-    ),
-    frameUs: layout.frameDelta ? Math.round((layout.frameDelta / layout.timescale) * 1e6) : 33_333,
-  };
+  return { size, open, patch: _patcher(frees) };
 }
 
 /**
@@ -445,13 +311,9 @@ function registerIpc(ipcMain, filePathForUrl) {
       const target = await local(url);
       return target.error ? { ok: false, reason: target.error } : fn(target.caminho, ...rest);
     });
-  handle("videoResilience:inspect", (caminho) => inspect(caminho));
   handle("videoResilience:state", (caminho) => state(caminho));
-  handle("videoResilience:scanPlan", (caminho) => scanPlan(caminho));
-  handle("videoResilience:markClean", (caminho) => markClean(caminho));
-  handle("videoResilience:saveRepair", (caminho, runs, opts) =>
-    saveRepair(caminho, runs, { complete: opts?.complete === true })
-  );
+  handle("videoResilience:markClean", (caminho, fileSize) => markClean(caminho, fileSize));
+  handle("videoResilience:saveRevision", (caminho, revision) => saveRevision(caminho, revision));
   handle("videoResilience:completeRepair", (caminho, revision) =>
     Number.isInteger(revision) ? completeRepair(caminho, revision) : { ok: false, reason: "invalid_revision" }
   );
@@ -459,18 +321,14 @@ function registerIpc(ipcMain, filePathForUrl) {
 
 module.exports = {
   configure,
-  inspect,
   state,
   markClean,
-  saveRepair,
+  saveRevision,
   completeRepair,
-  scanPlan,
-  wantsAudioOnly,
   repairedRevision,
-  audioOnlyView,
-  repairedView,
-  openRepaired,
+  freedOffsets,
+  view,
   registerIpc,
-  AUDIO_TRACK_PARAM,
   REPAIRED_PARAM,
+  FREE_PARAM,
 };
