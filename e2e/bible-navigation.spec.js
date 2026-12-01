@@ -478,3 +478,26 @@ test("layout em grade sem projetar ao clicar: número marca em laranja e duplo c
   await expect.poll(projected).toEqual(["Gênesis 1:8 (A)"]);
   await expect(page.getByTestId("bible-verse-num-8")).toHaveClass(/is-filled/);
 });
+
+test("grade: marcar pelos números de baixo e apertar Enter projeta o primeiro e segue o roteiro", async ({
+  page,
+}) => {
+  await start(page);
+  const projected = await watchProjected(page);
+  await setProjectOnClick(page, false);
+  await setGridLayout(page, true);
+  const grid = page.getByTestId("bible-grid");
+  await grid.locator("#listBook_1").click();
+  await grid.locator("#listChapter_1").click();
+  await page.getByTestId("bible-verse-num-1").click();
+  await page.getByTestId("bible-verse-num-3").click({ modifiers: ["Control"] });
+  await page.getByTestId("bible-verse-num-5").click({ modifiers: ["Control"] });
+  // O foco está no botão do 5: o Enter tem que projetar o roteiro, não "clicar" no 5.
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:1 (A)");
+  await expect(page.getByTestId("bible-verse-num-3")).toHaveClass(/is-marked/);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:3 (A)");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:5 (A)");
+});

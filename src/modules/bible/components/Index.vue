@@ -790,8 +790,11 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   // O Enter projeta o que está marcado (o primeiro do roteiro), com ou sem
   // "Projetar ao clicar". Em cima de um botão o Enter é dele (capítulo,
-  // livro...), não da seleção.
-  if (e.key === "Enter" && !e.repeat && !alvo?.closest("button, a")) {
+  // livro...), não da seleção — menos nos números de versículo da grade:
+  // depois de marcar por eles o foco fica no último, e o Enter "clicava" nele
+  // de novo, trocando a seleção por um versículo só em vez de projetar.
+  const botaoDeVersiculo = !!alvo?.closest(".bible-grade__num--verse");
+  if (e.key === "Enter" && !e.repeat && (botaoDeVersiculo || !alvo?.closest("button, a"))) {
     if (!bible.verses.length) return;
     e.preventDefault();
     startRoute();
