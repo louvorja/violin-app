@@ -297,6 +297,15 @@ contextBridge.exposeInMainWorld("louvorjaApi", {
   },
 
   // -------------------------------------------------------------------------
+  // Vídeo local que segue depois de um trecho danificado
+  // -------------------------------------------------------------------------
+
+  videoResilience: {
+    /** Quadros-chave do vídeo e se há visão só de áudio (`?lj_track=audio`). */
+    inspect: (url) => ipcRenderer.invoke("videoResilience:inspect", url),
+  },
+
+  // -------------------------------------------------------------------------
   // D4 — Gerenciamento de monitores e janelas de projeção
   // -------------------------------------------------------------------------
 

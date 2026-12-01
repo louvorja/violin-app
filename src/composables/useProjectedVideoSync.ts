@@ -16,6 +16,7 @@ import { VideoFirstFrame } from "@/helpers/VideoFirstFrame";
 import { VideoFrameConfirmation } from "@/helpers/VideoFrameConfirmation";
 import { VideoStateGate } from "@/helpers/VideoStateVersion";
 import { applyVideoState } from "@/helpers/VideoSync";
+import { recoverVideo } from "@/helpers/VideoResilience";
 import type { VideoMediaState } from "@/types/Media";
 
 export interface ProjectedVideoSyncOptions {
@@ -212,12 +213,41 @@ export function useProjectedVideoSync(options: ProjectedVideoSyncOptions) {
 
   function onVideoError(event: Event): void {
     const el = event.currentTarget as HTMLVideoElement | null;
+    const url = options.getSourceUrl();
+    const playbackId = options.getPlaybackId();
+    if (!el) return failVideo(el, url, playbackId);
+    const message = mediaDiagnosticMessage(el.error?.message);
+    void recoverVideo(el, url).then(
+      (recovery) => {
+        if (playbackId !== options.getPlaybackId() || url !== options.getSourceUrl()) return;
+        if (!recovery) return failVideo(el, url, playbackId);
+        console.warn(`${options.logPrefix} trecho danificado; a imagem segue no próximo quadro-chave:`, {
+          playback_id: playbackId,
+          error_at: Number(recovery.errorAt.toFixed(3)),
+          resume_at: Number(recovery.resumeAt.toFixed(3)),
+          attempt: recovery.attempt,
+          message,
+        });
+        Telemetry.track?.(`${options.telemetryPrefix}_recovered`, {
+          playback_id: playbackId,
+          window_role: options.windowRole,
+          error_at_s: Number(recovery.errorAt.toFixed(2)),
+          resume_at_s: Number(recovery.resumeAt.toFixed(2)),
+          skipped_s: Number((recovery.resumeAt - recovery.errorAt).toFixed(2)),
+          attempt: recovery.attempt,
+          with_index: recovery.withIndex,
+          media_error_message: message,
+        });
+      },
+      () => failVideo(el, url, playbackId)
+    );
+  }
+
+  function failVideo(el: HTMLVideoElement | null, url: string, playbackId: string | undefined): void {
     videoFailed.value = true;
     videoFailure.value = null;
     videoFrameConfirmation.cancel();
     videoFirstFrame.cancel();
-    const url = options.getSourceUrl();
-    const playbackId = options.getPlaybackId();
     console.warn(`${options.logPrefix} vídeo local falhou:`, {
       playback_id: playbackId,
       code: el?.error?.code,

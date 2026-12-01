@@ -1857,6 +1857,8 @@ onlineVideo.registerIpc(ipcMain);
 // Quadros de áudio que o Chromium recusa, trocados por silêncio (audioRepair:*)
 // ---------------------------------------------------------------------------
 require("./main/audioRepair/index.js").registerIpc(ipcMain, protocolModule.localPathFromUrl);
+// Índice de quadros-chave e visão só de áudio do vídeo local (videoResilience:*)
+require("./main/videoResilience/index.js").registerIpc(ipcMain, protocolModule.filePathForUrl);
 
 // ---------------------------------------------------------------------------
 // IPC handlers de displays e janelas (D4)

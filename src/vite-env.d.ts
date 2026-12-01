@@ -434,6 +434,9 @@ declare global {
         result: { upto: number; bad: number[]; done?: boolean } | { abort: true }
       ) => Promise<{ ok: boolean; patched?: number; unpatchable?: number }>;
     };
+    videoResilience: {
+      inspect: (url: string) => Promise<import("./helpers/VideoResilience").VideoInspectionResult>;
+    };
     onlineVideo: {
       status: () => Promise<{
         count: number;

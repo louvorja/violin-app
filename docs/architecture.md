@@ -1273,6 +1273,34 @@ MusicMenuTable → usePlaylists.addSong() → playlist song
 
 ---
 
+## 🎞 Vídeo local com trecho danificado
+
+O Chromium encerra o `<video>` inteiro no primeiro pacote que o decodificador
+recusa. Os arquivos distribuídos às igrejas chegam com trechos estragados (o dano
+é do arquivo, igual em todas as máquinas), e o elemento de som da janela principal
+— que também decodificava a imagem — morria junto. Duas peças evitam isso no
+desktop (`electron/main/videoResilience/` + `src/helpers/VideoResilience.ts`):
+
+- **Som que não decodifica imagem.** O `openAudio` de um vídeo local toca a visão
+  só de áudio do arquivo (`?lj_track=audio`): o protocolo troca o tipo de cada
+  `trak` de vídeo por `free` (4 bytes, sem mudar tamanho nem posição) e o player
+  vê um MP4 só de áudio. Só existe quando a trilha de áudio é uma que o Chromium
+  toca; senão o som recebe o arquivo como antes. O reparo de áudio (`audioRepair`)
+  continua valendo no mesmo corpo.
+- **Imagem que espera no próximo quadro-chave.** Quando um `<video>` de imagem
+  (prévia da Mídia, projeção, retorno, operador) morre com erro de decodificação,
+  `recoverVideo` o recarrega e `holdVideoAtResume` o mantém parado no primeiro
+  quadro-chave depois do erro até o relógio do som chegar lá; daí a sincronia
+  normal (`applyVideoState`) assume. O índice vem do `moov` (`stss`, `stts`,
+  `ctts`, lista de edição — os mesmos tempos do `pts_time` do ffprobe), pedido por
+  `videoResilience:inspect`. Sem índice, saltos crescentes; no máximo
+  `MAX_RECOVERIES` por fonte. Telemetria: `*_video_recovered`.
+
+O trecho em que a imagem fica parada é o que o arquivo tem estragado. Teste
+opt-in no Electron real: `e2e/damaged-video.electron.spec.js`.
+
+---
+
 ## 🎬 Vídeos Online
 
 Duas fontes de vídeos YouTube projetáveis, mescladas na liturgia:

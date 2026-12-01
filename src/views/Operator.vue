@@ -101,10 +101,11 @@ import { KEYS } from "@/constants/UserDataKeys";
 import $idb from "@/helpers/IndexedDB";
 import { DB_TABLE } from "@/constants/DbTables";
 import Telemetry from "@/helpers/Telemetry";
-import { mediaSourceDetails } from "@/helpers/MediaDiagnostics";
+import { mediaDiagnosticMessage, mediaSourceDetails } from "@/helpers/MediaDiagnostics";
 import { reportVideoFailure, VIDEO_FAILURE_HINT } from "@/helpers/LocalFileStatus";
 import Path from "@/helpers/Path";
 import { applyVideoState } from "@/helpers/VideoSync";
+import { recoverVideo } from "@/helpers/VideoResilience";
 import { useYouTubeEmbed } from "@/composables/useYouTubeEmbed";
 import { VideoStateGate } from "@/helpers/VideoStateVersion";
 import { readMusicPresentationPacket } from "@/presentation/MusicPresentationPacket";
@@ -291,9 +292,32 @@ function onVideoBuffering(event) {
 
 function onVideoError(event) {
   const el = event.currentTarget;
+  const url = videoUrl.value;
+  const playbackId = currentPlaybackId;
+  const message = mediaDiagnosticMessage(el?.error?.message);
+  if (!el) return failVideo(el, url);
+  void recoverVideo(el, url).then(
+    (recovery) => {
+      if (url !== videoUrl.value || playbackId !== currentPlaybackId) return;
+      if (!recovery) return failVideo(el, url);
+      Telemetry.track("operator_video_recovered", {
+        playback_id: playbackId,
+        window_role: "operator",
+        error_at_s: Number(recovery.errorAt.toFixed(2)),
+        resume_at_s: Number(recovery.resumeAt.toFixed(2)),
+        skipped_s: Number((recovery.resumeAt - recovery.errorAt).toFixed(2)),
+        attempt: recovery.attempt,
+        with_index: recovery.withIndex,
+        media_error_message: message,
+      });
+    },
+    () => failVideo(el, url)
+  );
+}
+
+function failVideo(el, url) {
   videoFailed.value = true;
   videoFailure.value = null;
-  const url = videoUrl.value;
   void reportVideoFailure({
     el,
     url,

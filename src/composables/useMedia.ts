@@ -57,6 +57,7 @@ import {
 import { nextFileProjectionEpoch } from "@/presentation/FileProjectionActivation";
 import { audioFailure } from "@/helpers/AudioFailure";
 import { prepareLocalMediaAudio } from "@/helpers/AudioPacketScan";
+import { inspectVideo, soundSourceFor } from "@/helpers/VideoResilience";
 import {
   mediaSourceDetails,
   mediaElementDetails,
@@ -2815,6 +2816,7 @@ const _self = {
       await Promise.all([
         prepareLocalMediaAudio(params.url),
         prepareLocalMediaAudio(params.videoUrl),
+        params.mediaType === "video" ? inspectVideo(params.url) : null,
       ]);
       if (stageEpoch !== _stageEpoch) return;
     }
@@ -2889,7 +2891,11 @@ const _self = {
       _audio.setVolume(volume as number);
       _audio.getElement().currentTime = 0;
 
-      _loadAudioSrc(audioUrl, null, () => {});
+      /* O som de um vídeo não decodifica imagem: um trecho danificado do
+       * vídeo não para o áudio nem o relógio das janelas (ver VideoResilience). */
+      const soundSource = isVideo ? await soundSourceFor(audioUrl) : audioUrl;
+      if (stageEpoch !== _stageEpoch) return;
+      _loadAudioSrc(soundSource, null, () => {});
       /* `minimized: false` pede o player À MOSTRA (Biblioteca). Sem a
        * preferência, mantém o comportamento antigo de miniaturizar. */
       if (params.minimized === false) this.maximize();

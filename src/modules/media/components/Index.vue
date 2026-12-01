@@ -155,6 +155,7 @@ import PlayerKeyboard from "@/helpers/PlayerKeyboard";
 import Path from "@/helpers/Path";
 import { useAudioPlayback } from "@/composables/useAudioPlayback";
 import Telemetry from "@/helpers/Telemetry";
+import { holdVideoAtResume, recoverVideo } from "@/helpers/VideoResilience";
 
 const { t: i18nT } = useI18n();
 const { width } = useViewport();
@@ -190,8 +191,27 @@ const isLocalVideo = computed(
 
 const isYouTube = computed(() => !!config.value?.is_youtube);
 function onVideoPreviewError(event) {
-  videoPreviewFailed.value = true;
   const video = event?.currentTarget;
+  const url = config.value?.video_src || config.value?.audio || "";
+  if (!video || !url) return failVideoPreview(video);
+  void recoverVideo(video, url).then(
+    (recovery) => {
+      if (url !== (config.value?.video_src || config.value?.audio || "")) return;
+      if (!recovery) return failVideoPreview(video);
+      Telemetry.track("media_video_preview_recovered", {
+        error_at_s: Number(recovery.errorAt.toFixed(2)),
+        resume_at_s: Number(recovery.resumeAt.toFixed(2)),
+        skipped_s: Number((recovery.resumeAt - recovery.errorAt).toFixed(2)),
+        attempt: recovery.attempt,
+        with_index: recovery.withIndex,
+      });
+    },
+    () => failVideoPreview(video)
+  );
+}
+
+function failVideoPreview(video) {
+  videoPreviewFailed.value = true;
   Telemetry.log("error", "media local video preview error", {
     code: video?.error?.code,
     message: video?.error?.message,
@@ -204,6 +224,12 @@ function syncVideoPreview() {
   const video = videoPreview.value;
   if (!video || !isLocalVideo.value) return;
   const source = playback.getElement();
+  if (
+    holdVideoAtResume(video, Number.isFinite(source.currentTime) ? source.currentTime : null) ===
+    "hold"
+  ) {
+    return;
+  }
   if (
     Number.isFinite(source.currentTime) &&
     Math.abs(video.currentTime - source.currentTime) > 0.35
