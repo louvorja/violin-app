@@ -140,9 +140,21 @@ test("navegador com OPFS: o vídeo é regravado e a imagem não para nos trechos
   const storage = await setup(page, context);
   test.skip(storage !== "opfs", "sem service worker não há onde guardar o reparo");
   const result = await projectAndPlay(page, context);
+  const sidecarBytes = await page.evaluate(async () => {
+    let total = 0;
+    const walk = async (dir) => {
+      for await (const [name, handle] of dir.entries()) {
+        if (handle.kind === "directory") await walk(handle);
+        else if (name === ".lj-video.bin") total += (await handle.getFile()).size;
+      }
+    };
+    await walk(await navigator.storage.getDirectory());
+    return total;
+  });
   console.log(
     "[damaged-video:web:reparo]",
     JSON.stringify({
+      anexo_mb: Number((sidecarBytes / 1048576).toFixed(2)),
       imagem_parada_s: result.frozen,
       recuperacoes: result.logs.filter((line) => line.includes("trecho danificado")).length,
       fonte_final: result.finalPicture.slice(-24),
