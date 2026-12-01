@@ -303,14 +303,16 @@ contextBridge.exposeInMainWorld("louvorjaApi", {
   videoResilience: {
     /** Quadros-chave do vídeo e se há visão só de áudio (`?lj_track=audio`). */
     inspect: (url) => ipcRenderer.invoke("videoResilience:inspect", url),
-    /** `{ verdict: "clean" | "repaired" | null }` do arquivo como está. */
+    /** `{ verdict, revision, complete }` do arquivo como está. */
     state: (url) => ipcRenderer.invoke("videoResilience:state", url),
     /** Amostras e configuração do H.264 para a varredura com WebCodecs. */
     scanPlan: (url) => ipcRenderer.invoke("videoResilience:scanPlan", url),
     /** A varredura não achou nada: não precisa varrer de novo. */
     markClean: (url) => ipcRenderer.invoke("videoResilience:markClean", url),
-    /** Regrava só os GOPs que o decodificador recusou (`?lj_fix=1` passa a valer). */
-    repair: (url, gops) => ipcRenderer.invoke("videoResilience:repair", url, gops),
+    /** Grava uma revisão com os trechos regravados até agora (`?lj_fix=<revisão>` passa a valer). */
+    saveRepair: (url, runs, opts) => ipcRenderer.invoke("videoResilience:saveRepair", url, runs, opts),
+    /** A varredura cobriu o arquivo inteiro: a revisão gravada é a final. */
+    completeRepair: (url, revision) => ipcRenderer.invoke("videoResilience:completeRepair", url, revision),
   },
 
   // -------------------------------------------------------------------------

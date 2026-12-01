@@ -134,8 +134,9 @@ const _MIME_TYPES = {
 async function _responderArquivo(caminho, request) {
   const stat = await fs.stat(caminho);
   // Vídeo com trechos regravados: o original intacto seguido do anexo do reparo.
-  const reparado = videoResilience.wantsRepaired(request.url)
-    ? await videoResilience.repairedView(caminho, stat)
+  const revisao = videoResilience.repairedRevision(request.url);
+  const reparado = revisao
+    ? await videoResilience.repairedView(caminho, stat, revisao)
     : null;
   const fileSize = reparado ? reparado.size : stat.size;
   const reparo = _juntarReparos(

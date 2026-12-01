@@ -58,7 +58,8 @@ import { nextFileProjectionEpoch } from "@/presentation/FileProjectionActivation
 import { audioFailure } from "@/helpers/AudioFailure";
 import { prepareLocalMediaAudio } from "@/helpers/AudioPacketScan";
 import { inspectVideo, soundSourceFor } from "@/helpers/VideoResilience";
-import { repairedUrlFor } from "@/helpers/VideoRepairQueue";
+import { prepareLocalVideo, repairedUrlFor } from "@/helpers/VideoRepairQueue";
+import { repairedUrl, withoutRepair } from "@/helpers/VideoResilience";
 import {
   mediaSourceDetails,
   mediaElementDetails,
@@ -2594,7 +2595,9 @@ const _self = {
     };
     const stageEpoch = _nextStageEpoch();
     /* Vídeo já reparado (trechos danificados regravados antes do culto): todas
-       as janelas abrem o reparo e o arquivo toca inteiro (ver VideoRepairQueue). */
+       as janelas abrem o reparo e o arquivo toca inteiro (ver VideoRepairQueue).
+       Ainda não conferido: varre e regrava agora, a partir de onde o som está, e
+       cada revisão do reparo troca a fonte das janelas sem tirar a cena do ar. */
     if (projection.type === "video") {
       const [url, audioUrl] = await Promise.all([
         repairedUrlFor(projection.url),
@@ -2603,6 +2606,29 @@ const _self = {
       if (stageEpoch !== _stageEpoch) return false;
       projection.url = url;
       videoAudioUrl = audioUrl;
+      void prepareLocalVideo(projection.url, {
+        live: {
+          startAt: () => Number(_audio.currentTime.value) || 0,
+          onRevision: (revision) => {
+            if (stageEpoch !== _stageEpoch) return;
+            projection.url = repairedUrl(projection.url, revision);
+            try {
+              localStorage.setItem(KEYS.PROJECTION.LJ_FILE_PROJECTION, JSON.stringify(projection));
+            } catch {
+              /* cache de reabertura opcional */
+            }
+            $broadcast.send(BROADCAST_TYPE.FILE_PROJECTION_SOURCE, {
+              playback_id: projection.playback_id,
+              url: projection.url,
+            });
+            // A prévia da Mídia toca o mesmo arquivo: segue a revisão (o som fica onde está).
+            const previewing = String($appdata.get(KEYS.MODULES.MEDIA.CONFIG.AUDIO, "") || "");
+            if (previewing && withoutRepair(previewing) === withoutRepair(projection.url)) {
+              $appdata.set(KEYS.MODULES.MEDIA.CONFIG.VIDEO_SRC, projection.url);
+            }
+          },
+        },
+      });
     }
     const effectiveVideoAudioUrl =
       projection.type === "video" ? videoAudioUrl || projection.url : undefined;

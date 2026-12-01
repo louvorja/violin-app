@@ -7,6 +7,10 @@
  * com a trilha de vídeo apontando as amostras trocadas para o anexo; todo o
  * resto (áudio, amostras boas) continua apontando para os bytes de sempre, que
  * não mudam de lugar.
+ *
+ * Cada revisão (o reparo ao vivo acrescenta um trecho por vez) vai no fim do
+ * anexo, depois das anteriores: quem ainda toca uma revisão antiga lê os mesmos
+ * bytes de antes.
  */
 
 const { boxes } = require("../mp4Box.js");
@@ -70,20 +74,21 @@ function _ctts(cts) {
  * @param {ReturnType<import("./mp4VideoIndex.js").readVideoLayout> extends Promise<infer L> ? L : never} layout
  * @param {Map<number, Buffer>} replaced  amostra → bytes novos (índices da trilha de vídeo)
  * @param {Map<number, number>} newCts  amostra → deslocamento de composição novo
- * @returns {{ sidecar: Buffer, videoTrakTypeOffset: number }}
+ * @param {number} [base]  onde este anexo começa no arquivo entregue (depois das revisões anteriores)
+ * @returns {{ sidecar: Buffer, videoTrakTypeOffset: number, moovTypeOffset: number }}
  */
-function buildSidecar(layout, replaced, newCts) {
-  const { fileSize, moovBuf: buf, boxes: B, count } = layout;
+function buildSidecar(layout, replaced, newCts, base = layout.fileSize) {
+  const { moovBuf: buf, boxes: B, count } = layout;
   const indices = [...replaced.keys()].sort((a, b) => a - b);
   const payload = indices.reduce((sum, i) => sum + replaced.get(i).length, 0);
-  const largeMdat = fileSize + 16 + payload > U32_MAX;
+  const largeMdat = 16 + payload > U32_MAX;
   const mdatHeader = largeMdat ? 16 : 8;
 
   const offsets = Float64Array.from(layout.offsets);
   const sizes = Uint32Array.from(layout.sizes);
   let rel = 0;
   for (const i of indices) {
-    offsets[i] = fileSize + mdatHeader + rel;
+    offsets[i] = base + mdatHeader + rel;
     sizes[i] = replaced.get(i).length;
     rel += sizes[i];
   }
@@ -134,8 +139,51 @@ function buildSidecar(layout, replaced, newCts) {
   const moov = _withChild(buf, B.moov, B.trak, trak.bytes);
   return {
     sidecar: Buffer.concat([mdat, moov.bytes]),
-    videoTrakTypeOffset: fileSize + mdat.length + moov.childAt + 4,
+    videoTrakTypeOffset: base + mdat.length + moov.childAt + 4,
+    moovTypeOffset: base + mdat.length + 4,
   };
 }
 
-module.exports = { buildSidecar };
+/** SPS/PPS do `avcC` como NALs com prefixo de tamanho, para voltarem a valer em banda. */
+function parameterSetsInBand(codec) {
+  return Buffer.concat(
+    codec.parameterSets.map((nal) => {
+      const len = Buffer.alloc(codec.lengthSize);
+      len.writeUIntBE(nal.length, 0, codec.lengthSize);
+      return Buffer.concat([len, nal]);
+    })
+  );
+}
+
+/**
+ * Revisão do reparo a partir dos trechos regravados. Cada trecho `[a, b)` começa num
+ * quadro-chave e traz os quadros novos em ordem de exibição (sem B-frames): os instantes
+ * de exibição originais são redistribuídos em ordem. O trecho trouxe outro SPS/PPS, então
+ * o quadro-chave seguinte (`afterRuns.get(b)`, a amostra original) volta ao original.
+ *
+ * @param {Parameters<typeof buildSidecar>[0]} layout
+ * @param {{ a: number, b: number, samples: Buffer[] }[]} runs
+ * @param {Map<number, Buffer>} afterRuns  amostra original de cada `b` que não é começo de outro trecho
+ * @param {number} base
+ */
+function buildRevision(layout, runs, afterRuns, base) {
+  const replaced = new Map();
+  const newCts = new Map();
+  const starts = new Set(runs.map((r) => r.a));
+  for (const { a, b, samples } of runs) {
+    const pts = [];
+    for (let i = a; i < b; i++) pts.push(layout.dts[i] + (layout.cts ? layout.cts[i] : 0));
+    pts.sort((x, y) => x - y);
+    samples.forEach((sample, j) => {
+      replaced.set(a + j, sample);
+      newCts.set(a + j, pts[j] - layout.dts[a + j]);
+    });
+  }
+  const params = parameterSetsInBand(layout.codec);
+  for (const { b } of runs) {
+    if (b < layout.count && !starts.has(b)) replaced.set(b, Buffer.concat([params, afterRuns.get(b)]));
+  }
+  return buildSidecar(layout, replaced, newCts, base);
+}
+
+module.exports = { buildSidecar, buildRevision };

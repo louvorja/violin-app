@@ -1860,10 +1860,7 @@ require("./main/audioRepair/index.js").registerIpc(ipcMain, protocolModule.local
 // Vídeo local com trecho danificado: índice, visão só de áudio e reparo virtual (videoResilience:*)
 {
   const videoResilience = require("./main/videoResilience/index.js");
-  videoResilience.configure({
-    repairDir: () => path.join(paths.dataDir(), "temp", "video-repair"),
-    ffmpeg: () => require("./main/onlineVideo/index.js").ffmpegRunner(),
-  });
+  videoResilience.configure({ repairDir: () => path.join(paths.dataDir(), "temp", "video-repair") });
   videoResilience.registerIpc(ipcMain, protocolModule.filePathForUrl);
 }
 

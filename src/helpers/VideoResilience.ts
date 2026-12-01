@@ -38,6 +38,7 @@ export type HoldDecision = "none" | "hold" | "released";
 type VideoResilienceApi = NonNullable<Window["louvorjaApi"]>["videoResilience"];
 
 const AUDIO_TRACK_PARAM = "lj_track";
+const REPAIRED_PARAM = "lj_fix";
 const LOCAL_MEDIA = /^louvorja:\/\/(local|files|onlinevideo)\//i;
 const INSPECTION_TTL_MS = 5 * 60_000;
 /** Um arquivo inteiro estragado não vira laço de recargas; saltos do operador ao longo do culto não esgotam a conta. */
@@ -95,11 +96,44 @@ export function inspectVideo(url: string): Promise<VideoInspection | null> {
   return result;
 }
 
-export function audioOnlyUrl(url: string): string {
+function _withParam(url: string, name: string, value: string): string {
   const hash = url.indexOf("#");
   const head = hash < 0 ? url : url.slice(0, hash);
   const tail = hash < 0 ? "" : url.slice(hash);
-  return `${head}${head.includes("?") ? "&" : "?"}${AUDIO_TRACK_PARAM}=audio${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${name}=${value}${tail}`;
+}
+
+export function audioOnlyUrl(url: string): string {
+  return _withParam(url, AUDIO_TRACK_PARAM, "audio");
+}
+
+/** A URL sem a revisão do reparo: a mesma mídia, qualquer que seja a revisão. */
+export function withoutRepair(url: string): string {
+  const hash = url.indexOf("#");
+  const head = hash < 0 ? url : url.slice(0, hash);
+  const q = head.indexOf("?");
+  if (q < 0) return url;
+  const params = head
+    .slice(q + 1)
+    .split("&")
+    .filter((p) => !p.startsWith(`${REPAIRED_PARAM}=`));
+  return `${head.slice(0, q)}${params.length ? `?${params.join("&")}` : ""}${hash < 0 ? "" : url.slice(hash)}`;
+}
+
+/**
+ * A URL de uma revisão nova do reparo para a reprodução em curso; `null` quando a
+ * mensagem é de outra reprodução ou de outra mídia.
+ */
+export function repairUpgrade(payload: unknown, playbackId: string | null | undefined, currentUrl: string): string | null {
+  const p = payload as { playback_id?: unknown; url?: unknown } | null;
+  if (!p || typeof p.url !== "string" || !playbackId || p.playback_id !== playbackId) return null;
+  if (p.url === currentUrl || withoutRepair(p.url) !== withoutRepair(currentUrl)) return null;
+  return p.url;
+}
+
+/** A URL de uma revisão do reparo virtual (cada `<video>` fica na revisão com que abriu). */
+export function repairedUrl(url: string, revision: number): string {
+  return _withParam(withoutRepair(url), REPAIRED_PARAM, String(revision));
 }
 
 /** Fonte do elemento de som de um vídeo local: a visão só de áudio, quando existe. */

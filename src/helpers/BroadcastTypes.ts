@@ -146,6 +146,11 @@ export const BROADCAST_TYPE = Object.freeze({
    *  Emitido por: liturgy (arquivo). Recebido por: Projection. */
   FILE_PROJECTION: "file_projection",
 
+  /** Revisão nova do reparo virtual do vídeo em projeção (ver VideoRepairQueue).
+   *  Payload: { playback_id, url }. A janela troca a fonte no mesmo elemento, sem
+   *  transição, e retoma no tempo do som. */
+  FILE_PROJECTION_SOURCE: "file_projection_source",
+
   /** Navegação de PDF e resposta de metadados.
    *  Payload: { playback_id, page, totalPages?, source: "operator" | "projection" }.
    *  O ID impede que um arquivo anterior altere a projeção ativa. */

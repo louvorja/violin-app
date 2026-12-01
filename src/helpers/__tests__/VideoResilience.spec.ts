@@ -25,8 +25,11 @@ import {
   isLocalMediaUrl,
   MAX_RECOVERIES,
   recoverVideo,
+  repairedUrl,
+  repairUpgrade,
   resumePoint,
   soundSourceFor,
+  withoutRepair,
 } from "@/helpers/VideoResilience";
 
 const KEYS = [0, 1.9, 19.433333, 21.333333, 23.233333, 25.133333, 98.866667, 100.866667, 102.866667];
@@ -92,6 +95,29 @@ describe("leituras auxiliares", () => {
     expect(audioOnlyUrl("louvorja://local/C:/v.mp4")).toBe("louvorja://local/C:/v.mp4?lj_track=audio");
     expect(audioOnlyUrl("louvorja://files/a.mp4?x=1")).toBe("louvorja://files/a.mp4?x=1&lj_track=audio");
     expect(audioOnlyUrl("louvorja://local/v.mp4#t")).toBe("louvorja://local/v.mp4?lj_track=audio#t");
+  });
+
+  it("revisão do reparo na URL: troca a anterior e preserva consulta e âncora", () => {
+    expect(repairedUrl("louvorja://local/C:/v.mp4", 1)).toBe("louvorja://local/C:/v.mp4?lj_fix=1");
+    expect(repairedUrl("louvorja://local/C:/v.mp4?lj_fix=1", 2)).toBe("louvorja://local/C:/v.mp4?lj_fix=2");
+    expect(repairedUrl("louvorja://local/v.mp4?a=1&lj_fix=3#t", 4)).toBe("louvorja://local/v.mp4?a=1&lj_fix=4#t");
+    expect(withoutRepair("louvorja://local/v.mp4?lj_fix=3&lj_track=audio")).toBe("louvorja://local/v.mp4?lj_track=audio");
+    expect(withoutRepair("louvorja://local/v.mp4?lj_fix=3#t")).toBe("louvorja://local/v.mp4#t");
+    expect(withoutRepair("louvorja://local/v.mp4")).toBe("louvorja://local/v.mp4");
+  });
+
+  it("troca de revisão só vale para a mesma reprodução e a mesma mídia", () => {
+    const cur = "louvorja://local/v.mp4?lj_fix=1";
+    expect(repairUpgrade({ playback_id: "p1", url: "louvorja://local/v.mp4?lj_fix=2" }, "p1", cur)).toBe(
+      "louvorja://local/v.mp4?lj_fix=2"
+    );
+    expect(repairUpgrade({ playback_id: "p1", url: "louvorja://local/v.mp4?lj_fix=2" }, "p1", "louvorja://local/v.mp4")).toBe(
+      "louvorja://local/v.mp4?lj_fix=2"
+    );
+    expect(repairUpgrade({ playback_id: "p2", url: "louvorja://local/v.mp4?lj_fix=2" }, "p1", cur)).toBeNull();
+    expect(repairUpgrade({ playback_id: "p1", url: "louvorja://local/outro.mp4?lj_fix=2" }, "p1", cur)).toBeNull();
+    expect(repairUpgrade({ playback_id: "p1", url: cur }, "p1", cur)).toBeNull();
+    expect(repairUpgrade(null, "p1", cur)).toBeNull();
   });
 
   it("só o protocolo local tem índice", () => {

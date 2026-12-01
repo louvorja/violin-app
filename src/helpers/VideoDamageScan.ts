@@ -19,28 +19,40 @@ export type ScanPlanResult =
       offsets: number[];
       sizes: number[];
       sync: number[];
+      /** Instante de exibição de cada amostra, em µs. */
+      pts: number[];
       frameUs: number;
     }
   | { ok: false; reason: string };
 
-type ScanPlan = Extract<ScanPlanResult, { ok: true }>;
+export type ScanPlan = Extract<ScanPlanResult, { ok: true }>;
 
-export interface ScanResult {
-  /** Índices dos quadros-chave cujos GOPs o decodificador recusou. */
-  gops: number[];
-  checked: number;
-  durationMs: number;
+export interface LoadedPlan {
+  plan: ScanPlan;
+  config: VideoDecoderConfig;
 }
 
-export interface ScanOptions {
-  signal?: AbortSignal;
-  /** Chamada antes de cada GOP: resolve quando a varredura pode seguir (ex.: nada tocando). */
-  waitTurn?: () => Promise<void>;
+export interface DecodeOptions {
+  /** Índices (do trecho) que não vão ao decodificador. */
+  skip?: Set<number>;
+  /** Decodifica só `[0, upto)`. */
+  upto?: number;
+  /** Recebe cada quadro (e passa a ser dono dele); sem isso, o quadro é descartado. */
+  onFrame?: (frame: VideoFrame) => void;
+  /** Segura a entrega enquanto quem recebe os quadros está atrasado. */
+  throttle?: () => boolean;
+}
+
+export interface DecodeResult {
+  ok: boolean;
+  /** Quadros entregues antes do erro: piso exato do pacote culpado (nada depois dele decodificou). */
+  outputsBeforeError: number;
+  outputs: number;
 }
 
 type VideoResilienceApi = NonNullable<Window["louvorjaApi"]>["videoResilience"];
 
-const QUEUE_LIMIT = 8;
+const QUEUE_LIMIT = 6;
 /** Um pedido de faixa por GOP; GOP enorme (alta taxa, chave rara) é dividido. */
 const MAX_RANGE_BYTES = 32 * 1024 * 1024;
 
@@ -54,8 +66,10 @@ function _validPlan(raw: unknown): ScanPlan | null {
     !Array.isArray(p.offsets) ||
     !Array.isArray(p.sizes) ||
     !Array.isArray(p.sync) ||
+    !Array.isArray(p.pts) ||
     !n ||
     p.offsets.length !== n ||
+    p.pts.length !== n ||
     !p.sync.length ||
     p.sync[0] !== 0 ||
     !p.sync.every((s, i) => Number.isInteger(s) && s >= 0 && s < n && (i === 0 || s > p.sync[i - 1]))
@@ -63,6 +77,30 @@ function _validPlan(raw: unknown): ScanPlan | null {
     return null;
   }
   return p;
+}
+
+/** Plano da varredura e configuração do decodificador; `null` quando não dá para varrer. */
+export async function loadScanPlan(url: string): Promise<LoadedPlan | null> {
+  const api = Platform.videoResilience as VideoResilienceApi | null;
+  if (!api || typeof VideoDecoder === "undefined") return null;
+  const plan = _validPlan(await api.scanPlan(url).catch(() => null));
+  if (!plan) return null;
+  const config: VideoDecoderConfig = { codec: plan.codec, description: plan.description };
+  const support = await VideoDecoder.isConfigSupported(config).catch(() => null);
+  return support?.supported ? { plan, config } : null;
+}
+
+/** Amostras `[from, to)` do GOP `g`. */
+export function gopBounds(plan: ScanPlan, g: number): [number, number] {
+  return [plan.sync[g], g + 1 < plan.sync.length ? plan.sync[g + 1] : plan.sizes.length];
+}
+
+/** O GOP que está na tela no instante `seconds`. */
+export function gopAt(plan: ScanPlan, seconds: number): number {
+  const us = seconds * 1e6;
+  let g = 0;
+  while (g + 1 < plan.sync.length && plan.pts[plan.sync[g + 1]] <= us) g++;
+  return g;
 }
 
 /** Faixas de bytes contíguas que cobrem as amostras `[from, to)`. */
@@ -89,7 +127,8 @@ export function gopRanges(
   return ranges;
 }
 
-async function _gopSamples(
+/** Bytes das amostras `[from, to)`, pelo mesmo protocolo que o player lê. */
+export async function readSamples(
   url: string,
   plan: ScanPlan,
   from: number,
@@ -114,74 +153,79 @@ async function _gopSamples(
   return out;
 }
 
-/** Decodifica um GOP inteiro; `false` se o decodificador recusou algum quadro. */
-async function _decodes(
+function _dequeued(target: EventTarget): Promise<void> {
+  return new Promise((resolve) => {
+    target.addEventListener("dequeue", () => resolve(), { once: true });
+    // Rede de segurança: nem todo navegador dispara `dequeue`.
+    setTimeout(resolve, 4);
+  });
+}
+
+/**
+ * Decodifica um trecho que começa num quadro-chave, com um decodificador novo, até o
+ * fim (`flush`). O primeiro pacote entregue vai como chave.
+ */
+export async function decodeChunks(
   config: VideoDecoderConfig,
   samples: Uint8Array[],
-  firstIndex: number,
-  frameUs: number
-): Promise<boolean> {
+  pts: number[],
+  frameUs: number,
+  { skip, upto = samples.length, onFrame, throttle }: DecodeOptions = {}
+): Promise<DecodeResult> {
   let failed = false;
+  let outputs = 0;
+  let outputsBeforeError = -1;
   const decoder = new VideoDecoder({
-    output: (frame) => frame.close(),
+    output: (frame) => {
+      outputs++;
+      if (onFrame) onFrame(frame);
+      else frame.close();
+    },
     error: () => {
+      if (!failed) outputsBeforeError = outputs;
       failed = true;
     },
   });
   try {
     decoder.configure(config);
-    for (let j = 0; j < samples.length && !failed; j++) {
-      while (decoder.decodeQueueSize > QUEUE_LIMIT && !failed) {
-        await new Promise((r) => setTimeout(r, 1));
+    let first = true;
+    for (let j = 0; j < upto && !failed; j++) {
+      if (skip?.has(j)) continue;
+      // Sem quadro a guardar a fila não cresce: entrega tudo de uma vez.
+      while (onFrame && !failed && (decoder.decodeQueueSize > QUEUE_LIMIT || throttle?.())) {
+        await _dequeued(decoder);
       }
       if (failed) break;
       decoder.decode(
-        new EncodedVideoChunk({
-          type: j === 0 ? "key" : "delta",
-          timestamp: (firstIndex + j) * frameUs,
-          duration: frameUs,
-          data: samples[j],
-        })
+        new EncodedVideoChunk({ type: first ? "key" : "delta", timestamp: pts[j], duration: frameUs, data: samples[j] })
       );
+      first = false;
     }
     if (!failed) await decoder.flush();
   } catch {
+    if (!failed) outputsBeforeError = outputs;
     failed = true;
   } finally {
     if (decoder.state !== "closed") decoder.close();
   }
-  return !failed;
+  return { ok: !failed, outputs, outputsBeforeError: failed ? outputsBeforeError : outputs };
 }
 
 /**
- * GOPs que o decodificador do player recusa. `null` quando não dá para varrer
- * (web, codec que não é H.264, decodificador indisponível).
+ * O decodificador do player recusa este GOP? Uma segunda tentativa com decodificador
+ * novo: falha passageira da GPU não vira reparo.
  */
-export async function findDamagedGops(url: string, opts: ScanOptions = {}): Promise<ScanResult | null> {
-  const api = Platform.videoResilience as VideoResilienceApi | null;
-  if (!api || typeof VideoDecoder === "undefined") return null;
-  const started = performance.now();
-  const plan = _validPlan(await api.scanPlan(url).catch(() => null));
-  if (!plan) return null;
-  const config: VideoDecoderConfig = { codec: plan.codec, description: plan.description };
-  const support = await VideoDecoder.isConfigSupported(config).catch(() => null);
-  if (!support?.supported) return null;
-
-  const gops: number[] = [];
-  const count = plan.sizes.length;
-  for (let g = 0; g < plan.sync.length; g++) {
-    if (opts.signal?.aborted) return null;
-    await opts.waitTurn?.();
-    const from = plan.sync[g];
-    const to = g + 1 < plan.sync.length ? plan.sync[g + 1] : count;
-    const samples = await _gopSamples(url, plan, from, to, opts.signal);
-    // Uma segunda tentativa com decodificador novo: falha passageira da GPU não vira reparo.
-    if (
-      !(await _decodes(config, samples, from, plan.frameUs)) &&
-      !(await _decodes(config, samples, from, plan.frameUs))
-    ) {
-      gops.push(g);
-    }
-  }
-  return { gops, checked: plan.sync.length, durationMs: Math.round(performance.now() - started) };
+export async function isGopDamaged(
+  url: string,
+  { plan, config }: LoadedPlan,
+  g: number,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const [from, to] = gopBounds(plan, g);
+  const samples = await readSamples(url, plan, from, to, signal);
+  const pts = plan.pts.slice(from, to);
+  return (
+    !(await decodeChunks(config, samples, pts, plan.frameUs)).ok &&
+    !(await decodeChunks(config, samples, pts, plan.frameUs)).ok
+  );
 }

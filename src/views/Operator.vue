@@ -105,7 +105,7 @@ import { mediaDiagnosticMessage, mediaSourceDetails } from "@/helpers/MediaDiagn
 import { reportVideoFailure, VIDEO_FAILURE_HINT } from "@/helpers/LocalFileStatus";
 import Path from "@/helpers/Path";
 import { applyVideoState } from "@/helpers/VideoSync";
-import { recoverVideo } from "@/helpers/VideoResilience";
+import { recoverVideo, repairUpgrade } from "@/helpers/VideoResilience";
 import { useYouTubeEmbed } from "@/composables/useYouTubeEmbed";
 import { VideoStateGate } from "@/helpers/VideoStateVersion";
 import { readMusicPresentationPacket } from "@/presentation/MusicPresentationPacket";
@@ -395,6 +395,16 @@ useBroadcastListener(BROADCAST_TYPE.FILE_PROJECTION, (payload) => {
     clearClock();
     title.value = payload?.title || "";
   }
+});
+
+// Revisão nova do reparo do vídeo em curso: recarrega no mesmo elemento e volta ao tempo do som.
+useBroadcastListener(BROADCAST_TYPE.FILE_PROJECTION_SOURCE, async (payload) => {
+  if (!videoActive.value) return;
+  const url = repairUpgrade(payload, currentPlaybackId, videoUrl.value);
+  if (!url) return;
+  videoUrl.value = url;
+  await nextTick();
+  prepareVideo();
 });
 
 useBroadcastListener(BROADCAST_TYPE.ONLINE_VIDEO_PROJECTION, (payload) => {

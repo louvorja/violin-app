@@ -2,21 +2,21 @@
  * Vídeo local com trechos danificados, projetado pela liturgia no Electron real.
  *
  * O Chromium encerra o `<video>` no primeiro pacote que recusa. Cenários:
- * - sem reparo (rede de segurança): o som segue até o fim sem erro e a imagem
- *   volta sozinha, sincronizada, depois de cada trecho;
- * - salto do operador para dentro de cada trecho, e de volta a um já passado: a
- *   imagem volta em vez de esperar numa chave lá na frente;
- * - reparado antes do culto: o vídeo entra na liturgia, é varrido e reparado, e
- *   a projeção toca inteira — nenhuma recuperação, imagem sempre andando.
- * Os dois medem quanto tempo a imagem ficou parada em cada trecho.
+ * - rede de segurança (reparo desligado: sem `VideoEncoder`): o som segue até o
+ *   fim sem erro e a imagem volta sozinha, sincronizada, depois de cada trecho;
+ * - salto do operador para dentro de cada trecho, e de volta a um já passado (rede
+ *   de segurança): a imagem volta em vez de esperar numa chave lá na frente;
+ * - ao vivo: projetado sem preparo, o vídeo é varrido e regravado enquanto toca e
+ *   as janelas trocam para cada revisão do reparo antes de chegar ao trecho;
+ * - reparado antes do culto: o vídeo entra na liturgia, é varrido e regravado, e
+ *   a projeção abre o reparo — nenhuma recuperação, imagem sempre andando.
+ * Todos medem quanto tempo a imagem ficou parada em cada trecho.
  *
  * Opt-in: precisa de um arquivo danificado de verdade (não vai no repositório).
  *   LJ_DAMAGED_VIDEO=/caminho/video.mp4 LJ_DAMAGED_ZONES=21,100.9,114 \
- *   LJ_DAMAGED_FFMPEG=/caminho/ffmpeg \
  *     npx playwright test e2e/damaged-video.electron.spec.js
- * `LJ_DAMAGED_ZONES` são os segundos dos trechos. `LJ_DAMAGED_FFMPEG` é o ffmpeg
- * que o app baixaria (o teste roda sem internet); sem ele, o último cenário fica de fora.
- * `LJ_DEV_URL` aponta para outro Vite quando a 5002 é de outra sessão.
+ * `LJ_DAMAGED_ZONES` são os segundos dos trechos. `LJ_DEV_URL` aponta para outro
+ * Vite quando a 5002 é de outra sessão.
  */
 import { test, expect } from "@playwright/test";
 import { _electron as electron } from "playwright";
@@ -28,7 +28,6 @@ import { closeElectronApp } from "./helpers/electron-processes.mjs";
 
 const damagedVideo = nodeProcess.env.LJ_DAMAGED_VIDEO || "";
 const devHost = new URL(nodeProcess.env.LJ_DEV_URL || "http://localhost:5002").host;
-const ffmpeg = nodeProcess.env.LJ_DAMAGED_FFMPEG || "";
 const zones = (nodeProcess.env.LJ_DAMAGED_ZONES || "21")
   .split(",")
   .map(Number)
@@ -37,7 +36,7 @@ const zones = (nodeProcess.env.LJ_DAMAGED_ZONES || "21")
 test.skip(!damagedVideo, "Real Electron damaged-video test is opt-in (LJ_DAMAGED_VIDEO)");
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
-async function launch({ withFfmpeg }) {
+async function launch({ repair = true, somethingPlaying = false } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "lj-damaged-video-"));
   await fs.mkdir(path.join(root, "storage"), { recursive: true });
   await fs.writeFile(
@@ -51,13 +50,6 @@ async function launch({ withFfmpeg }) {
       },
     })
   );
-  if (withFfmpeg) {
-    await fs.mkdir(path.join(root, "bin"), { recursive: true });
-    await fs.copyFile(
-      ffmpeg,
-      path.join(root, "bin", nodeProcess.platform === "win32" ? "ffmpeg.exe" : "ffmpeg")
-    );
-  }
   const env = {
     ...nodeProcess.env,
     LJ_E2E_USER_DATA: root,
@@ -96,6 +88,16 @@ async function launch({ withFfmpeg }) {
     const [display] = await window.louvorjaApi.displays.list();
     await window.louvorjaApi.displays.setPreferred("file_projection", display.id);
   });
+  // Sem codificador a regravação não acontece: sobra só a rede de segurança.
+  if (!repair) await main.evaluate(() => (window.VideoEncoder = undefined));
+  // Uma música tocando quando o vídeo entra na liturgia: o preparo antes do culto espera.
+  if (somethingPlaying) {
+    await main.evaluate(async () => {
+      const { default: AppData } = await import("/src/helpers/AppData.ts");
+      const { KEYS } = await import("/src/constants/UserDataKeys.ts");
+      AppData.set(KEYS.MODULES.MEDIA.IS_PLAYING, true);
+    });
+  }
   await main.evaluate(async (dir) => {
     const { default: Liturgy } = await import("/src/helpers/Liturgy.ts");
     Liturgy.set([{ id: "video-danificado", tipo: "arquivo", item: "Vídeo danificado", dir }]);
@@ -257,14 +259,15 @@ async function projectAndPlay(run) {
     frozen,
     soundErrors: (await sound()).errors,
     pictureErrors: (await picture().catch(() => ({ errors: null }))).errors,
+    finalPicture: (await picture().catch(() => ({ src: "" }))).src,
   };
 }
 
-test("sem reparo: o som segue até o fim e a imagem volta sincronizada depois de cada trecho", async () => {
+test("rede de segurança: o som segue até o fim e a imagem volta sincronizada depois de cada trecho", async () => {
   test.setTimeout(240_000);
   let run;
   try {
-    run = await launch({ withFfmpeg: false });
+    run = await launch({ repair: false });
     const result = await projectAndPlay(run);
     expect(result.sources.sound).toContain("lj_track=audio");
     expect(result.soundErrors).toBe(0);
@@ -321,7 +324,7 @@ test("salto para dentro do trecho danificado: a imagem volta sincronizada", asyn
   test.setTimeout(240_000);
   let run;
   try {
-    run = await launch({ withFfmpeg: false });
+    run = await launch({ repair: false });
     const result = await seekIntoDamage(run);
     console.log(
       "[damaged-video:salto]",
@@ -344,12 +347,44 @@ test("salto para dentro do trecho danificado: a imagem volta sincronizada", asyn
   }
 });
 
+test("ao vivo: projetado sem preparo, a imagem não para nos trechos", async () => {
+  test.setTimeout(240_000);
+  let run;
+  try {
+    run = await launch({ somethingPlaying: true });
+    // Nada preparado antes do clique: o que vier de reparo é do modo ao vivo.
+    const before = await run.main.evaluate(async (dir) => {
+      const { default: Path } = await import("/src/helpers/Path.ts");
+      return window.louvorjaApi.videoResilience.state(Path.media(dir));
+    }, damagedVideo);
+    expect(before).toMatchObject({ verdict: null });
+    const result = await projectAndPlay(run);
+    const recoveries = result.logs.filter((line) => line.includes("trecho danificado")).length;
+    console.log(
+      "[damaged-video:ao-vivo]",
+      JSON.stringify({
+        imagem_parada_s: result.frozen,
+        recuperacoes: recoveries,
+        fonte_inicial: result.sources.picture.slice(-24),
+        fonte_final: result.finalPicture.slice(-24),
+        erros_da_imagem: result.pictureErrors,
+      })
+    );
+    expect(result.finalPicture).toMatch(/lj_fix=\d+/);
+    expect(result.soundErrors).toBe(0);
+    expect(result.logs.some((line) => line.includes("vídeo local falhou"))).toBe(false);
+    for (const still of result.frozen) expect(still).toBeLessThan(0.3);
+  } finally {
+    await closeElectronApp(run?.app).catch(() => {});
+    if (run) await fs.rm(run.root, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
 test("reparado antes do culto: toca inteiro, sem recuperação e sem imagem parada", async () => {
-  test.skip(!ffmpeg, "precisa de LJ_DAMAGED_FFMPEG (o teste roda sem internet)");
   test.setTimeout(360_000);
   let run;
   try {
-    run = await launch({ withFfmpeg: true });
+    run = await launch();
     const url = await run.main.evaluate(async (dir) => {
       const { default: Path } = await import("/src/helpers/Path.ts");
       return Path.media(dir);
@@ -357,20 +392,24 @@ test("reparado antes do culto: toca inteiro, sem recuperação e sem imagem para
     const started = Date.now();
     await expect
       .poll(
-        async () =>
-          (await run.main.evaluate((u) => window.louvorjaApi.videoResilience.state(u), url))
-            .verdict,
+        async () => {
+          const state = await run.main.evaluate(
+            (u) => window.louvorjaApi.videoResilience.state(u),
+            url
+          );
+          return state.verdict === "repaired" && state.complete;
+        },
         {
           timeout: 180_000,
-          intervals: [1000],
+          intervals: [500],
         }
       )
-      .toBe("repaired");
+      .toBe(true);
     const preparedS = (Date.now() - started) / 1000;
 
     const result = await projectAndPlay(run);
-    expect(result.sources.picture).toContain("lj_fix=1");
-    expect(result.sources.sound).toContain("lj_fix=1");
+    expect(result.sources.picture).toMatch(/lj_fix=\d+/);
+    expect(result.sources.sound).toMatch(/lj_fix=\d+/);
     expect(result.soundErrors).toBe(0);
     expect(result.pictureErrors).toBe(0);
     expect(result.logs.some((line) => line.includes("trecho danificado"))).toBe(false);

@@ -1294,33 +1294,53 @@ desktop (`electron/main/videoResilience/` + `src/helpers/VideoResilience.ts`):
   normal (`applyVideoState`) assume. O índice vem do `moov` (`stss`, `stts`,
   `ctts`, lista de edição — os mesmos tempos do `pts_time` do ffprobe), pedido por
   `videoResilience:inspect`. Sem índice, saltos crescentes; no máximo
-  `MAX_RECOVERIES` por fonte. Telemetria: `*_video_recovered`.
+  `MAX_RECOVERIES` por fonte a cada dois minutos. O último salto só conta quando o
+  erro novo vem logo depois dele: voltar a um trecho já passado retoma logo depois
+  daquele trecho (antes, a imagem esperava numa chave lá na frente e não voltava).
+  Telemetria: `*_video_recovered`.
 
 O trecho em que a imagem fica parada é o que o arquivo tem estragado (1–2,4 s por
-trecho no arquivo medido). Para não haver nem isso, o vídeo é preparado antes:
+trecho no arquivo medido). Para não haver nem isso, os trechos são regravados —
+só com o WebCodecs do Chromium, sem ffmpeg:
 
 - **Varredura** (`src/helpers/VideoDamageScan.ts`): o WebCodecs decodifica GOP por
   GOP — cada um esvaziado antes do próximo — com o mesmo decodificador do
-  `<video>`, e devolve os GOPs que ele recusa. O ffmpeg empacotado (6.x) não serve
-  aqui: ele oculta o dano de conteúdo que o VideoToolbox recusa.
-- **Reparo virtual** (`electron/main/videoResilience/repair.js` +
-  `repairSidecar.js`): o ffmpeg regrava só os GOPs danificados (libx264, dois
-  núcleos, mesma contagem de quadros, SPS/PPS em banda) e o quadro-chave seguinte
-  recebe de volta o SPS/PPS original. O arquivo do usuário não muda: um anexo em
-  `<perfil>/temp/video-repair/` guarda `[mdat com os quadros novos][moov novo]`, e
-  o protocolo entrega, com `?lj_fix=1`, o original com o `moov` virado `free`
-  seguido do anexo. Só quem abre depois do reparo recebe a URL — trocar os bytes
-  no meio de uma reprodução os misturaria. O ffmpeg é baixado sozinho
-  (`ensureFfmpeg`, sem o yt-dlp) quando o primeiro dano aparece.
-- **Quando** (`src/helpers/VideoRepairQueue.ts`): a liturgia é vigiada (todos os
-  dias) e cada vídeo MP4/MOV local entra numa fila de um por vez, que espera
-  enquanto houver mídia tocando. O veredito (`limpo` ou `reparado`, por caminho +
-  tamanho + mtime) evita varrer de novo. O `projectFile` pede a URL do reparo
-  (`repairedUrlFor`) depois de reservar o palco.
+  `<video>`, e aponta os GOPs que ele recusa (~50× o tempo real).
+- **Regravação** (`src/helpers/VideoDamageRepair.ts`): o decodificador por software
+  do Chromium (libavcodec) oculta o dano de conteúdo que o de hardware recusa; o que
+  nem ele aceita é pulado — os quadros entregues antes do erro são o piso exato do
+  pacote culpado. Quadro-chave estragado: a decodificação começa no GOP anterior e o
+  pula, e os quadros seguintes se apoiam na última imagem boa (como o mpv). Os
+  quadros vão, em ordem de exibição, para o `VideoEncoder` (hardware; OpenH264 sem
+  ele), sem B-frames, com o mesmo número de quadros. Medido no arquivo do PR #102
+  (M5): 0,4–0,9 s por trecho; o arquivo inteiro fica pronto em 4,5 s, contra 6–7 s
+  com o ffmpeg de antes, com a mesma CPU e sem baixar nada.
+- **Anexo** (`electron/main/videoResilience/repairSidecar.js`): o main só monta. O
+  arquivo do usuário não muda: `<perfil>/temp/video-repair/` guarda o anexo, e o
+  protocolo entrega, com `?lj_fix=<revisão>`, o original com o `moov` virado `free`
+  seguido do anexo. O quadro-chave depois de cada trecho recebe de volta o SPS/PPS
+  original. Cada revisão vai no FIM do anexo (com os `moov` das anteriores virados
+  `free` na entrega): o `<video>` que ainda toca uma revisão antiga lê os mesmos
+  bytes de sempre.
+- **Quando** (`src/helpers/VideoRepairQueue.ts`), uma implementação para os dois
+  modos:
+  - antes do culto: a liturgia é vigiada (todos os dias) e cada vídeo MP4/MOV local
+    entra numa fila de um por vez, que espera enquanto houver mídia tocando;
+  - ao vivo: o `projectFile` de um vídeo ainda não conferido inteiro começa a
+    varredura na hora, a partir de onde o som está (sem esperar a mídia; um vídeo da
+    fila é promovido). Cada trecho regravado vira uma revisão, avisada pela mensagem
+    `FILE_PROJECTION_SOURCE`: projeção, retorno e operador trocam a fonte no mesmo
+    elemento (a identidade da cena ignora `lj_fix`, sem transição) e a sincronia os
+    devolve ao tempo do som — um quadro de recarga (33–49 ms medidos).
+  O veredito (`limpo` ou `reparado` + revisão + `complete`, por caminho + tamanho +
+  mtime) evita varrer de novo; reparo ao vivo interrompido (`complete: false`) é
+  refeito. `repairedUrlFor` dá a revisão final a quem abre depois.
 
-Telemetria: `video_damage_scan`, `video_repair`. Teste opt-in no Electron real,
-com os dois cenários e a medida da imagem parada:
-`e2e/damaged-video.electron.spec.js`.
+Telemetria: `video_damage_scan`, `video_repair` (`live`, `encoder`,
+`skipped_packets`, `from_previous_gop`). Teste opt-in no Electron real, com rede de
+segurança, saltos, ao vivo e preparado antes, e a medida da imagem parada:
+`e2e/damaged-video.electron.spec.js`. Fora do desktop ainda não há reparo (o
+protocolo monta o arquivo virtual); a regravação já é do navegador.
 
 ---
 

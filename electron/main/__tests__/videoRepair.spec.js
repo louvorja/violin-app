@@ -3,21 +3,20 @@
  * Reparo virtual de vídeo: o arquivo do usuário não muda, e o protocolo entrega
  * o original seguido de um anexo com os GOPs regravados. Um ponteiro errado no
  * `moov` novo mostraria lixo no telão; um SPS/PPS esquecido depois do trecho
- * regravado estragaria todo o resto do vídeo. Os filmes são montados aqui com
- * amostras de bytes conhecidos; o ffmpeg é falso e grava um MP4 com o número de
- * quadros pedido.
+ * regravado estragaria todo o resto do vídeo; uma revisão nova que mexesse nos
+ * bytes de uma anterior quebraria o `<video>` que ainda a toca. Os filmes são
+ * montados aqui com amostras de bytes conhecidos; as amostras "regravadas" (que
+ * o renderer produz com o WebCodecs) também.
  */
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const require = createRequire(import.meta.url);
 const { readVideoLayout } = require("../videoResilience/mp4VideoIndex.js");
-const { buildSidecar } = require("../videoResilience/repairSidecar.js");
-const { repairVideo, gopRuns } = require("../videoResilience/repair.js");
+const { buildSidecar, buildRevision } = require("../videoResilience/repairSidecar.js");
 const videoResilience = require("../videoResilience/index.js");
 const { buildVideoMp4 } = require("./fixtures/mp4Builder.cjs");
 
@@ -27,7 +26,7 @@ let n = 0;
 
 const SPS = Buffer.from([0x67, 0x64, 0x00, 0x28, 0xac, 0xd9]);
 const PPS = Buffer.from([0x68, 0xee, 0x3c, 0x80]);
-const X264_SPS = Buffer.from([0x67, 0x64, 0x00, 0x28, 0x11, 0x22]);
+const ENCODER_SPS = Buffer.from([0x67, 0x42, 0xe0, 0x28, 0x11, 0x22]);
 
 function nal(type, fill, len) {
   const body = Buffer.alloc(len, fill);
@@ -73,14 +72,27 @@ async function sampleBytes(buf, layout, i) {
   return buf.subarray(layout.offsets[i], layout.offsets[i] + layout.sizes[i]);
 }
 
-/** ffmpeg falso: grava, no último argumento, um MP4 com `-frames:v` quadros. */
-function fakeRunFfmpeg({ frames } = {}) {
-  return vi.fn(async (args) => {
-    const out = args[args.length - 1];
-    const count = frames ?? Number(args[args.indexOf("-frames:v") + 1]);
-    const built = film({ count, sync: [1], sps: X264_SPS, fill: 100 });
-    fs.writeFileSync(out, built.file);
+/** Quadros "regravados" de um trecho: o primeiro traz o SPS/PPS do codificador. */
+function encodedRun(a, b, fill) {
+  return Array.from({ length: b - a }, (_, j) => {
+    const frame = nal(j === 0 ? 0x65 : 0x41, fill + j, 9 + j);
+    return j === 0 ? Buffer.concat([nal(ENCODER_SPS[0], ENCODER_SPS[1], ENCODER_SPS.length), nal(0x68, 0x11, 4), frame]) : frame;
   });
+}
+
+const PARAMS_IN_BAND = Buffer.concat([Buffer.from([0, 0, 0, SPS.length]), SPS, Buffer.from([0, 0, 0, PPS.length]), PPS]);
+
+/** Todos os bytes de uma revisão como o protocolo os entrega (com os `moov` antigos virados `free`). */
+async function served(file, view) {
+  const handle = await videoResilience.openRepaired(file, view);
+  const buf = Buffer.alloc(view.size);
+  const { bytesRead } = await handle.read(buf, 0, view.size, 0);
+  await handle.close();
+  expect(bytesRead).toBe(view.size);
+  view.patch.apply(buf, 0);
+  const tmp = join(root, `servido-${n++}.mp4`);
+  fs.writeFileSync(tmp, buf);
+  return { buf, layout: await readVideoLayout(tmp, buf.length) };
 }
 
 describe("readVideoLayout", () => {
@@ -94,12 +106,6 @@ describe("readVideoLayout", () => {
     expect(layout.frameDelta).toBe(1000);
     expect(layout.codec).toMatchObject({ entry: "avc1", profile: 100, lengthSize: 4, codecString: "avc1.640028" });
     expect(layout.codec.parameterSets).toEqual([SPS, PPS]);
-  });
-});
-
-describe("gopRuns", () => {
-  it("junta GOPs vizinhos e ignora índice inválido", () => {
-    expect(gopRuns([5, 1, 2, 2, 9, -1, 1.5, 40], 10)).toEqual([[1, 3], [5, 6], [9, 10]]);
   });
 });
 
@@ -145,139 +151,112 @@ describe("buildSidecar", () => {
   });
 });
 
-describe("repairVideo", () => {
+describe("buildRevision", () => {
   it("regrava só o trecho, mantém a contagem e devolve o SPS/PPS original ao quadro-chave seguinte", async () => {
     const built = film();
-    const file = write(built);
-    const runFfmpeg = fakeRunFfmpeg();
-    const result = await repairVideo({
-      caminho: file,
-      stat: { size: built.file.length },
-      gops: [1],
-      workDir: join(root, "work"),
-      runFfmpeg,
-    });
-    expect(result).toMatchObject({ frames: 4, runs: 1 });
-    const args = runFfmpeg.mock.calls[0][0];
-    expect(args.slice(args.indexOf("-ss"), args.indexOf("-ss") + 2)).toEqual(["-ss", "4.000000"]);
-    expect(args).toContain("repeat-headers=1:keyint=4:min-keyint=4:scenecut=0:bframes=0");
-    expect(args[args.indexOf("-threads") + 1]).toBe("2");
-
-    const virtual = virtualFile(built.file, result.moovTypeOffset, result.sidecar);
+    const layout = await layoutOf(built);
+    const samples = encodedRun(4, 8, 100);
+    const original8 = await sampleBytes(built.file, layout, 8);
+    const rev = buildRevision(layout, [{ a: 4, b: 8, samples }], new Map([[8, original8]]), built.file.length);
+    const virtual = virtualFile(built.file, layout.moovPos + 4, rev.sidecar);
     const tmp = join(root, `virtual-${n++}.mp4`);
     fs.writeFileSync(tmp, virtual);
     const after = await readVideoLayout(tmp, virtual.length);
     expect(after.count).toBe(12);
-    const idr = await sampleBytes(virtual, after, 8);
-    const prefix = Buffer.concat([Buffer.from([0, 0, 0, SPS.length]), SPS, Buffer.from([0, 0, 0, PPS.length]), PPS]);
-    expect(idr.subarray(0, prefix.length)).toEqual(prefix);
-    expect(idr.subarray(prefix.length)).toEqual(await sampleBytes(built.file, await layoutOf(built), 8));
-    expect(fs.readdirSync(join(root, "work"))).toEqual([]);
+    for (let j = 0; j < 4; j++) expect(await sampleBytes(virtual, after, 4 + j)).toEqual(samples[j]);
+    expect(await sampleBytes(virtual, after, 8)).toEqual(Buffer.concat([PARAMS_IN_BAND, original8]));
+    expect(await sampleBytes(virtual, after, 9)).toEqual(await sampleBytes(built.file, layout, 9));
+    expect(virtual.toString("latin1", rev.moovTypeOffset, rev.moovTypeOffset + 4)).toBe("moov");
   });
 
-  it("recusa quando o ffmpeg não devolve o mesmo número de quadros", async () => {
+  it("trechos vizinhos: o começo do segundo não ganha o SPS/PPS do primeiro", async () => {
     const built = film();
-    await expect(
-      repairVideo({
-        caminho: write(built),
-        stat: { size: built.file.length },
-        gops: [0],
-        workDir: join(root, "work"),
-        runFfmpeg: fakeRunFfmpeg({ frames: 3 }),
-      })
-    ).rejects.toMatchObject({ reason: "frame_count" });
-  });
-
-  it("perfil que o x264 em 8 bits não reproduz não é reparado", async () => {
-    const built = film({ profile: 110 });
-    await expect(
-      repairVideo({
-        caminho: write(built),
-        stat: { size: built.file.length },
-        gops: [0],
-        workDir: join(root, "work"),
-        runFfmpeg: fakeRunFfmpeg(),
-      })
-    ).rejects.toMatchObject({ reason: "profile" });
+    const layout = await layoutOf(built);
+    const first = encodedRun(0, 4, 60);
+    const second = encodedRun(4, 8, 120);
+    const original8 = await sampleBytes(built.file, layout, 8);
+    const rev = buildRevision(
+      layout,
+      [
+        { a: 0, b: 4, samples: first },
+        { a: 4, b: 8, samples: second },
+      ],
+      new Map([[8, original8]]),
+      built.file.length
+    );
+    const virtual = virtualFile(built.file, layout.moovPos + 4, rev.sidecar);
+    const tmp = join(root, `virtual-${n++}.mp4`);
+    fs.writeFileSync(tmp, virtual);
+    const after = await readVideoLayout(tmp, virtual.length);
+    expect(await sampleBytes(virtual, after, 4)).toEqual(second[0]);
+    expect(await sampleBytes(virtual, after, 8)).toEqual(Buffer.concat([PARAMS_IN_BAND, original8]));
   });
 });
 
-describe("veredito, reparo e arquivo virtual", () => {
-  function fakeRunner() {
-    const runFfmpeg = fakeRunFfmpeg();
-    return {
-      ensure: vi.fn(async () => "/bin/ffmpeg-falso"),
-      killTree: vi.fn(),
-      spawn: vi.fn((_bin, args) => {
-        const child = new EventEmitter();
-        child.stderr = null;
-        runFfmpeg(args).then(
-          () => child.emit("close", 0),
-          () => child.emit("close", 1)
-        );
-        return child;
-      }),
-    };
-  }
-
-  it("limpo, reparado e invalidado quando o arquivo muda", async () => {
-    const repairDir = join(root, "repair");
-    const runner = fakeRunner();
-    videoResilience.configure({ repairDir: () => repairDir, ffmpeg: () => runner });
+describe("revisões do reparo, veredito e arquivo virtual", () => {
+  it("cada revisão vai no fim do anexo; as anteriores seguem legíveis e completas", async () => {
+    videoResilience.configure({ repairDir: () => join(root, "repair") });
     const built = film();
     const file = write(built);
+    const original = await layoutOf(built);
+    const runA = { a: 4, b: 8, samples: encodedRun(4, 8, 100) };
+    const runB = { a: 0, b: 4, samples: encodedRun(0, 4, 150) };
 
-    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: null });
-    const result = await videoResilience.repair(file, [1]);
-    expect(result).toMatchObject({ ok: true, frames: 4, runs: 1 });
-    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: "repaired" });
+    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: null, revision: null, complete: false });
+    expect(await videoResilience.saveRepair(file, [runA])).toMatchObject({ ok: true, revision: 1 });
+    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: "repaired", revision: 1, complete: false });
+    expect(await videoResilience.saveRepair(file, [runB, runA])).toMatchObject({ ok: true, revision: 2 });
 
     const stat = fs.statSync(file);
-    const view = await videoResilience.repairedView(file, stat);
-    expect(view.size).toBe(stat.size + result.sidecar_bytes);
-    const handle = await videoResilience.openRepaired(file, view);
-    const buf = Buffer.alloc(view.size);
-    const { bytesRead } = await handle.read(buf, 0, view.size, 0);
-    await handle.close();
-    expect(bytesRead).toBe(view.size);
-    expect(buf.subarray(0, 64)).toEqual(built.file.subarray(0, 64));
-    // Leitura que cruza a fronteira original → anexo.
-    const cross = Buffer.alloc(32);
-    const again = await videoResilience.openRepaired(file, view);
-    await again.read(cross, 0, 32, stat.size - 16);
-    await again.close();
-    expect(cross).toEqual(buf.subarray(stat.size - 16, stat.size + 16));
-
-    // O operador trocou o arquivo: o veredito antigo não vale mais.
-    fs.utimesSync(file, new Date(), new Date(Date.now() + 10_000));
-    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: null });
-    expect(await videoResilience.markClean(file)).toEqual({ ok: true });
-    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: "clean" });
-  });
-
-  it("sem ffmpeg o reparo diz o motivo e nada é gravado", async () => {
-    const repairDir = join(root, "repair-sem-ffmpeg");
-    videoResilience.configure({
-      repairDir: () => repairDir,
-      ffmpeg: () => ({ ensure: async () => Promise.reject(new Error("offline")), spawn: vi.fn(), killTree: vi.fn() }),
-    });
-    const file = write(film());
-    expect(await videoResilience.repair(file, [1])).toEqual({ ok: false, reason: "ffmpeg_unavailable" });
-    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: null });
-  });
-
-  it("o pedido só usa o reparo quando a URL traz lj_fix=1", () => {
-    expect(videoResilience.wantsRepaired("louvorja://local/C:/v.mp4?lj_fix=1")).toBe(true);
-    expect(videoResilience.wantsRepaired("louvorja://local/C:/v.mp4?lj_fix=1&lj_track=audio")).toBe(true);
-    expect(videoResilience.wantsRepaired("louvorja://local/C:/v.mp4")).toBe(false);
-  });
-
-  it("o IPC recusa lista de GOPs inválida antes de qualquer trabalho", async () => {
-    const handlers = {};
-    videoResilience.registerIpc({ handle: (name, fn) => (handlers[name] = fn) }, async () => write(film()));
-    const repair = handlers["videoResilience:repair"];
-    for (const bad of [[], "1", [1.5], Array(10_001).fill(1)]) {
-      expect(await repair({}, "louvorja://local/v.mp4", bad)).toEqual({ ok: false, reason: "invalid_gops" });
+    const one = await served(file, await videoResilience.repairedView(file, stat, 1));
+    const two = await served(file, await videoResilience.repairedView(file, stat, 2));
+    expect(one.layout.count).toBe(12);
+    expect(two.layout.count).toBe(12);
+    expect(await sampleBytes(one.buf, one.layout, 0)).toEqual(await sampleBytes(built.file, original, 0));
+    expect(await sampleBytes(two.buf, two.layout, 0)).toEqual(runB.samples[0]);
+    for (const { buf, layout } of [one, two]) {
+      for (let j = 0; j < 4; j++) expect(await sampleBytes(buf, layout, 4 + j)).toEqual(runA.samples[j]);
+      expect(await sampleBytes(buf, layout, 11)).toEqual(await sampleBytes(built.file, original, 11));
     }
+    // A revisão 1 é um prefixo exato do que a 2 entrega: quem a toca não vê byte mudar.
+    expect(two.buf.length).toBeGreaterThan(one.buf.length);
+
+    expect(await videoResilience.completeRepair(file, 1)).toEqual({ ok: false, reason: "stale" });
+    expect(await videoResilience.completeRepair(file, 2)).toEqual({ ok: true });
+    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: "repaired", revision: 2, complete: true });
+    expect(await videoResilience.repairedView(file, stat, 3)).toBeNull();
+
+    // O operador trocou o arquivo: o reparo antigo não vale mais.
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 10_000));
+    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: null, revision: null, complete: false });
+    expect(await videoResilience.markClean(file)).toEqual({ ok: true });
+    expect(await videoResilience.state(file)).toEqual({ ok: true, verdict: "clean", revision: null, complete: true });
+  });
+
+  it("recusa trecho que não bate com o índice do arquivo, sem gravar nada", async () => {
+    videoResilience.configure({ repairDir: () => join(root, "repair-invalido") });
+    const file = write(film());
+    for (const runs of [
+      [],
+      [{ a: 1, b: 4, samples: encodedRun(1, 4, 10) }],
+      [{ a: 4, b: 8, samples: encodedRun(4, 7, 10) }],
+      [{ a: 4, b: 8, samples: ["x", "y", "z", "w"] }],
+      [{ a: 4, b: 9, samples: encodedRun(4, 9, 10) }],
+      [
+        { a: 0, b: 8, samples: encodedRun(0, 8, 10) },
+        { a: 4, b: 8, samples: encodedRun(4, 8, 10) },
+      ],
+    ]) {
+      expect(await videoResilience.saveRepair(file, runs)).toEqual({ ok: false, reason: "invalid_runs" });
+    }
+    expect((await videoResilience.state(file)).verdict).toBeNull();
+  });
+
+  it("o pedido escolhe a revisão pela URL", () => {
+    expect(videoResilience.repairedRevision("louvorja://local/C:/v.mp4?lj_fix=2")).toBe(2);
+    expect(videoResilience.repairedRevision("louvorja://local/C:/v.mp4?lj_fix=1&lj_track=audio")).toBe(1);
+    expect(videoResilience.repairedRevision("louvorja://local/C:/v.mp4")).toBeNull();
+    expect(videoResilience.repairedRevision("louvorja://local/C:/v.mp4?lj_fix=0")).toBeNull();
+    expect(videoResilience.repairedRevision("louvorja://local/C:/v.mp4?lj_fix=abc")).toBeNull();
   });
 });
