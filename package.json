@@ -40,7 +40,7 @@
     "host": "vite --host",
     "files": "node node/server.js",
     "git:tag": "node scripts/create-release-tag.mjs",
-    "electron:dev": "concurrently -k \"cross-env VITE_TARGET=desktop npm run dev\" \"wait-on http://localhost:5002 && node scripts/electron-dev.mjs\"",
+    "electron:dev": "node scripts/electron-dev.mjs",
     "electron:build": "cross-env VITE_TARGET=desktop npm run build && node scripts/electron-build.mjs",
     "electron:build:win": "cross-env VITE_TARGET=desktop npm run build && electron-builder --win",
     "electron:build:win:arm64": "cross-env VITE_TARGET=desktop npm run build && electron-builder --win --arm64 -c.nsis.artifactName=LouvorJA.Violin-Setup-${version}-arm64.${ext}",

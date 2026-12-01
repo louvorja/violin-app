@@ -1110,9 +1110,13 @@ npm test                        # Testes unitários
 npm run lint                    # Lint
 ```
 
-> **Porta 5002**: deliberada. O Electron usa `http://localhost:5002` como `DEV_URL` em
-> `electron/main.cjs`. Alterar a porta exige atualizar `vite.config.js`, `electron/main.cjs`
-> e o script `electron:dev` no `package.json` em sincronia.
+> **Porta 5002**: preferida, não exclusiva. `npm run electron:dev` (`scripts/electron-dev.mjs`)
+> sobe o Vite na 5002 se ela estiver livre; ocupada (outra worktree, outro agente), usa a
+> próxima porta livre com `--strictPort` e passa o endereço ao Electron por `LJ_DEV_URL`,
+> lido só em `electron/main/devUrl.js` (aceita apenas `http://localhost:<porta>`). Na porta
+> alternativa o IndexedDB e o localStorage do dev começam separados — a origem muda. Sem a
+> variável (E2E, Electron lançado à mão) vale a 5002. O script também reinstala o binário do
+> Electron quando `node_modules/electron/dist` está incompleto.
 
 > **`npm run files`**: servidor HTTP simples (Node.js puro, sem deps) que serve a pasta `./files/`
 > na porta 7070 com CORS aberto. Use quando precisar desenvolver offline — aponte `VITE_URL_DATABASE`

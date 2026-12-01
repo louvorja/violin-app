@@ -291,7 +291,7 @@ protocolModule.register();
 // Constantes
 // ---------------------------------------------------------------------------
 
-const DEV_URL = "http://localhost:5002";
+const { DEV_URL } = require("./main/devUrl.js");
 const isDev =
   process.env.ELECTRON_DEV === "1" || !app.isPackaged;
 
