@@ -2,18 +2,19 @@
  * Vídeo local com trechos danificados no NAVEGADOR (Chrome real), pela liturgia,
  * tudo pela interface.
  *
- * No build de produção o arquivo vai para o OPFS e o service worker o serve em
- * `/__opfs/` com as mesmas trocas do protocolo do desktop (`lj_free`, `lj_fix`):
- * a lógica e os cenários são os do desktop (`helpers/damagedVideoPlayback.mjs`).
- * Sem service worker (servidor de desenvolvimento) o arquivo fica no IndexedDB
- * como `blob:`: a visão só de áudio é um `Blob` montado no navegador e o reparo
- * não acontece (não há onde guardar o anexo) — sobra a rede de segurança.
+ * Com service worker (build de produção, ou `npm run dev`, que declara
+ * `VITE_TARGET=web`) o arquivo vai para o OPFS e o worker o serve em `/__opfs/`
+ * com as mesmas trocas do protocolo do desktop (`lj_free`, `lj_fix`): a lógica e
+ * os cenários são os do desktop (`helpers/damagedVideoPlayback.mjs`). Sem worker
+ * (o Vite sem `web` declarado) o arquivo fica no IndexedDB como `blob:`: a visão
+ * só de áudio é um `Blob` montado no navegador e o reparo não acontece (não há
+ * onde guardar o anexo) — sobra a rede de segurança.
  *
  * Opt-in (o Chromium do Playwright não toca H.264; usa o Chrome instalado):
  *   LJ_DAMAGED_VIDEO=/caminho/video.mp4 LJ_DAMAGED_ZONES=21,100.9,114 \
  *   LJ_WEB_URL=http://localhost:<porta> npx playwright test e2e/damaged-video.web.spec.js
  * `LJ_WEB_URL` é o app web com `VITE_URL_DATABASE`/`VITE_URL_FILES` em
- * `http://e2e.mock` e `VITE_E2E=1` (build + `vite preview` para o OPFS).
+ * `http://e2e.mock` e `VITE_E2E=1` (`npm run dev` ou build + `vite preview` para o OPFS).
  */
 import { test, expect } from "@playwright/test";
 import nodeProcess from "node:process";

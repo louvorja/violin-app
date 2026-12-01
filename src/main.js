@@ -43,6 +43,13 @@ const bootstrap = (async () => {
       .catch((error) => {
         console.warn("[main] Não foi possível preparar a atualização:", error);
       });
+  } else if (import.meta.env.DEV && import.meta.env.VITE_TARGET === "web" && !window.louvorjaApi) {
+    // Só com "web" declarado (npm run dev): o Vite dos testes E2E segue sem worker e com `blob:`.
+    navigator.serviceWorker
+      ?.register(`${import.meta.env.BASE_URL}opfs-dev-sw.js`)
+      .catch((error) =>
+        console.warn("[main] Service Worker do OPFS não registrado no dev:", error)
+      );
   }
   return profile === "shell"
     ? import("@/bootstrap/main-shell")

@@ -36,7 +36,7 @@
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{vue,js,json}\"",
     "format:check": "prettier --check \"src/**/*.{vue,js,json}\"",
-    "dev": "vite",
+    "dev": "cross-env VITE_TARGET=web vite",
     "host": "vite --host",
     "files": "node node/server.js",
     "git:tag": "node scripts/create-release-tag.mjs",

@@ -260,6 +260,28 @@ export default async ({ mode }) => {
       },
     ];
 
+    // Dev web: só a rota do OPFS, sem o cache do Workbox, para guardar e servir
+    // arquivos como o PWA publicado. Fora do build, nada disso entra no pacote.
+    const devSwPath = `${process.env.VITE_BASE_URL ?? "/"}opfs-dev-sw.js`;
+    plugins.push({
+      name: "louvorja-dev-opfs-sw",
+      apply: "serve",
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url?.split("?")[0] !== devSwPath) return next();
+          res.setHeader("Content-Type", "text/javascript");
+          res.setHeader("Cache-Control", "no-cache");
+          res.end(
+            [
+              'self.addEventListener("install", () => self.skipWaiting());',
+              'self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));',
+              'importScripts("opfs-sw.js");',
+            ].join("\n")
+          );
+        });
+      },
+    });
+
     plugins.push(
       VitePWA({
         // Ativa o SW também para clientes legados. O documento só recarrega
@@ -345,6 +367,10 @@ export default async ({ mode }) => {
     // No Electron, base deve ser "./" para que assets relativos funcionem via file://
     // No web/PWA, usa VITE_BASE_URL ou "/" como padrão
     base: isDesktop ? "./" : (process.env.VITE_BASE_URL ?? "/"),
+
+    // Os plugins entram no hash das dependências pré-empacotadas: com uma pasta só,
+    // `npm run dev` e `electron:dev` se apagariam o cache a cada partida.
+    cacheDir: isDesktop ? "node_modules/.vite" : "node_modules/.vite-web",
 
     plugins,
 

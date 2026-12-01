@@ -3585,6 +3585,11 @@ O Service Worker (`public/opfs-sw.js`) serve `<base>__opfs/<pasta>/<id>/<arquivo
 com `Range`, `Content-Length` e MIME por extensão; é o que permite `<video>`
 fazer seek e PDF paginar sem `objectURL`. `Path.media()` reconhece `opfs:`.
 
+No `npm run dev`, que declara `VITE_TARGET=web`, o Vite serve `opfs-dev-sw.js`: um
+worker só com essa rota, sem o cache do Workbox, para o desenvolvimento guardar e
+servir arquivos como o PWA publicado (inclusive o reparo de vídeo). O Vite sem
+`web` declarado — o dos testes E2E — continua sem worker, com `blob:`.
+
 A migração dos Blobs antigos é automática depois do Service Worker assumir:
 copia para o OPFS, confere o tamanho, troca o registro e apaga `data`. O
 progresso aparece em **Processos em segundo plano**, com botão de cancelar;
