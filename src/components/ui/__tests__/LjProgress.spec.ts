@@ -121,6 +121,41 @@ describe("LjProgress", () => {
     expect(w.text()).toContain("90%");
   });
 
+  describe("com relógio de reprodução", () => {
+    const parado = { sampledAt: Date.now(), position: 60, playing: false, rate: 1 };
+
+    it("a barra ocupa a trilha e anda pela posição, não pela largura", () => {
+      const w = mountUi(LjProgress, { props: { value: 25, clock: parado, end: 240 } });
+      const fill = w.get(".lj-progress__bar");
+      expect(fill.classes()).toContain("lj-progress__bar--clock");
+      expect((fill.element as HTMLElement).style.width).toBe("");
+      // jsdom não tem Web Animations: a diretiva mostra a posição parada.
+      expect((fill.element as HTMLElement).style.transform).toBe("translateX(-75%)");
+    });
+
+    it("o leitor de tela lê a posição do relógio, não a reserva", () => {
+      const w = mountUi(LjProgress, { props: { value: 10, clock: parado, end: 240, showValue: true } });
+      expect(bar(w).attributes("aria-valuenow")).toBe("25");
+      expect(w.text()).toContain("25%");
+    });
+
+    it("sem trecho válido volta à largura de value", () => {
+      const w = mountUi(LjProgress, { props: { value: 25, clock: parado } });
+      const fill = w.get(".lj-progress__bar").element as HTMLElement;
+      expect(fill.style.width).toBe("25%");
+      expect(fill.style.transform).toBe("");
+    });
+
+    it("indeterminado vence o relógio", () => {
+      const w = mountUi(LjProgress, {
+        props: { value: 25, clock: parado, end: 240, indeterminate: true },
+      });
+      const fill = w.get(".lj-progress__bar");
+      expect(fill.classes()).not.toContain("lj-progress__bar--clock");
+      expect((fill.element as HTMLElement).style.transform).toBe("");
+    });
+  });
+
   it("volta a anunciar o valor ao sair do modo indeterminado", async () => {
     const w = mountUi(LjProgress, { props: { value: 55, indeterminate: true } });
     expect(bar(w).attributes("aria-valuenow")).toBeUndefined();

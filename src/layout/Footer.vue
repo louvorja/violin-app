@@ -252,12 +252,12 @@
       >
         <div class="player-gauge-buffer" :style="{ width: bufferPct + '%' }" />
         <div
+          v-playback-progress="gaugeProgress"
           class="player-gauge-fill"
           :class="{
             'player-gauge-fill--paused': isPaused,
             'player-gauge-fill--mute': isMute,
           }"
-          :style="{ width: progress + '%' }"
         />
       </div>
     </div>
@@ -279,6 +279,8 @@ import { ICONS } from "@/config/Icons";
 import Platform from "@/helpers/Platform";
 import { useFileProjection } from "@/composables/useFileProjection";
 import { usePlaylistPlayback } from "@/modules/musics/composables/usePlaylistPlayback";
+import { clockProgress } from "@/helpers/PlaybackClock";
+import { vPlaybackProgress } from "@/directives/playbackProgress";
 
 const dbVersion = ref(0);
 
@@ -362,6 +364,10 @@ const isPaused = computed(() => media.value?.config?.is_paused !== false);
 const isLoading = computed(() => !!media.value?.loading);
 const isMute = computed(() => Number(media.value?.config?.volume) <= 0);
 const progress = computed(() => Number(media.value?.config?.progress) || 0);
+const gaugeProgress = computed(
+  () =>
+    clockProgress(media.value?.config?.clock, 0, media.value?.config?.duration) ?? progress.value
+);
 const bufferPct = computed(() => Number(media.value?.config?.buffered) || 0);
 const currentTime = computed(() => media.value?.config?.current_time || 0);
 const duration = computed(() => media.value?.config?.duration || 0);
@@ -720,18 +726,14 @@ onMounted(loadDBVersion);
 
 .player-gauge-fill {
   position: absolute;
-  top: 0;
-  left: 0;
-  bottom: 0;
+  inset: 0;
   background: linear-gradient(180deg, var(--lj-ui-accent), var(--lj-ui-accent-press));
-  transition: width 0.1s linear;
   box-shadow: 0 0 8px var(--lj-gold-alpha-60);
 }
 
 .player-gauge-fill--paused {
   background: linear-gradient(180deg, var(--lj-ui-accent-hover), var(--lj-ui-accent));
   box-shadow: none;
-  transition: width 0.1s linear;
 }
 
 .player-gauge-fill--mute {

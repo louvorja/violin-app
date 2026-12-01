@@ -115,13 +115,15 @@ test("music progress stays inside the display when opened, repositioned and reop
       const bar = await projection.page.locator(".lj-slide__progress").boundingBox();
       expect(bar).not.toBeNull();
       expect(content).toEqual(display.bounds);
-      expect(content.x + bar.x).toBe(display.bounds.x);
+      // A linha ocupa a largura da tela e anda por translateX: a parte visível
+      // termina na borda direita da caixa, e o slide recorta o que sobra à esquerda.
+      expect(bar.width).toBe(display.bounds.width);
       expect(content.y + bar.y).toBe(display.bounds.y + display.bounds.height - bar.height);
       expect(content.y + bar.y + bar.height).toBe(display.bounds.y + display.bounds.height);
       await expect
         .poll(async () => {
           const currentBar = await projection.page.locator(".lj-slide__progress").boundingBox();
-          return currentBar.width / display.bounds.width;
+          return (currentBar.x + currentBar.width) / display.bounds.width;
         })
         .toBeCloseTo(0.64, 3);
     };

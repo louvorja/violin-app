@@ -4,6 +4,7 @@
       :slide="slide"
       :title="title"
       :progress="progress"
+      :progress-clock="progressClock"
       show-progress
       class="projection-fill"
     />
@@ -25,7 +26,8 @@ import Slide from "@/components/Slide.vue";
 import OverlayRenderer from "@/components/OverlayRenderer.vue";
 import LibrasOverlay from "@/views/LibrasOverlay.vue";
 
-const { slide, progress, title, slideIndex, totalSlides, sessionId } = useProjectionState();
+const { slide, progress, progressClock, title, slideIndex, totalSlides, sessionId } =
+  useProjectionState();
 
 useProjectionSlideKeys({ slideIndex, totalSlides, sessionId });
 

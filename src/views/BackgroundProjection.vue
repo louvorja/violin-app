@@ -186,6 +186,7 @@
               :slide="slide!!"
               :title="title"
               :progress="progress"
+              :progress-clock="progressClock"
               show-progress
               class="layer-slide"
             />
@@ -361,7 +362,7 @@ const fallbackStyle = computed(() =>
 
 /* ── Projection state ── */
 
-const { slide, title, progress, slideIndex } = useProjectionState();
+const { slide, title, progress, progressClock, slideIndex } = useProjectionState();
 
 const fileState = reactive<{ active: boolean; type: string; url: string; playback_id?: string }>({
   active: false,

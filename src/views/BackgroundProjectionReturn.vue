@@ -130,6 +130,7 @@
               :slide="slide!!"
               :title="title"
               :progress="progress"
+              :progress-clock="progressClock"
               show-progress
               progress-target="return"
               class="return-slide"
@@ -264,7 +265,7 @@ const fallbackStyle = computed(() =>
 
 /* ── Projection state (música, bíblia) ── */
 
-const { slide, title, progress } = useProjectionState();
+const { slide, title, progress, progressClock } = useProjectionState();
 
 /* ── File projection state ── */
 

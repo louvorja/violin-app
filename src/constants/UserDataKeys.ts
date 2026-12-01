@@ -132,6 +132,8 @@ export const KEYS = {
         VIDEO_SRC: `${MODULES_MEDIA_CONFIG}.video_src`,
         AUDIO_ONLY: `${MODULES_MEDIA_CONFIG}.audio_only`,
         BUFFERED: `${MODULES_MEDIA_CONFIG}.buffered`,
+        /** Relógio da reprodução (`PlaybackClock`), que move as barras de progresso. */
+        CLOCK: `${MODULES_MEDIA_CONFIG}.clock`,
         CURRENT_TIME: `${MODULES_MEDIA_CONFIG}.current_time`,
         DURATION: `${MODULES_MEDIA_CONFIG}.duration`,
         FULLSCREEN: `${MODULES_MEDIA_CONFIG}.fullscreen`,
@@ -145,6 +147,8 @@ export const KEYS = {
         PROGRESS: `${MODULES_MEDIA_CONFIG}.progress`,
         SLIDE_INDEX: `${MODULES_MEDIA_CONFIG}.slide_index`,
         SLIDE_PROGRESS: `${MODULES_MEDIA_CONFIG}.slide_progress`,
+        /** Trecho da faixa (`PlaybackSpan`) ocupado pelo slide atual. */
+        SLIDE_SPAN: `${MODULES_MEDIA_CONFIG}.slide_span`,
         SUBTITLE: `${MODULES_MEDIA_CONFIG}.subtitle`,
         TITLE: `${MODULES_MEDIA_CONFIG}.title`,
         TRACK: `${MODULES_MEDIA_CONFIG}.track`,

@@ -6,6 +6,7 @@ import { MusicPresentationCore } from "@/presentation/MusicPresentationCore";
 import { useSlides, type Slide } from "@/composables/useSlides";
 import $broadcast from "@/helpers/Broadcast";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
+import { IDLE_CLOCK, type PlaybackClock } from "@/helpers/PlaybackClock";
 
 const slides = useSlides();
 
@@ -30,7 +31,7 @@ describe("useSlides presentation snapshot", () => {
   it("waits for audio seek to commit, then independently derives the same slide", async () => {
     abrir(SUNG);
     const audio = {
-      currentTime: ref(0), duration: ref(40), progress: ref(0), seekTo: vi.fn(),
+      currentTime: ref(0), duration: ref(40), progress: ref(0), clock: ref(IDLE_CLOCK), seekTo: vi.fn(),
     };
     slides.bindAudio(audio as unknown as AudioPlayback);
     slides.goToSlide(2);
@@ -50,7 +51,7 @@ describe("useSlides presentation snapshot", () => {
   it("retries a transient snapshot publication failure without retrying on every clock tick", async () => {
     abrir(SUNG);
     const audio = {
-      currentTime: ref(0), duration: ref(40), progress: ref(0), seekTo: vi.fn(),
+      currentTime: ref(0), duration: ref(40), progress: ref(0), clock: ref(IDLE_CLOCK), seekTo: vi.fn(),
     };
     const originalSend = $broadcast.send.bind($broadcast);
     let now = Date.now();
@@ -215,7 +216,7 @@ describe("useSlides com slide sem horário", () => {
   function tocar() {
     abrir(COM_BRANCO);
     const audio = {
-      currentTime: ref(0), duration: ref(50), progress: ref(0), seekTo: vi.fn(),
+      currentTime: ref(0), duration: ref(50), progress: ref(0), clock: ref(IDLE_CLOCK), seekTo: vi.fn(),
     };
     slides.bindAudio(audio as unknown as AudioPlayback);
     return audio;
@@ -249,7 +250,7 @@ describe("useSlides com slide sem horário", () => {
   it("sem marcado adiante, avançar não mexe no áudio", async () => {
     abrir([0, 10, 20, 0]);
     const audio = {
-      currentTime: ref(25), duration: ref(50), progress: ref(0), seekTo: vi.fn(),
+      currentTime: ref(25), duration: ref(50), progress: ref(0), clock: ref(IDLE_CLOCK), seekTo: vi.fn(),
     };
     slides.bindAudio(audio as unknown as AudioPlayback);
     audio.currentTime.value = 26;
@@ -263,7 +264,7 @@ describe("useSlides com slide sem horário", () => {
   it("música sem horários depois da capa avança pelo operador, sem mexer no áudio", async () => {
     abrir([0, 0, 0]);
     const audio = {
-      currentTime: ref(0), duration: ref(50), progress: ref(0), seekTo: vi.fn(),
+      currentTime: ref(0), duration: ref(50), progress: ref(0), clock: ref(IDLE_CLOCK), seekTo: vi.fn(),
     };
     slides.bindAudio(audio as unknown as AudioPlayback);
     audio.currentTime.value = 5;
@@ -403,5 +404,91 @@ describe("useSlides e o pedido de troca de slide entre janelas", () => {
       index: 2, presentation_session: slides.presentationSnapshot()?.sessionId,
     });
     expect(slides.slideIndex.value).toBe(2);
+  });
+});
+
+describe("useSlides publica o relógio para as barras das outras janelas", () => {
+  beforeEach(() => slides.reset());
+
+  function progressSends(send: { mock: { calls: unknown[][] } }): Record<string, unknown>[] {
+    return send.mock.calls
+      .filter(([type]) => type === BROADCAST_TYPE.SLIDE_PROGRESS)
+      .map(([, payload]) => payload as Record<string, unknown>);
+  }
+
+  it("a troca de slide leva relógio, duração e trecho; a leitura do tempo não envia nada", async () => {
+    abrir(SUNG, "song");
+    const playing: PlaybackClock = { sampledAt: Date.now(), position: 12, playing: true, rate: 1 };
+    const audio = {
+      currentTime: ref(0), duration: ref(40), progress: ref(0), clock: ref(playing), seekTo: vi.fn(),
+    };
+    const send = vi.spyOn($broadcast, "send");
+    try {
+      slides.bindAudio(audio as unknown as AudioPlayback);
+      audio.currentTime.value = 12;
+      await nextTick();
+      expect(progressSends(send).at(-1)).toMatchObject({
+        slide_index: 1, playback_id: "song", clock: playing, duration: 40, slide_start: 10, slide_end: 20,
+      });
+      expect(slides.slideSpan.value).toEqual({ start: 10, end: 20 });
+
+      const before = progressSends(send).length;
+      for (const t of [12.1, 12.2, 12.3, 12.4, 12.5]) {
+        audio.currentTime.value = t;
+        await nextTick();
+      }
+      expect(progressSends(send)).toHaveLength(before);
+    } finally {
+      send.mockRestore();
+      slides.reset();
+    }
+  });
+
+  it("pausa, retomada ou salto do relógio reenviam na hora, na revisão vigente", async () => {
+    abrir(SUNG, "song");
+    const audio = {
+      currentTime: ref(12), duration: ref(40), progress: ref(0),
+      clock: ref<PlaybackClock>({ sampledAt: Date.now(), position: 12, playing: true, rate: 1 }),
+      seekTo: vi.fn(),
+    };
+    slides.bindAudio(audio as unknown as AudioPlayback);
+    audio.currentTime.value = 12.1;
+    await nextTick();
+    const revision = (
+      $broadcast.getLastPayload(BROADCAST_TYPE.MUSIC_PRESENTATION_SNAPSHOT) as { selectionRevision: number }
+    ).selectionRevision;
+    const send = vi.spyOn($broadcast, "send");
+    try {
+      const paused: PlaybackClock = { sampledAt: Date.now(), position: 13, playing: false, rate: 1 };
+      audio.clock.value = paused;
+      await nextTick();
+      const sent = progressSends(send);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ clock: paused, slide_index: 1, presentation_revision: revision });
+    } finally {
+      send.mockRestore();
+      slides.reset();
+    }
+  });
+
+  it("sem marcações, ainda publica o relógio da faixa, sem trecho de slide", async () => {
+    abrir([0, 0, 0], "song");
+    const audio = {
+      currentTime: ref(0), duration: ref(50), progress: ref(0), clock: ref(IDLE_CLOCK), seekTo: vi.fn(),
+    };
+    slides.bindAudio(audio as unknown as AudioPlayback);
+    slides.goToSlide(1);
+    const send = vi.spyOn($broadcast, "send");
+    try {
+      const playing: PlaybackClock = { sampledAt: Date.now(), position: 3, playing: true, rate: 1 };
+      audio.clock.value = playing;
+      await nextTick();
+      const [sent] = progressSends(send);
+      expect(sent).toMatchObject({ clock: playing, duration: 50 });
+      expect(sent).not.toHaveProperty("slide_start");
+    } finally {
+      send.mockRestore();
+      slides.reset();
+    }
   });
 });

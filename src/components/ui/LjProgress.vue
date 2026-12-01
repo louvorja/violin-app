@@ -2,20 +2,24 @@
   <div class="lj-progress">
     <div v-if="label || showValue" class="lj-progress__header">
       <span v-if="label" class="lj-progress__label">{{ label }}</span>
-      <span v-if="showValue && !indeterminate" class="lj-progress__value">{{ rounded }}%</span>
+      <span v-if="showValue && !indeterminate" class="lj-progress__value">{{ percentNow() }}%</span>
     </div>
     <div
       class="lj-progress__track"
       role="progressbar"
-      :aria-valuenow="indeterminate ? undefined : rounded"
+      :aria-valuenow="indeterminate ? undefined : percentNow()"
       aria-valuemin="0"
       aria-valuemax="100"
       :style="{ height: `${height}px` }"
     >
       <div
+        v-playback-progress="playback"
         class="lj-progress__bar"
-        :class="{ 'lj-progress__bar--indeterminate': indeterminate }"
-        :style="indeterminate ? undefined : { width: `${rounded}%` }"
+        :class="{
+          'lj-progress__bar--indeterminate': indeterminate,
+          'lj-progress__bar--clock': !!playback,
+        }"
+        :style="indeterminate || playback ? undefined : { width: `${rounded}%` }"
       />
     </div>
   </div>
@@ -23,6 +27,8 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { clockPosition, clockProgress, type PlaybackClock } from "@/helpers/PlaybackClock";
+import { vPlaybackProgress } from "@/directives/playbackProgress";
 
 const props = withDefaults(
   defineProps<{
@@ -31,11 +37,31 @@ const props = withDefaults(
     showValue?: boolean;
     indeterminate?: boolean;
     height?: number;
+    /**
+     * Reprodução: a barra percorre `start..end` (segundos) seguindo o relógio,
+     * sozinha, a cada quadro, e `value` fica só como reserva para quando o
+     * relógio faltar. Quem não passa `value` também não re-renderiza a cada
+     * leitura do tempo.
+     */
+    clock?: PlaybackClock | null;
+    start?: number;
+    end?: number;
   }>(),
-  { value: 0, height: 6 }
+  { value: 0, height: 6, clock: null, start: 0, end: 0 }
 );
 
 const rounded = computed(() => Math.max(0, Math.min(100, Math.round(props.value))));
+const playback = computed(() =>
+  props.indeterminate ? null : clockProgress(props.clock, props.start, props.end)
+);
+
+// Função, não computed: a posição do relógio depende da hora, que não é reativa.
+function percentNow(): number {
+  const p = playback.value;
+  if (!p) return rounded.value;
+  const fraction = (clockPosition(p.clock) - p.start) / (p.end - p.start);
+  return Math.max(0, Math.min(100, Math.round(fraction * 100)));
+}
 </script>
 
 <style scoped>
@@ -70,6 +96,11 @@ const rounded = computed(() => Math.max(0, Math.min(100, Math.round(props.value)
   background: var(--lj-ui-accent);
   border-radius: inherit;
   transition: width var(--lj-transition-normal);
+}
+
+.lj-progress__bar--clock {
+  width: 100%;
+  transition: none;
 }
 
 .lj-progress__bar--indeterminate {

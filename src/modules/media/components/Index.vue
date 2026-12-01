@@ -109,7 +109,9 @@
                 v-if="config.audio != '' && config.slide_index == index"
                 class="media-slide__progress"
                 :class="{ 'media-slide__progress--paused': config.is_paused }"
-                :value="config.slide_progress"
+                :clock="config.clock"
+                :start="config.slide_span?.start"
+                :end="config.slide_span?.end"
                 :indeterminate="loading"
                 :height="5"
               />

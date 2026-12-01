@@ -1,7 +1,13 @@
-import { ref, getCurrentScope, onScopeDispose, type Ref } from "vue";
+import { ref, shallowRef, getCurrentScope, onScopeDispose, type Ref } from "vue";
 import { detachMediaSource as _detachSource } from "@/helpers/Dom";
 import Telemetry from "@/helpers/Telemetry";
 import { mediaElementDetails, mediaDiagnosticMessage } from "@/helpers/MediaDiagnostics";
+import {
+  IDLE_CLOCK,
+  clockPosition,
+  nextPlaybackClock,
+  type PlaybackClock,
+} from "@/helpers/PlaybackClock";
 
 type TimeCallback = (currentTime: number, duration: number) => void;
 export type MediaElementKind = "audio" | "video";
@@ -29,6 +35,10 @@ export interface AudioPlayback {
   buffered: Ref<number>;
   isPaused: Ref<boolean>;
   isFading: Ref<boolean>;
+  /** Relógio da reprodução; muda só quando ela pausa, volta, salta ou se desvia. */
+  clock: Readonly<Ref<PlaybackClock>>;
+  /** Relógio de uma mídia que toca fora deste elemento (o YouTube em outra janela). */
+  setExternalClock: (sample: PlaybackClock) => void;
   getElement: () => HTMLMediaElement;
   /** Troca o elemento de mídia usado pelo player sem perder o estado reativo. */
   setElementKind: (kind: MediaElementKind) => HTMLMediaElement;
@@ -74,6 +84,7 @@ function _create(): AudioPlayback {
   const isPaused = ref(true);
   const isFading = ref(false);
   const isLazy = ref(false);
+  const clock = shallowRef<PlaybackClock>(IDLE_CLOCK);
 
   let _el: HTMLMediaElement | null = null;
   let _elementKind: MediaElementKind = "audio";
@@ -114,6 +125,17 @@ function _create(): AudioPlayback {
   // seis vezes além do que qualquer consumidor consegue exibir, justamente no
   // renderer do operador durante a apresentação.
   const PLAYBACK_CLOCK_INTERVAL_MS = 100;
+  // Tocando sem o tempo andar por mais que isso é travamento, mesmo sem `waiting`.
+  // Também segura a barra no play() até o som sair de fato.
+  const CLOCK_STALL_MS = 250;
+  const CLOCK_EVENTS = ["play", "playing", "pause", "waiting", "seeking", "seeked", "ratechange", "ended"];
+  const CLOCK_START_EVENTS = new Set(["play", "playing", "seeked"]);
+  // Depois de um desses, o som volta em algumas dezenas de ms: conferir a cada
+  // quadro solta a barra no instante certo, em vez de no próximo tique (100 ms).
+  const CLOCK_START_WATCH_MS = 1000;
+  let _clockSeenTime = Number.NaN;
+  let _clockSeenAt = 0;
+  let _clockStartFrame = 0;
 
   // Só a extensão: o suficiente para separar formato sem suporte de arquivo bloqueado.
   function _srcExtension(el: HTMLMediaElement): string | undefined {
@@ -396,6 +418,58 @@ function _create(): AudioPlayback {
     _clockStalled = false;
   }
 
+  function _publishClock(sample: PlaybackClock): void {
+    const next = nextPlaybackClock(clock.value, sample);
+    if (next !== clock.value) clock.value = next;
+  }
+
+  /** Só anda o que o relógio do elemento confirma andando. */
+  function _syncClock(): void {
+    const el = _el;
+    if (!el) return;
+    const now = Date.now();
+    const position = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+    if (position !== _clockSeenTime) {
+      _clockSeenTime = position;
+      _clockSeenAt = now;
+    }
+    // Chegar ao alvo de uma busca não é andar: o som só retoma um pouco depois,
+    // e a barra que saísse já teria de voltar.
+    if (el.seeking) _clockSeenAt = 0;
+    const rate = Number.isFinite(el.playbackRate) && el.playbackRate > 0 ? el.playbackRate : 1;
+    const playing =
+      !el.paused &&
+      !el.ended &&
+      !el.seeking &&
+      el.readyState >= 3 &&
+      now - _clockSeenAt < CLOCK_STALL_MS;
+    _publishClock({ sampledAt: now, position, playing, rate });
+  }
+
+  function _stopClockStartWatch(): void {
+    if (_clockStartFrame) cancelAnimationFrame(_clockStartFrame);
+    _clockStartFrame = 0;
+  }
+
+  function _watchClockStart(): void {
+    if (_clockStartFrame || typeof requestAnimationFrame !== "function") return;
+    const until = Date.now() + CLOCK_START_WATCH_MS;
+    const step = (): void => {
+      _clockStartFrame = 0;
+      _syncClock();
+      const el = _el;
+      if (el && !el.paused && !clock.value.playing && Date.now() < until) {
+        _clockStartFrame = requestAnimationFrame(step);
+      }
+    };
+    _clockStartFrame = requestAnimationFrame(step);
+  }
+
+  function _onClockEvent(event: Event): void {
+    _syncClock();
+    if (CLOCK_START_EVENTS.has(event.type)) _watchClockStart();
+  }
+
   function _syncTime(): void {
     if (!_el) return;
     const ct = isNaN(_el.currentTime) || !isFinite(_el.currentTime) ? 0 : _el.currentTime;
@@ -411,6 +485,7 @@ function _create(): AudioPlayback {
       buffered.value = b.length > 0 ? (b.end(0) / _el.duration) * 100 : 0;
     }
     for (const cb of _timeCallbacks) cb(ct, d);
+    _syncClock();
     if (ct !== _lastProgressTime) {
       if (_clockStalled) {
         _clockStalled = false;
@@ -459,6 +534,7 @@ function _create(): AudioPlayback {
     el.addEventListener("timeupdate", _syncTime);
     el.addEventListener("progress", _syncTime);
     el.addEventListener("loadedmetadata", _syncTime);
+    for (const eventName of CLOCK_EVENTS) el.addEventListener(eventName, _onClockEvent);
     for (const eventName of [
       "loadstart",
       "loadedmetadata",
@@ -486,6 +562,7 @@ function _create(): AudioPlayback {
     el.removeEventListener("timeupdate", _syncTime);
     el.removeEventListener("progress", _syncTime);
     el.removeEventListener("loadedmetadata", _syncTime);
+    for (const eventName of CLOCK_EVENTS) el.removeEventListener(eventName, _onClockEvent);
     for (const eventName of [
       "loadstart",
       "loadedmetadata",
@@ -764,6 +841,7 @@ function _create(): AudioPlayback {
       promover();
       next.pause();
       isPaused.value = true;
+      _syncClock();
       return Promise.resolve();
     }
 
@@ -778,6 +856,8 @@ function _create(): AudioPlayback {
         _startClock();
         _startWatchdog();
       } else _stopClock();
+      _syncClock();
+      if (_playing) _watchClockStart();
     };
     let p: Promise<void> | undefined;
     try {
@@ -891,6 +971,7 @@ function _create(): AudioPlayback {
     isPaused.value = true;
     const el = getElement();
     el.pause();
+    _syncClock();
     if (callback) callback();
   }
 
@@ -904,6 +985,13 @@ function _create(): AudioPlayback {
       _detachSource(_el);
     }
     isPaused.value = true;
+    const stoppedAt = Date.now();
+    _publishClock({
+      ...clock.value,
+      position: clockPosition(clock.value, stoppedAt),
+      sampledAt: stoppedAt,
+      playing: false,
+    });
     if (callback) callback();
   }
 
@@ -927,6 +1015,7 @@ function _create(): AudioPlayback {
     // `timeupdate`/tick do relógio (~100 ms).
     currentTime.value = target;
     progress.value = d <= 0 ? 0 : (target / d) * 100;
+    _syncClock();
   }
 
   function advanceTime(delta: number): void {
@@ -996,6 +1085,10 @@ function _create(): AudioPlayback {
     isPaused.value = true;
     isFading.value = false;
     isLazy.value = false;
+    _stopClockStartWatch();
+    clock.value = IDLE_CLOCK;
+    _clockSeenTime = Number.NaN;
+    _clockSeenAt = 0;
     _telemetryContext = null;
     _listenedSeconds = 0;
     _lastListenedTime = 0;
@@ -1015,6 +1108,7 @@ function _create(): AudioPlayback {
   function cleanup(): void {
     _invalidatePlayback();
     _stopClock();
+    _stopClockStartWatch();
     if (_el) {
       _unlisten(_el);
       _descartar(_el);
@@ -1030,6 +1124,8 @@ function _create(): AudioPlayback {
     buffered,
     isPaused,
     isFading,
+    clock,
+    setExternalClock: _publishClock,
     getElement,
     setElementKind,
     setTelemetryContext: (context) => {

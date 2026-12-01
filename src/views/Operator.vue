@@ -85,14 +85,14 @@
     </div>
 
     <div v-if="!stageActive" class="op-progress-bar">
-      <div class="op-progress-fill" :style="{ width: progress + '%' }" />
+      <div v-playback-progress="progressClock ?? progress" class="op-progress-fill" />
     </div>
   </div>
 </template>
 
 <script setup>
 import { slideMainText } from "@/helpers/SlideText";
-import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, shallowRef, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
 import $broadcast from "@/helpers/Broadcast";
 import { useBroadcastListener } from "@/composables/useBroadcastListener";
@@ -109,6 +109,8 @@ import { recoverVideo } from "@/helpers/VideoResilience";
 import { useYouTubeEmbed } from "@/composables/useYouTubeEmbed";
 import { VideoStateGate } from "@/helpers/VideoStateVersion";
 import { readMusicPresentationPacket } from "@/presentation/MusicPresentationPacket";
+import { clockProgress, readSlideProgressClock } from "@/helpers/PlaybackClock";
+import { vPlaybackProgress } from "@/directives/playbackProgress";
 
 const { t } = useI18n();
 const root = ref(null);
@@ -125,6 +127,15 @@ function imageUrl(value) {
 const currentIndex = ref(0);
 const title = ref("");
 const progress = ref(0);
+// A barra segue o relógio da faixa que a janela principal publica por SLIDE_PROGRESS.
+const playbackClock = shallowRef(null);
+const playbackDuration = ref(0);
+let musicPlaybackId;
+function clearClock() {
+  playbackClock.value = null;
+  playbackDuration.value = 0;
+}
+const progressClock = computed(() => clockProgress(playbackClock.value, 0, playbackDuration.value));
 let canonicalSelection = null;
 let pendingSessionSlides = null;
 const retiredCanonicalSessions = new Set();
@@ -187,6 +198,7 @@ function activateYoutube(payload) {
   videoFailed.value = false;
   slides.value = [];
   progress.value = 0;
+  clearClock();
   title.value = payload.title || "";
   youtube.value = { url: payload.url, playbackId: payload.playback_id, title: title.value };
 }
@@ -210,6 +222,7 @@ async function activateVideo(payload) {
   videoFailed.value = false;
   slides.value = [];
   progress.value = 0;
+  clearClock();
   revokeVideoObjectUrl();
 
   let url = typeof payload?.url === "string" ? payload.url : "";
@@ -379,6 +392,7 @@ useBroadcastListener(BROADCAST_TYPE.FILE_PROJECTION, (payload) => {
     videoFailed.value = false;
     slides.value = [];
     progress.value = 0;
+    clearClock();
     title.value = payload?.title || "";
   }
 });
@@ -409,6 +423,7 @@ useBroadcastListener(BROADCAST_TYPE.MEDIA_CLOSE, () => {
   currentIndex.value = 0;
   title.value = "";
   progress.value = 0;
+  clearClock();
   videoActivation++;
   videoStateGate.clear();
   latestVideoState = null;
@@ -444,12 +459,15 @@ useBroadcastListener(BROADCAST_TYPE.MUSIC_PRESENTATION_SNAPSHOT, (payload) => {
     currentIndex.value = slideIndex;
     title.value = currentTitle;
     progress.value = packet.progress;
+    if (packet.playbackId !== musicPlaybackId) clearClock();
+    musicPlaybackId = packet.playbackId;
   } else {
     pendingSessionSlides = null;
     slides.value = [];
     currentIndex.value = 0;
     title.value = "";
     progress.value = 0;
+    clearClock();
     retireCanonical(sessionId);
     canonicalSelection = null;
   }
@@ -468,7 +486,21 @@ useBroadcastListener(BROADCAST_TYPE.SLIDE_CHANGE, (payload) => {
   slides.value = [];
   currentIndex.value = payload.slide_index ?? 0;
   progress.value = payload.progress ?? 0;
+  clearClock();
   title.value = payload.title || "";
+});
+
+useBroadcastListener(BROADCAST_TYPE.SLIDE_PROGRESS, (payload) => {
+  if (
+    !canonicalSelection ||
+    payload?.playback_id !== musicPlaybackId ||
+    payload?.presentation_revision !== canonicalSelection.selectionRevision
+  )
+    return;
+  const received = readSlideProgressClock(payload);
+  if (!received) return;
+  playbackClock.value = received.clock;
+  playbackDuration.value = received.duration;
 });
 
 // Scroll para o card ativo após qualquer mudança de currentIndex originada
@@ -762,12 +794,12 @@ body {
 }
 .op-progress-bar {
   height: 3px;
+  overflow: hidden;
   background: #353535;
   flex-shrink: 0;
 }
 .op-progress-fill {
   height: 100%;
   background: #efb400;
-  transition: width 0.5s linear;
 }
 </style>

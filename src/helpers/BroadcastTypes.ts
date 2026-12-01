@@ -14,6 +14,8 @@
  * @category helper-puro — Só tipos e constantes; sem APIs Vue.
  */
 
+import type { PlaybackClock } from "@/helpers/PlaybackClock";
+
 export const BROADCAST_TYPE = Object.freeze({
   // ─── Cross-window ────────────────────────────────────────────────────────
 
@@ -24,9 +26,10 @@ export const BROADCAST_TYPE = Object.freeze({
   MUSIC_PRESENTATION_SNAPSHOT: "music_presentation_snapshot",
   REQUEST_MUSIC_PRESENTATION_SNAPSHOT: "request_music_presentation_snapshot",
 
-  /** Atualização contínua (0-100) do progresso do SLIDE atual.
-   *  Emitido durante playback (throttle) e recebido por: ProjectionReturn (barra de progresso).
-   *  Payload: { slide_index, slide_progress } */
+  /** Relógio da faixa e trecho do slide atual, para as barras de progresso das
+   *  janelas de projeção, retorno e operador andarem sozinhas. Emitido a cada
+   *  troca de slide e quando o relógio muda (pausa, retomada, salto).
+   *  Payload: SlideProgressPayload */
   SLIDE_PROGRESS: "slide_progress",
 
   /** Deck completo para Operator/controle remoto, correlacionado por
@@ -305,11 +308,17 @@ export interface SlideChangePayload {
 
 export interface SlideProgressPayload {
   slide_index: number;
-  /** 0-100. */
+  /** 0-100, no instante do envio. */
   slide_progress: number;
   playback_id?: string;
   /** Revision of the slide selection this progress belongs to. */
   presentation_revision?: number;
+  clock?: PlaybackClock;
+  /** Duração da faixa, em segundos. */
+  duration?: number;
+  /** Trecho da faixa ocupado pelo slide, em segundos; ausente sem marcações. */
+  slide_start?: number;
+  slide_end?: number;
 }
 
 export interface SlidesDataPayload {

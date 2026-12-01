@@ -148,6 +148,19 @@
             <LjProgress :value="progress" label="Baixando coletânea" show-value />
             <div style="height: 12px" />
             <LjProgress indeterminate label="Verificando integridade" />
+            <div style="height: 12px" />
+            <!-- Reprodução: a barra segue o relógio sozinha; só pausa e retomada a reposicionam. -->
+            <div class="cat__row" style="flex-wrap: nowrap">
+              <LjButton
+                size="sm"
+                variant="ghost"
+                icon-only
+                :icon="demoClock.playing ? ICONS.PLAYER.PAUSE : ICONS.PLAYER.PLAY"
+                :title="demoClock.playing ? 'Pausar' : 'Tocar'"
+                @click="toggleDemoClock"
+              />
+              <LjProgress :clock="demoClock" :end="DEMO_CLOCK_SPAN_S" label="Reprodução" />
+            </div>
           </LjCard>
 
           <LjCard title="Carregando">
@@ -505,10 +518,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, ref, shallowRef } from "vue";
 import { useAppTheme } from "@/composables/useAppTheme";
 import { ICONS } from "@/config/Icons";
 import Strings from "@/helpers/Strings";
+import { clockPosition, type PlaybackClock } from "@/helpers/PlaybackClock";
 import { COLOR_THEMES } from "@/config/Theme";
 import { DEFAULT_THEME_ID, isThemeId, type ThemeId } from "@/config/Themes";
 import {
@@ -612,6 +626,18 @@ const demoColorPresets = [
   "#E91E63",
 ];
 const progress = ref(38);
+const DEMO_CLOCK_SPAN_S = 20;
+const demoClock = shallowRef<PlaybackClock>({
+  sampledAt: Date.now(),
+  position: 0,
+  playing: true,
+  rate: 1,
+});
+function toggleDemoClock(): void {
+  const now = Date.now();
+  const position = Math.min(clockPosition(demoClock.value, now), DEMO_CLOCK_SPAN_S);
+  demoClock.value = { sampledAt: now, position, playing: !demoClock.value.playing, rate: 1 };
+}
 const demoTheme = ref<string>(COLOR_THEMES.DEFAULT);
 const demoFont = ref("DIN Condensed Bold");
 const demoSong = ref(songItems[0]);
@@ -676,6 +702,9 @@ onMounted(() => {
   // Progresso animado só para a barra não parecer congelada na inspeção visual
   setInterval(() => {
     progress.value = progress.value >= 100 ? 0 : progress.value + 2;
+    if (clockPosition(demoClock.value) >= DEMO_CLOCK_SPAN_S) {
+      demoClock.value = { sampledAt: Date.now(), position: 0, playing: true, rate: 1 };
+    }
   }, 400);
 });
 </script>

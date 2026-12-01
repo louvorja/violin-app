@@ -1520,6 +1520,20 @@ watch(
   },
   { flush: "sync" }
 );
+watch(
+  _slides.slideSpan,
+  (span) => {
+    $appdata.set(KEYS.MODULES.MEDIA.CONFIG.SLIDE_SPAN, span);
+  },
+  { flush: "sync" }
+);
+watch(
+  _audio.clock,
+  (clock) => {
+    $appdata.set(KEYS.MODULES.MEDIA.CONFIG.CLOCK, clock);
+  },
+  { flush: "sync" }
+);
 
 // Throttle para evitar sobrecarga de broadcasts de sincronia de vídeo
 let _lastVideoSync = 0;
@@ -3273,6 +3287,13 @@ const _self = {
         typeof p.currentTime === "number" ? p.currentTime : _audio.currentTime.value;
       _audio.duration.value = typeof p.duration === "number" ? p.duration : _audio.duration.value;
       _audio.isPaused.value = typeof p.isPaused === "boolean" ? p.isPaused : _audio.isPaused.value;
+      // PlayerState 1 é tocando; carregando (3) a barra espera junto com o vídeo.
+      _audio.setExternalClock({
+        sampledAt: p.sampledAt as number,
+        position: _audio.currentTime.value,
+        playing: !_audio.isPaused.value && (typeof p.state !== "number" || p.state === 1),
+        rate: 1,
+      });
       _audio.progress.value =
         _audio.duration.value > 0 ? (_audio.currentTime.value / _audio.duration.value) * 100 : 0;
 
