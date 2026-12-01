@@ -83,7 +83,9 @@
     "save_error": "No se pudo guardar el slide.",
     "no_audio": "Sin audio adjunto",
     "untitled": "Nueva canción",
-    "discard_changes": "¿Descartar cambios sin guardar?"
+    "discard_changes": "¿Descartar cambios sin guardar?",
+    "export_no_playback": "El playback de esta canción no está disponible.",
+    "export_no_audio": "El audio cantado de esta canción no está disponible."
   },
   "positions": {
     "1": "Sup. Izq.",

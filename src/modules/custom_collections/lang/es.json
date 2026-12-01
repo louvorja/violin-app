@@ -40,6 +40,9 @@
     "import_paired": ", {paired} con cantado y playback",
     "import_failed": ", {fail} fallo(s)",
     "import_unmatched_playback": ". {unmatched} playback con diapositivas distintas del cantado entró (entraron) como canción aparte",
-    "import_without_media": ". {loose} vino (vinieron) de archivo .lja, sin audio ni imágenes"
+    "import_without_media": ". {loose} vino (vinieron) de archivo .lja, sin audio ni imágenes",
+    "export_no_playback": "El playback de esta canción no está disponible.",
+    "export_no_audio": "El audio cantado de esta canción no está disponible.",
+    "export_error": "No fue posible exportar el .slja."
   }
 }

@@ -87,7 +87,19 @@
       "added_to_playlist": "Canción agregada a la playlist",
       "execute": "Ejecutar",
       "file_sing": "Archivo Cantado",
-      "file_playback": "Archivo Playback"
+      "file_playback": "Archivo Playback",
+      "export_slja": "Exportar .slja",
+      "export_hint": "Elige qué audio va en el paquete:",
+      "export_sung": "Cantado",
+      "export_playback": "Playback",
+      "export_lyrics": "Solo letra",
+      "export_both": "Cantado + playback",
+      "export_running": "Armando el paquete .slja…",
+      "export_done": "Paquete .slja exportado.",
+      "export_missing_image": "Paquete exportado sin la imagen de fondo (falló la descarga).",
+      "export_failed": "No fue posible exportar el .slja.",
+      "export_no_playback": "El playback de esta canción no está disponible.",
+      "export_no_audio": "El audio cantado de esta canción no está disponible."
     },
     "color_picker": {
       "presets": "Colores",

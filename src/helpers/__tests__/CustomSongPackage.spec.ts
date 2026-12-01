@@ -162,15 +162,49 @@ describe("exportação", () => {
     expect((await reopen(files[0].blob)).audioName).toBe("hino-pb.mp3");
   });
 
+  it("unificado falha quando o playback foi perdido, em vez de exportar só o cantado", async () => {
+    const song = await songWithBothTracks();
+    await expect(
+      buildSongPackages(
+        { ...song, playback_token: "lib://audio/apagado.mp3" },
+        "Hino Novo",
+        { mode: "unified" }
+      )
+    ).rejects.toThrow("no_playback");
+  });
+
+  it("unificado falha quando o cantado foi perdido", async () => {
+    const song = await songWithBothTracks();
+    await expect(
+      buildSongPackages(
+        { ...song, audio_token: "lib://audio/apagado.mp3" },
+        "Hino Novo",
+        { mode: "unified" }
+      )
+    ).rejects.toThrow("no_audio");
+  });
+
   it("sem áudio nenhum sai o pacote só de slides", async () => {
     const song = await songWithBothTracks();
     const files = await buildSongPackages({
       ...song,
       audio_token: "",
-      playback_token: "lib://audio/apagado.mp3",
+      audio_name: "",
+      playback_token: "",
+      playback_name: "",
     });
     expect(files.map((f) => f.fileName)).toEqual(["Hino Novo.slja"]);
     expect((await reopen(files[0].blob)).audio).toBeNull();
+  });
+
+  it("falha quando a faixa pedida foi perdida, em vez de exportar sem áudio", async () => {
+    const song = await songWithBothTracks();
+    await expect(
+      buildSongPackages({ ...song, playback_token: "lib://audio/apagado.mp3" })
+    ).rejects.toThrow("no_playback");
+    await expect(
+      buildSongPackages({ ...song, audio_token: "lib://audio/apagado.mp3" })
+    ).rejects.toThrow("no_audio");
   });
 
   it("troca no nome do arquivo o que o sistema de arquivos recusa", async () => {

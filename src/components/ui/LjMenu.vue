@@ -29,9 +29,11 @@ export type { LjMenuItem } from "./types";
  * Menu ancorado num gatilho (botão). Para o menu do botão direito no mesmo
  * elemento, use `LjContextMenu` — os itens são idênticos.
  *
+ * Aceita `v-model:open` para menus abertos por código (ex.: botão direito numa
+ * linha de tabela); sem o modelo, o estado é interno, como sempre foi.
+ *
  * @category ui-kit — Reka UI; o conteúdo vai para um portal.
  */
-import { ref } from "vue";
 import {
   DropdownMenuContent,
   DropdownMenuPortal,
@@ -52,5 +54,5 @@ withDefaults(
   { items: () => [], side: "bottom", align: "start", lazyContent: false }
 );
 
-const open = ref(false);
+const open = defineModel<boolean>("open", { default: false });
 </script>
