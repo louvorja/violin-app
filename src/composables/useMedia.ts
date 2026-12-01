@@ -1632,6 +1632,16 @@ function _buildSlidesFrom(data: Music): Slide[] {
   ];
 }
 
+/**
+ * Slides de uma música do acervo como a projeção os monta (capa + letra).
+ *
+ * Exportado para a exportação .slja: o pacote tem que sair exatamente com os
+ * slides que o operador vê no telão.
+ */
+export function buildSlidesFrom(data: Music): Slide[] {
+  return _buildSlidesFrom(data);
+}
+
 /** Marcações de troca de slide da faixa pedida — cantada e playback têm as suas. */
 function _timesFor(slides: Slide[], mode: string): number[] {
   if (mode !== MusicActionEnum.AUDIO && mode !== MusicActionEnum.INSTRUMENTAL) return [];

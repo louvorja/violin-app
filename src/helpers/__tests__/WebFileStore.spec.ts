@@ -42,6 +42,7 @@ import {
   IMAGE_CACHE,
   requestPersistence,
   readDownloadedAudio,
+  readDownloadedMedia,
   migrateLegacyMediaKeys,
   webDownload,
   webStorage,
@@ -172,6 +173,36 @@ describe("WebFileStore", () => {
     expect(await readDownloadedAudio(url(files[0].remote))).toBeNull();
     stores.get(AUDIO_CACHE)!.items.set(url(files[0].remote), new Response(""));
     await expect(readDownloadedAudio(url(files[0].remote))).rejects.toThrow("salvo está vazio");
+  });
+
+  it("entrega os bytes de uma imagem baixada para a exportação, sem rede", async () => {
+    const remote = "/covers/1.jpg";
+    const images = new FakeCache();
+    stores.set(IMAGE_CACHE, images);
+    images.items.set(url(remote), new Response("image-bytes"));
+
+    expect(await (await readDownloadedMedia(url(remote)))!.text()).toBe("image-bytes");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("recusa cópia opaca ou vazia e deixa o chamador ir à rede", async () => {
+    const remote = "/covers/1.jpg";
+    const images = new FakeCache();
+    stores.set(IMAGE_CACHE, images);
+    const opaque = {
+      type: "opaque",
+      status: 0,
+      body: null,
+      bodyUsed: false,
+      clone() {
+        return this;
+      },
+    } as unknown as Response;
+    images.items.set(url(remote), opaque);
+    expect(await readDownloadedMedia(url(remote))).toBeNull();
+
+    images.items.set(url(remote), new Response(""));
+    expect(await readDownloadedMedia(url(remote))).toBeNull();
   });
 
   it("reconhece após o download as URLs públicas do catálogo ao conferir pelos caminhos relativos", async () => {

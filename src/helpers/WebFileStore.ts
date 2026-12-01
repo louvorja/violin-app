@@ -116,6 +116,27 @@ async function cachedResponse(
   return undefined;
 }
 
+/**
+ * Bytes de um arquivo já baixado (áudio ou imagem), ou `null` se não houver
+ * cópia local utilizável.
+ *
+ * Serve a quem precisa do arquivo inteiro, como a exportação `.slja`: com a
+ * cópia do acervo o pacote sai sem rede. Resposta opaca (guardada por um
+ * `<img>`/`<audio>` sem CORS) não tem bytes legíveis e é ignorada, para o
+ * chamador poder tentar a rede.
+ */
+export async function readDownloadedMedia(remote: string): Promise<Blob | null> {
+  if (!isWebFileStoreSupported()) return null;
+  const response = await cachedResponse(remote, await openCaches());
+  if (!response) return null;
+  if (response.type === "opaque" || response.status !== 200) {
+    discardResponseBody(response);
+    return null;
+  }
+  const blob = await response.blob();
+  return blob.size ? blob : null;
+}
+
 /** A reprodução usa as mesmas chaves que o scan, mesmo sem um SW controlador. */
 export async function readDownloadedAudio(remote: string): Promise<Blob | null> {
   if (!isWebFileStoreSupported() || cacheNameFor(remote) !== AUDIO_CACHE) return null;

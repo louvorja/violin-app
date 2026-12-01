@@ -207,7 +207,7 @@
     <input
       ref="fileSlja"
       type="file"
-      accept=".slja,.lja,.zip"
+      accept=".slja,.lja,.zip,application/zip,application/x-zip-compressed,application/x-louvorja-slides,application/x-louvorja-slja,application/octet-stream"
       multiple
       hidden
       @change="onImportSlja"
@@ -456,7 +456,20 @@ async function exportSong(s) {
     if (!picked) return;
     mode = picked;
   }
-  await downloadSongPackages(s, undefined, { mode });
+  try {
+    await downloadSongPackages(s, undefined, { mode });
+  } catch (error) {
+    // O pacote unificado só cai para "só cantado" por engano quando o áudio
+    // sumiu; a mensagem precisa dizer qual faixa faltou, não "arquivo inválido".
+    const code = error instanceof Error ? error.message : "";
+    const key =
+      code === "no_playback"
+        ? "data.export_no_playback"
+        : code === "no_audio"
+          ? "data.export_no_audio"
+          : "data.export_error";
+    $alert.message(tm(key));
+  }
 }
 
 function actImport() {

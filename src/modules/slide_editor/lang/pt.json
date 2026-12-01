@@ -83,7 +83,9 @@
     "save_error": "Não foi possível salvar o slide.",
     "no_audio": "Nenhum áudio anexado",
     "untitled": "Nova música",
-    "discard_changes": "Descartar alterações não salvas?"
+    "discard_changes": "Descartar alterações não salvas?",
+    "export_no_playback": "O playback desta música não está disponível.",
+    "export_no_audio": "O áudio cantado desta música não está disponível."
   },
   "positions": {
     "1": "Sup. Esq.",
