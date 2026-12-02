@@ -362,7 +362,16 @@
       "return_bg_bottom": "Parte inferior (próxima frase):",
       "return_font_size_cover": "Tam. capa:",
       "return_font_size_lyric": "Tam. letra:",
-      "return_height_bottom": "Altura rodapé (vh):"
+      "return_height_bottom": "Altura rodapé (vh):",
+      "double_click": "Duplo clique na música toca:",
+      "double_click_sung": "Cantada (padrão)",
+      "double_click_playback": "Playback",
+      "double_click_lyrics": "Só a letra",
+      "double_click_audio": "Só o áudio",
+      "shift_double_click": "Shift + duplo clique toca:",
+      "double_click_sung_plain": "Cantada",
+      "double_click_playback_default": "Playback (padrão)",
+      "double_click_hint": "Se a música não tiver playback, toca a cantada."
     },
     "background": {
       "title": "Imagem de Fundo",

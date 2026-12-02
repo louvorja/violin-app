@@ -367,6 +367,31 @@
         />
       </div>
       <div class="opt-row">
+        <label class="opt-label" for="opt-slides-dblclick">
+          {{ $t("options.slides.double_click") }}
+        </label>
+        <LjSelect
+          id="opt-slides-dblclick"
+          data-testid="opt-slides-dblclick"
+          :items="opcoesDuploClique"
+          :model-value="getUserData(KEYS.OPTIONS.SLIDE.DOUBLE_CLICK_ACTION, 'sung')"
+          @update:model-value="saveUserData(KEYS.OPTIONS.SLIDE.DOUBLE_CLICK_ACTION, $event)"
+        />
+      </div>
+      <div class="opt-row">
+        <label class="opt-label" for="opt-slides-shift-dblclick">
+          {{ $t("options.slides.shift_double_click") }}
+        </label>
+        <LjSelect
+          id="opt-slides-shift-dblclick"
+          data-testid="opt-slides-shift-dblclick"
+          :items="opcoesShiftDuploClique"
+          :model-value="getUserData(KEYS.OPTIONS.SLIDE.SHIFT_DOUBLE_CLICK_ACTION, 'playback')"
+          @update:model-value="saveUserData(KEYS.OPTIONS.SLIDE.SHIFT_DOUBLE_CLICK_ACTION, $event)"
+        />
+      </div>
+      <p class="opt-hint">{{ $t("options.slides.double_click_hint") }}</p>
+      <div class="opt-row">
         <label class="opt-label" for="opt-slides-font">{{ $t("options.slides.font") }}</label>
         <SelectFont
           id="opt-slides-font"
@@ -1821,6 +1846,22 @@ const opcoesAlinhamento = computed(() => [
   { value: "top", label: t("options.slides.align_top") },
   { value: "center", label: t("options.slides.align_center") },
   { value: "bottom", label: t("options.slides.align_bottom") },
+]);
+
+/** O que o duplo clique numa música toca (Músicas, Hinário, Álbum...). */
+const opcoesDuploClique = computed(() => [
+  { value: "sung", label: t("options.slides.double_click_sung") },
+  { value: "playback", label: t("options.slides.double_click_playback") },
+  { value: "lyrics", label: t("options.slides.double_click_lyrics") },
+  { value: "audio", label: t("options.slides.double_click_audio") },
+]);
+
+/** Mesmas escolhas para o Shift + duplo clique, com o playback como padrão. */
+const opcoesShiftDuploClique = computed(() => [
+  { value: "sung", label: t("options.slides.double_click_sung_plain") },
+  { value: "playback", label: t("options.slides.double_click_playback_default") },
+  { value: "lyrics", label: t("options.slides.double_click_lyrics") },
+  { value: "audio", label: t("options.slides.double_click_audio") },
 ]);
 
 const opcoesAlinhamentoHorizontal = computed(() => [
