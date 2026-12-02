@@ -227,3 +227,88 @@ test("trocar A para B e voltar para A durante a carga preserva o capítulo", asy
     .poll(() => selected(page))
     .toMatchObject({ id_bible_version: 1, chapter: 1, verses: [4], text: "A: Gênesis 1:4" });
 });
+
+/** Referências que a Bíblia mandou projetar, na ordem (canal das janelas de projeção). */
+async function watchProjected(page) {
+  await page.evaluate(() => {
+    window.__projected = [];
+    const ch = new BroadcastChannel("louvorja");
+    ch.onmessage = (e) => {
+      if (e.data?.type === "bible_verse_intent" && e.data.payload?.reference) {
+        window.__projected.push(e.data.payload.reference);
+      }
+    };
+  });
+  return () => page.evaluate(() => window.__projected);
+}
+
+async function setGridLayout(page, on) {
+  await page.evaluate(async (on) => {
+    const { default: userData } = await import("/src/helpers/UserData.ts");
+    const { KEYS } = await import("/src/constants/UserDataKeys.ts");
+    userData.set(KEYS.MODULES.BIBLE.GRID_LAYOUT, on);
+  }, on);
+}
+
+test("layout em grade: livro, capítulo e versículo pelos botões; desligado volta às colunas", async ({
+  page,
+}) => {
+  await start(page);
+  const projected = await watchProjected(page);
+  await expect(page.getByTestId("bible-grid")).toHaveCount(0);
+  await setGridLayout(page, true);
+  const grid = page.getByTestId("bible-grid");
+  await expect(grid).toBeVisible();
+  await expect(page.locator(".bible-col--books")).toHaveCount(0);
+  // Antigo e Novo Testamento em blocos separados, lado a lado.
+  await expect(grid.getByTestId("bible-grid-ot").locator("#listBook_1")).toBeVisible();
+  await expect(grid.getByTestId("bible-grid-nt").locator("#listBook_43")).toBeVisible();
+  await expect(grid.getByTestId("bible-grid-ot").locator("#listBook_43")).toHaveCount(0);
+
+  // Livro e capítulo pela grade; o texto do capítulo continua à direita.
+  await grid.locator("#listBook_43").click();
+  await grid.locator("#listChapter_2").click();
+  await expect(page.locator("#listVerse_1")).toContainText("A: João 2:1");
+
+  // Versículo pelo número projeta (padrão), e Shift monta intervalo como na lista.
+  await page.getByTestId("bible-verse-num-4").click();
+  await page.getByTestId("bible-verse-num-6").click({ modifiers: ["Shift"] });
+  await expect.poll(async () => (await projected()).at(-1)).toBe("João 2:4-6 (A)");
+  await expect(page.locator(".bible-verse--active")).toHaveCount(3);
+
+  // Histórico vira painel por cima e começa fechado.
+  await expect(page.locator(".bible-col--history")).toHaveCount(0);
+  await page.getByText("Exibir Histórico").click();
+  await expect(page.locator(".bible-col--history")).toBeVisible();
+
+  await setGridLayout(page, false);
+  await expect(page.getByTestId("bible-grid")).toHaveCount(0);
+  await expect(page.locator(".bible-col--books")).toBeVisible();
+});
+
+test("prévia: com imagem de fundo, a faixa do texto fica por cima, como no telão", async ({
+  page,
+}) => {
+  await start(page);
+  await page.evaluate(async () => {
+    const { default: u } = await import("/src/helpers/UserData.ts");
+    const c = document.createElement("canvas");
+    c.width = c.height = 8;
+    const g = c.getContext("2d");
+    g.fillStyle = "#3366cc";
+    g.fillRect(0, 0, 8, 8);
+    u.set("modules.bible.image", c.toDataURL("image/png"));
+    u.set("modules.bible.text_background_enabled", true);
+    u.set("modules.bible.text_background_color", "#7a1010");
+  });
+  await page.locator("#listVerse_1").click();
+  const box = page.locator(".bible-col__preview .bible-preview-box");
+  await expect(box).toBeVisible();
+  // O que está no centro da faixa é a própria faixa (ou o texto dela), não a imagem.
+  const onTop = await box.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && el.contains(hit);
+  });
+  expect(onTop).toBe(true);
+});
