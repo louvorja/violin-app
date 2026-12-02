@@ -479,6 +479,7 @@
       ref="fileSlja"
       type="file"
       accept=".slja,.lja,.zip,application/zip,application/x-zip-compressed,application/x-louvorja-slides,application/x-louvorja-slja,application/octet-stream"
+      data-testid="slja-import-input"
       hidden
       @change="onLoadSlja"
     />

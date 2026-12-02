@@ -124,12 +124,13 @@ test.describe("Meus Vídeos Online: categorias fixas (#51) e Tocar Todas (#67)",
 
     // Move o primeiro vídeo para a categoria Adoração pelo menu ⋮.
     await page.locator('[aria-label="Mais opções"]').first().click();
-    await expect(page.getByText("Mover para categoria")).toBeVisible();
-    await page
-      .locator('[role="menuitemcheckbox"], [role="menuitem"]')
-      .filter({ hasText: "Adoração" })
-      .first()
-      .click();
+    const moveToCategory = page.getByRole("menuitem", { name: "Mover para categoria" });
+    await expect(moveToCategory).toBeVisible();
+    // As categorias vivem num submenu: é preciso abri-lo antes de escolher.
+    await moveToCategory.hover();
+    const adoracao = page.getByRole("menuitemcheckbox", { name: "Adoração" });
+    await expect(adoracao).toBeVisible();
+    await adoracao.click();
 
     await chips.locator(".lj-category-chip", { hasText: "Adoração" }).click();
     await expect(page.locator(".cv-body")).toContainText("Louvor 1");
