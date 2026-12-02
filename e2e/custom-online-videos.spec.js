@@ -124,12 +124,13 @@ test.describe("Meus Vídeos Online: categorias fixas (#51) e Tocar Todas (#67)",
 
     // Move o primeiro vídeo para a categoria Adoração pelo menu ⋮.
     await page.locator('[aria-label="Mais opções"]').first().click();
-    await expect(page.getByText("Mover para categoria")).toBeVisible();
-    await page
-      .locator('[role="menuitemcheckbox"], [role="menuitem"]')
-      .filter({ hasText: "Adoração" })
-      .first()
-      .click();
+    const moveToCategory = page.getByRole("menuitem", { name: "Mover para categoria" });
+    await expect(moveToCategory).toBeVisible();
+    // As categorias vivem num submenu: é preciso abri-lo antes de escolher.
+    await moveToCategory.hover();
+    const adoracao = page.getByRole("menuitemcheckbox", { name: "Adoração" });
+    await expect(adoracao).toBeVisible();
+    await adoracao.click();
 
     await chips.locator(".lj-category-chip", { hasText: "Adoração" }).click();
     await expect(page.locator(".cv-body")).toContainText("Louvor 1");
@@ -152,19 +153,15 @@ test.describe("Meus Vídeos Online: categorias fixas (#51) e Tocar Todas (#67)",
     await expect(page.locator(".cv-chips-play-all")).toContainText("(2)");
     await page.locator(".cv-chips-play-all").click();
 
-    const player = page.locator(".player").first();
+    // O vídeo on-line abre na janela de projeção; a fila fica no player do rodapé.
+    const player = page.locator(".footer .player");
     await expect(player).toBeVisible({ timeout: 10_000 });
     await expect(player).toContainText(/Reproduzindo: Categoria Louvores 1\/2 - Louvor \d+/);
-    const queueLabel = page.locator(".player__queue");
-    await expect(queueLabel).toHaveAttribute("data-queue-index", "0");
-    await expect(queueLabel).toHaveAttribute("data-queue-total", "2");
+    await expect(player).toHaveAttribute("data-queue-index", "0");
+    await expect(player).toHaveAttribute("data-queue-total", "2");
 
     // Vídeos online sem duração conhecida não devem exibir "00:00 / 00:00" no rodapé.
     await expect(page.locator(".footer")).not.toContainText("00:00 / 00:00");
-
-    // Encerra a fila pelo botão de parar na barra da playlist.
-    const mediaWindow = page.locator(".lj-window").filter({ has: page.locator(".media-body") });
-    await expect(mediaWindow).toBeVisible({ timeout: 10_000 });
   });
 
   test("cabeçalho combina busca, Tocar Todas e Parar Projeção sem espaço vazio e Ribbon usa grade compacta de 2 linhas", async ({
@@ -303,20 +300,19 @@ test("Tocar todas desta categoria enfileira a categoria e mostra próximo/anteri
   await chip.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Tocar todas desta categoria" }).click();
 
-  const player = page.locator(".player").first();
+  // O vídeo on-line abre na janela de projeção; a fila fica no player do rodapé.
+  const player = page.locator(".footer .player");
   await expect(player).toBeVisible({ timeout: 15_000 });
   await expect(player).toContainText(/Reproduzindo: Categoria Louvores 1\/3 - Louvor \d+/);
 
   await expect(page.locator(".playlist-bar")).toHaveCount(0);
-  const queueLabel = page.locator(".player__queue");
-  await expect(queueLabel).toContainText(/Reproduzindo: Categoria Louvores 1\/3 - Louvor \d+/);
-  await expect(queueLabel).toHaveAttribute("data-queue-index", "0");
-  await expect(queueLabel).toHaveAttribute("data-queue-total", "3");
-  const next = page.locator('.player-controls button[aria-label="Próximo item"]').first();
+  await expect(player).toHaveAttribute("data-queue-index", "0");
+  await expect(player).toHaveAttribute("data-queue-total", "3");
+  const next = page.locator('.footer .player-controls button[aria-label="Próximo item"]').first();
   await expect(next).toBeVisible();
   await expect(next).toBeEnabled();
   await next.click();
-  await expect(queueLabel).toHaveAttribute("data-queue-index", "1");
+  await expect(player).toHaveAttribute("data-queue-index", "1");
 
   // Minimiza a janela de mídia: a barra principal do rodapé assume a fila,
   // sem a barra extra de playlist acima.
@@ -336,5 +332,5 @@ test("Tocar todas desta categoria enfileira a categoria e mostra próximo/anteri
   const mainNext = mainPlayer.getByRole("button", { name: "Próximo item" });
   await expect(mainNext).toBeVisible();
   await mainNext.click();
-  await expect(page.locator(".player__queue")).toHaveAttribute("data-queue-index", "2");
+  await expect(mainPlayer).toHaveAttribute("data-queue-index", "2");
 });

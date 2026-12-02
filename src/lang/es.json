@@ -91,7 +91,19 @@
       "added_to_playlist": "Canción agregada a la playlist",
       "execute": "Ejecutar",
       "file_sing": "Archivo Cantado",
-      "file_playback": "Archivo Playback"
+      "file_playback": "Archivo Playback",
+      "export_slja": "Exportar .slja",
+      "export_hint": "Elige qué audio va en el paquete:",
+      "export_sung": "Cantado",
+      "export_playback": "Playback",
+      "export_lyrics": "Solo letra",
+      "export_both": "Cantado + playback",
+      "export_running": "Armando el paquete .slja…",
+      "export_done": "Paquete .slja exportado.",
+      "export_missing_image": "Paquete exportado sin la imagen de fondo (falló la descarga).",
+      "export_failed": "No fue posible exportar el .slja.",
+      "export_no_playback": "El playback de esta canción no está disponible.",
+      "export_no_audio": "El audio cantado de esta canción no está disponible."
     },
     "color_picker": {
       "presets": "Colores",
@@ -202,7 +214,8 @@
     "back": "Volver",
     "next": "Siguiente",
     "previous": "Anterior",
-    "refresh": "Actualizar"
+    "refresh": "Actualizar",
+    "export": "Exportar"
   },
   "options": {
     "general": {
@@ -354,7 +367,16 @@
       "return_bg_bottom": "Parte inferior (próxima frase):",
       "return_font_size_cover": "Tam. portada:",
       "return_font_size_lyric": "Tam. letra:",
-      "return_height_bottom": "Altura pie (vh):"
+      "return_height_bottom": "Altura pie (vh):",
+      "double_click": "Doble clic en la música reproduce:",
+      "double_click_sung": "Cantada (predeterminado)",
+      "double_click_playback": "Playback",
+      "double_click_lyrics": "Solo la letra",
+      "double_click_audio": "Solo el audio",
+      "shift_double_click": "Shift + doble clic reproduce:",
+      "double_click_sung_plain": "Cantada",
+      "double_click_playback_default": "Playback (predeterminado)",
+      "double_click_hint": "Si la música no tiene playback, reproduce la cantada."
     },
     "background": {
       "title": "Imagen de Fondo",

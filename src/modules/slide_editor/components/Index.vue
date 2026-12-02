@@ -475,7 +475,14 @@
       </aside>
     </div>
 
-    <input ref="fileSlja" type="file" accept=".slja,.lja,.zip" hidden @change="onLoadSlja" />
+    <input
+      ref="fileSlja"
+      type="file"
+      accept=".slja,.lja,.zip,application/zip,application/x-zip-compressed,application/x-louvorja-slides,application/x-louvorja-slja,application/octet-stream"
+      data-testid="slja-import-input"
+      hidden
+      @change="onLoadSlja"
+    />
     <input ref="fileTxt" type="file" accept=".txt" hidden @change="onImportTxt" />
     <input ref="fileAudio" type="file" accept="audio/*" hidden @change="onPickAudio" />
     <input ref="fileImage" type="file" accept="image/*,.heic,.heif" hidden @change="onPickImage" />
@@ -1179,7 +1186,14 @@ async function actExport() {
     }
     await downloadSongPackages(song.value, songTitle.value, { mode });
   } catch (err) {
-    $alert.message(tm("data.invalid_file") + "\n\n" + (err?.message || err));
+    const code = err instanceof Error ? err.message : "";
+    const key =
+      code === "no_playback"
+        ? "data.export_no_playback"
+        : code === "no_audio"
+          ? "data.export_no_audio"
+          : "data.invalid_file";
+    $alert.message(tm(key) + (key === "data.invalid_file" ? "\n\n" + (err?.message || err) : ""));
   }
 }
 

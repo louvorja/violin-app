@@ -173,6 +173,67 @@ describe("projection progress belongs to the committed music slide", () => {
     expect(state.slideProgress.value).toBe(100);
   });
 
+  it("move as barras pelo relógio da janela principal", () => {
+    const clock = { sampledAt: Date.now(), position: 31, playing: true, rate: 1 };
+    slide("song", 3);
+    Broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
+      playback_id: "song", presentation_revision: 3, slide_index: 1, slide_progress: 40,
+      clock, duration: 240, slide_start: 28, slide_end: 36,
+    });
+    expect(state.progressClock.value).toEqual({ clock, start: 0, end: 240 });
+    expect(state.slideProgressClock.value).toEqual({ clock, start: 28, end: 36 });
+  });
+
+  it("troca de slide espera o trecho novo, e troca de música descarta o relógio", () => {
+    const clock = { sampledAt: Date.now(), position: 31, playing: true, rate: 1 };
+    slide("song", 3);
+    Broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
+      playback_id: "song", presentation_revision: 3, slide_index: 1, slide_progress: 40,
+      clock, duration: 240, slide_start: 28, slide_end: 36,
+    });
+    slide("song", 4, 2);
+    expect(state.slideProgressClock.value).toBeNull();
+    expect(state.progressClock.value).toEqual({ clock, start: 0, end: 240 });
+
+    slide("other", 5, 2);
+    expect(state.progressClock.value).toBeNull();
+  });
+
+  it("relógio de outra música ou revisão não move a barra", () => {
+    const clock = { sampledAt: Date.now(), position: 31, playing: true, rate: 1 };
+    slide("song", 3);
+    Broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
+      playback_id: "old", presentation_revision: 3, slide_index: 1, slide_progress: 40,
+      clock, duration: 240,
+    });
+    Broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
+      playback_id: "song", presentation_revision: 2, slide_index: 1, slide_progress: 40,
+      clock, duration: 240,
+    });
+    expect(state.progressClock.value).toBeNull();
+  });
+
+  it("fechar a música e a Bíblia por cima limpam o relógio", () => {
+    const clock = { sampledAt: Date.now(), position: 31, playing: true, rate: 1 };
+    slide("song", 3);
+    Broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
+      playback_id: "song", presentation_revision: 3, slide_index: 1, slide_progress: 40,
+      clock, duration: 240,
+    });
+    Broadcast.send(BROADCAST_TYPE.BIBLE_VERSE,
+      bibleAuthority.publish({ active: true, text: "Verse", reference: "Reference" }));
+    expect(state.progressClock.value).toBeNull();
+
+    slide("song", 4);
+    Broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
+      playback_id: "song", presentation_revision: 4, slide_index: 1, slide_progress: 40,
+      clock, duration: 240,
+    });
+    expect(state.progressClock.value).not.toBeNull();
+    Broadcast.send(BROADCAST_TYPE.MEDIA_CLOSE);
+    expect(state.progressClock.value).toBeNull();
+  });
+
   it("reports one bounded recovery timeout when a deck arrives without its canonical snapshot", () => {
     vi.useFakeTimers();
     const track = vi.spyOn(Telemetry, "track");

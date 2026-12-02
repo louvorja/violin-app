@@ -1,5 +1,5 @@
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="obs" />
   <LibrasOverlay
     v-if="showLibrasObs"
     :verse-text="text"

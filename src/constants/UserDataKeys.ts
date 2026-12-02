@@ -76,6 +76,10 @@ export const KEYS = {
       SHOW_REFERENCE: `${MODULES_BIBLE}.show_reference`,
       SHOW_VERSION: `${MODULES_BIBLE}.show_version`,
       REFERENCE_ONLY: `${MODULES_BIBLE}.reference_only`,
+      /** Layout em grade: livros, capítulos e versículos em botões à esquerda; texto e prévia à direita. */
+      GRID_LAYOUT: `${MODULES_BIBLE}.grid_layout`,
+      /** Clicar no versículo já projeta (padrão). Desligado: o clique só marca e o duplo clique ou o Enter projetam. */
+      PROJECT_ON_CLICK: `${MODULES_BIBLE}.project_on_click`,
       DATA: {
         ROOT: `${MODULES_BIBLE_DATA}`,
         ID_BIBLE_VERSION: `${MODULES_BIBLE_DATA}.id_bible_version`,
@@ -180,6 +184,8 @@ export const KEYS = {
         VIDEO_SRC: `${MODULES_MEDIA_CONFIG}.video_src`,
         AUDIO_ONLY: `${MODULES_MEDIA_CONFIG}.audio_only`,
         BUFFERED: `${MODULES_MEDIA_CONFIG}.buffered`,
+        /** Relógio da reprodução (`PlaybackClock`), que move as barras de progresso. */
+        CLOCK: `${MODULES_MEDIA_CONFIG}.clock`,
         CURRENT_TIME: `${MODULES_MEDIA_CONFIG}.current_time`,
         DURATION: `${MODULES_MEDIA_CONFIG}.duration`,
         FULLSCREEN: `${MODULES_MEDIA_CONFIG}.fullscreen`,
@@ -193,6 +199,8 @@ export const KEYS = {
         PROGRESS: `${MODULES_MEDIA_CONFIG}.progress`,
         SLIDE_INDEX: `${MODULES_MEDIA_CONFIG}.slide_index`,
         SLIDE_PROGRESS: `${MODULES_MEDIA_CONFIG}.slide_progress`,
+        /** Trecho da faixa (`PlaybackSpan`) ocupado pelo slide atual. */
+        SLIDE_SPAN: `${MODULES_MEDIA_CONFIG}.slide_span`,
         SUBTITLE: `${MODULES_MEDIA_CONFIG}.subtitle`,
         TITLE: `${MODULES_MEDIA_CONFIG}.title`,
         TRACK: `${MODULES_MEDIA_CONFIG}.track`,
@@ -343,6 +351,10 @@ export const KEYS = {
       FONT: `${OPTIONS_SLIDE}.font`,
       CUSTOM_BACKGROUND: `${OPTIONS_SLIDE}.custom_background`,
       TEXT_ALIGN: `${OPTIONS_SLIDE}.text_align`,
+      /** O que o duplo clique numa música toca: sung | playback | lyrics | audio. */
+      DOUBLE_CLICK_ACTION: `${OPTIONS_SLIDE}.double_click_action`,
+      /** O que o Shift + duplo clique toca; mesmos valores, padrão playback. */
+      SHIFT_DOUBLE_CLICK_ACTION: `${OPTIONS_SLIDE}.shift_double_click_action`,
       SHOW_TITLE_FIRST_SLIDE: `${OPTIONS_SLIDE}.show_title_first_slide`,
       SHOW_PROJECTION_PROGRESS_BAR: `${OPTIONS_SLIDE}.show_projection_progress_bar`,
       CUSTOM_TEXT_FORMAT: `${OPTIONS_SLIDE}.custom_text_format`,

@@ -107,6 +107,7 @@ vi.mock("./CanvaTab.vue", () => ({ default: { template: "<div />" } }));
 vi.mock("@/components/ui", () => {
   const pass = { template: "<span><slot /></span>" };
   return {
+    LjContextMenu: pass,
     LjButton: {
       props: ["title"],
       template: `<button type="button" :data-title="title" @click="$emit('click', $event)"><slot /></button>`,

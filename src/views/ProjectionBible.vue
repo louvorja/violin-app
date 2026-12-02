@@ -1,5 +1,5 @@
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="projection" />
   <ProjectionClearScreen />
   <LibrasOverlay
     :verse-text="text"

@@ -9,7 +9,13 @@
       :style="{ '--player-progress-buffer': `${buffered}%` }"
       @click="onClick"
     >
-      <LjProgress :value="progress" :indeterminate="loading" :height="10" />
+      <LjProgress
+        :value="progress"
+        :clock="clock"
+        :end="duration"
+        :indeterminate="loading"
+        :height="10"
+      />
     </div>
     <span class="lj-u-caption">
       {{ shortTime(duration) }}
@@ -27,6 +33,8 @@ import DateTime from "@/helpers/DateTime";
 
 const props = defineProps({
   progress: { type: Number, default: 0 },
+  /** Relógio da reprodução (`PlaybackClock`): move a barra entre as leituras de `progress`. */
+  clock: { type: Object, default: null },
   currentTime: { type: Number, default: 0 },
   duration: { type: Number, default: 0 },
   buffered: { type: Number, default: 0 },
@@ -65,6 +73,9 @@ const shortTime = (t) => DateTime.shortTime(t);
   justify-content: center;
   gap: var(--lj-space-4);
   padding: var(--lj-space-2) var(--lj-space-5);
+  /* Com algarismos proporcionais o tempo muda de largura a cada segundo e
+     estreita a trilha: a barra recuava um pixel no meio da reprodução. */
+  font-variant-numeric: tabular-nums;
 }
 
 .player-progress__bar {

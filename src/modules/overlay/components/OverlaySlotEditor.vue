@@ -312,6 +312,14 @@
     <!-- Visibility tab -->
     <div v-if="activeTab === 'visibility'" class="editor-pane lj-page-in">
       <LjCheckbox
+        :model-value="m.show_on_projection"
+        :label="tm('visibility.show_on_projection')"
+        @update:model-value="
+          m.show_on_projection = $event;
+          emitChange();
+        "
+      />
+      <LjCheckbox
         :model-value="m.show_on_return"
         :label="tm('visibility.show_on_return')"
         @update:model-value="

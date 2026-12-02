@@ -41,6 +41,7 @@ const storageAccess = require("./storageAccess.js");
 const { ensureCollectionSubdirectory } = require("./sharedCollectionDirs.js");
 const { publishCollectionFile } = require("./collectionPublication.js");
 const audioRepair = require("./audioRepair/index.js");
+const videoResilience = require("./videoResilience/index.js");
 
 /**
  * Pastas do acervo que só existem neste computador (bibliotecas do app). Um
@@ -132,13 +133,17 @@ const _MIME_TYPES = {
  */
 async function _responderArquivo(caminho, request) {
   const stat = await fs.stat(caminho);
-  const fileSize = stat.size;
-  const reparo = audioRepair.forFile(caminho, stat);
+  // Vídeo com trechos regravados (`lj_fix`) e caixas a virar `free` (`lj_free`, a visão só
+  // de áudio): o original intacto, seguido do anexo do reparo quando houver.
+  const visao = await videoResilience.view(caminho, stat, request.url);
+  const fileSize = visao ? visao.size : stat.size;
+  const reparo = _juntarReparos(stat.size, audioRepair.forFile(caminho, stat), visao?.patch);
+  const abrir = visao ? visao.open : () => fs.promises.open(caminho, "r");
   const rangeHeader = request.headers.get("range");
   const match = rangeHeader && rangeHeader.match(/^bytes=(\d+)-(\d*)$/);
 
   if (!match) {
-    return new Response(reparo ? _corpoReparado(caminho, 0, fileSize - 1, reparo) : fs.createReadStream(caminho), {
+    return new Response(reparo ? _corpoReparado(abrir, 0, fileSize - 1, reparo) : fs.createReadStream(caminho), {
       status: 200,
       headers: {
         "Content-Type": _getMimeType(caminho),
@@ -160,7 +165,7 @@ async function _responderArquivo(caminho, request) {
   }
 
   if (reparo) {
-    return new Response(_corpoReparado(caminho, start, end, reparo), {
+    return new Response(_corpoReparado(abrir, start, end, reparo), {
       status: 206,
       headers: {
         "Content-Type": _getMimeType(caminho),
@@ -239,11 +244,33 @@ async function _responderArquivo(caminho, request) {
 const _CHUNK_REPARADO = 64 * 1024;
 
 /**
+ * Quadros de áudio trocados por silêncio, visão só de áudio e reparo virtual no
+ * mesmo corpo. A espera da varredura de áudio só vale para os bytes do arquivo
+ * original — o anexo do reparo vem depois dele.
+ */
+function _juntarReparos(tamanhoOriginal, ...reparos) {
+  const ativos = reparos.filter(Boolean);
+  if (!ativos.length) return null;
+  return {
+    waitFor(until, budget) {
+      for (const r of ativos) {
+        const espera = r.waitFor(Math.min(until, tamanhoOriginal), budget);
+        if (espera) return espera;
+      }
+      return null;
+    },
+    apply(chunk, pos) {
+      for (const r of ativos) r.apply(chunk, pos);
+    },
+  };
+}
+
+/**
  * Corpo de `[start, end]` com os quadros de áudio recusados trocados por
  * silêncio (ver `audioRepair`). Lê sob demanda — só quando o player pede mais
  * — e não entrega bytes que a varredura ainda não conferiu.
  */
-function _corpoReparado(caminho, start, end, reparo) {
+function _corpoReparado(abrir, start, end, reparo) {
   let fh = null;
   let pos = start;
   let fechado = false;
@@ -259,7 +286,7 @@ function _corpoReparado(caminho, start, end, reparo) {
     async pull(controller) {
       try {
         if (!fh) {
-          const aberto = await fs.promises.open(caminho, "r");
+          const aberto = await abrir();
           if (fechado) {
             aberto.close().catch(() => {});
             return;
@@ -350,6 +377,44 @@ function _respostaDeFalhaLocal(falha) {
     status,
     headers: { "X-Louvorja-File-Error": falha.tipo, "X-Louvorja-File-Code": falha.code },
   });
+}
+
+/**
+ * O arquivo no disco por trás de uma URL de mídia local, em qualquer host que
+ * sirva arquivo (`local`, `files` já no disco, `onlinevideo`); `null` fora disso.
+ */
+async function filePathForUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "louvorja:") return null;
+  const pathname = parsed.pathname || "/";
+  if (parsed.host === "local") {
+    const raw = _caminhoLocal(pathname);
+    if (!raw) return null;
+    if (!(await _falhaLocal(raw))) return raw;
+    const migrado = _enderecoNovoPrivado(raw);
+    return migrado && !(await _falhaLocal(migrado)) ? migrado : null;
+  }
+  if (parsed.host === "files") {
+    let rawRelative;
+    try {
+      rawRelative = decodeURIComponent(pathname).replace(/^\/+/, "");
+    } catch {
+      return null;
+    }
+    if (!mediaResolver.resolveWrite(rawRelative)) return null;
+    const achado = await mediaResolver.resolveRead(rawRelative);
+    return achado ? achado.path : null;
+  }
+  if (parsed.host === "onlinevideo") {
+    const m = /^\/([A-Za-z0-9_-]{11})\.mp4$/.exec(pathname);
+    return m ? await onlineVideo.fileFor(m[1]) : null;
+  }
+  return null;
 }
 
 /** O mesmo caminho que o host `local` serve, para quem recebe só a URL. */
@@ -746,4 +811,5 @@ module.exports = {
   getRemoteConfig,
   setAutoCacheEnabled,
   localPathFromUrl,
+  filePathForUrl,
 };

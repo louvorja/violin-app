@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("node:path");
+const { DEV_PORT } = require("./devUrl.js");
 const MAX_NODES = 4096;
 const MAX_SAMPLES = 10000;
 const MAX_BYTES = 8192;
@@ -82,7 +83,7 @@ function localSource(url, appRoot, processType) {
       const pathname = parsed.pathname;
       if (url.includes("/../") || url.includes("/./")) return null;
       const packaged = parsed.protocol === "louvorja:" && parsed.hostname === "app" && !parsed.port && /^\/assets\/[a-z\d_.-]+\.js$/i.test(pathname);
-      const dev = ["http:", "https:"].includes(parsed.protocol) && parsed.hostname === "localhost" && parsed.port === "5002" && /^\/(?:src|assets)\/[a-z\d_./-]+$/i.test(pathname);
+      const dev = ["http:", "https:"].includes(parsed.protocol) && parsed.hostname === "localhost" && parsed.port === String(DEV_PORT) && /^\/(?:src|assets)\/[a-z\d_./-]+$/i.test(pathname);
       const relative = pathname.slice(1);
       return (packaged || dev) && sourceValid(relative) ? relative : null;
     }

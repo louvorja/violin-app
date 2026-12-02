@@ -38,6 +38,7 @@ vi.mock("@/helpers/Broadcast", () => ({
 }));
 /* Os primitivos puxam a árvore inteira da UI; aqui só interessa o botão sair. */
 vi.mock("@/components/ui", () => ({
+  LjContextMenu: { template: "<div><slot /></div>" },
   LjButton: {
     props: ["variant", "size", "icon"],
     template: `<button type="button" class="lj-btn-stub"><slot /></button>`,

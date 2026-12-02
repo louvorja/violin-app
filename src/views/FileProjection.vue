@@ -1,5 +1,5 @@
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="projection" />
   <ProjectionClearScreen />
   <div class="fp-wallpaper" :style="fallbackStyle"></div>
   <div v-if="fileProjection.active" class="file-projection">
@@ -78,6 +78,7 @@ import { useTransitionStage } from "@/composables/useTransitionStage";
 import { createTransitionContext } from "@/config/Transitions";
 import { PROJECTION_TYPE } from "@/constants/Projection";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
+import { repairUpgrade, withoutRepair } from "@/helpers/VideoResilience";
 import Broadcast from "@/helpers/Broadcast";
 import OverlayRenderer from "@/components/OverlayRenderer.vue";
 import ProjectionClearScreen from "@/components/ProjectionClearScreen.vue";
@@ -134,7 +135,8 @@ const fileProjection = reactive<FileProjectionState>({
 /** Identidade da mídia na cena — a página do PDF fica de fora para re-render
  * no mesmo canvas; playback_id novo conta como mídia nova. */
 const mediaKey = computed(
-  () => `${fileProjection.type}:${fileProjection.url}:${fileProjection.playback_id ?? ""}`
+  () =>
+    `${fileProjection.type}:${withoutRepair(fileProjection.url)}:${fileProjection.playback_id ?? ""}`
 );
 
 /** Nome da classe + variáveis da stage — configuração própria da Biblioteca de
@@ -434,6 +436,14 @@ useBroadcastListener(BROADCAST_TYPE.FILE_PROJECTION, (payload: unknown) => {
     return;
   }
   _activateProjection((payload || {}) as FileProjectionState);
+});
+
+// Revisão nova do reparo do vídeo em curso: mesma cena, só a fonte muda; o watcher
+// recarrega o elemento e a sincronia o devolve ao tempo do som.
+useBroadcastListener(BROADCAST_TYPE.FILE_PROJECTION_SOURCE, (payload: unknown) => {
+  if (!fileProjection.active || fileProjection.type !== "video") return;
+  const url = repairUpgrade(payload, fileProjection.playback_id, fileProjection.url);
+  if (url) fileProjection.url = url;
 });
 
 useBroadcastListener(BROADCAST_TYPE.ONLINE_VIDEO_PROJECTION, (payload: unknown) => {

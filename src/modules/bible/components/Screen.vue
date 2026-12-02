@@ -24,7 +24,17 @@
       }"
     />
 
-    <div v-if="bible" class="lj-u-col" style="width: fit-content; max-width: 100%" :style="textBox">
+    <!--
+      Por cima da imagem de fundo, como no telão (ProjectionBible). Sem
+      position/z-index, a imagem cobria a faixa do texto e deixava a letra
+      apagada na prévia.
+    -->
+    <div
+      v-if="bible"
+      class="lj-u-col bible-preview-box"
+      style="position: relative; z-index: 1; width: fit-content; max-width: 100%"
+      :style="textBox"
+    >
       <span
         v-if="displayText"
         class="bible-text"
@@ -75,7 +85,7 @@ import {
   textBoxStyle,
 } from "@/helpers/ModuleFormatting";
 
-interface BibleData {
+export interface BibleData {
   text?: string;
   scriptural_reference?: string;
   book?: string;
@@ -86,6 +96,11 @@ interface BibleData {
 
 const props = defineProps<{
   height?: number;
+  /**
+   * Versículo marcado que ainda não foi para o telão. Com ele, a prévia
+   * mostra o que o Enter vai projetar; sem ele, mostra o que está no telão.
+   */
+  pending?: BibleData | null;
 }>();
 
 const { container, fontSizePc } = useContainerSize();
@@ -156,7 +171,9 @@ const textShadowStyle = computed(() => {
   return { textShadow: `0 0 ${blur}px ${color}, 0 0 ${blur}px ${color}` };
 });
 
-const bible: ComputedRef<BibleData | null> = computed(() => AppData.get("modules.bible.data"));
+const bible: ComputedRef<BibleData | null> = computed(
+  () => props.pending || AppData.get("modules.bible.data")
+);
 
 const showReference = computed(() => ud("show_reference", true));
 const showVersion = computed(() => ud("show_version", true));

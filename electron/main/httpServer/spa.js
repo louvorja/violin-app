@@ -6,7 +6,7 @@
  * Em produção: serve `dist/` estaticamente; qualquer rota desconhecida cai
  *   no `index.html` (history fallback) com injeção de um <script> bridge SSE
  *   no <head>.
- * Em dev: faz proxy transparente para o Vite dev server (5002), exceto
+ * Em dev: faz proxy transparente para o Vite dev server (ver devUrl.js), exceto
  *   para `/api/*` e `/events`. O HTML retornado também recebe a injeção.
  *
  * Hash routing forçado:
@@ -25,7 +25,7 @@ const http = require("http");
 const express = require("express");
 
 const DEV_VITE_HOST = "localhost";
-const DEV_VITE_PORT = 5002;
+const { DEV_PORT: DEV_VITE_PORT } = require("../devUrl.js");
 
 // Rotas servidas pela SPA — qualquer coisa fora daqui (/api, /events) é
 // tratada por outros middlewares antes deste.

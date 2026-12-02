@@ -58,6 +58,9 @@ import {
 import { nextFileProjectionEpoch } from "@/presentation/FileProjectionActivation";
 import { audioFailure } from "@/helpers/AudioFailure";
 import { prepareLocalMediaAudio } from "@/helpers/AudioPacketScan";
+import { inspectVideo, soundSourceFor } from "@/helpers/VideoResilience";
+import { prepareLocalVideo, repairedUrlFor } from "@/helpers/VideoRepairQueue";
+import { repairedUrl, withoutRepair } from "@/helpers/VideoResilience";
 import {
   mediaSourceDetails,
   mediaElementDetails,
@@ -1542,6 +1545,20 @@ watch(
   },
   { flush: "sync" }
 );
+watch(
+  _slides.slideSpan,
+  (span) => {
+    $appdata.set(KEYS.MODULES.MEDIA.CONFIG.SLIDE_SPAN, span);
+  },
+  { flush: "sync" }
+);
+watch(
+  _audio.clock,
+  (clock) => {
+    $appdata.set(KEYS.MODULES.MEDIA.CONFIG.CLOCK, clock);
+  },
+  { flush: "sync" }
+);
 
 // Throttle para evitar sobrecarga de broadcasts de sincronia de vídeo
 let _lastVideoSync = 0;
@@ -1620,7 +1637,9 @@ function _lyricEntries(data: Music): Lyric[] {
 
 /**
  * Slides de uma música como a projeção os mostra (capa + letra), sem tocá-la.
- * Exportado para prévias — o Modo apresentação mostra a grade antes de ir ao ar.
+ *
+ * Exportado para a prévia do Modo apresentação e para a exportação `.slja`:
+ * os dois precisam exatamente dos slides que o operador vê no telão.
  */
 export function buildSlidesFrom(data: Music): Slide[] {
   return _buildSlidesFrom(data);
@@ -2626,9 +2645,45 @@ const _self = {
           ? payload.playback_id
           : _newPlaybackId(),
     };
+    const stageEpoch = _nextStageEpoch();
+    /* Vídeo já reparado (trechos danificados regravados antes do culto): todas
+       as janelas abrem o reparo e o arquivo toca inteiro (ver VideoRepairQueue).
+       Ainda não conferido: varre e regrava agora, a partir de onde o som está, e
+       cada revisão do reparo troca a fonte das janelas sem tirar a cena do ar. */
+    if (projection.type === "video") {
+      const [url, audioUrl] = await Promise.all([
+        repairedUrlFor(projection.url),
+        videoAudioUrl ? repairedUrlFor(videoAudioUrl) : undefined,
+      ]);
+      if (stageEpoch !== _stageEpoch) return false;
+      projection.url = url;
+      videoAudioUrl = audioUrl;
+      void prepareLocalVideo(projection.url, {
+        live: {
+          startAt: () => Number(_audio.currentTime.value) || 0,
+          onRevision: (revision) => {
+            if (stageEpoch !== _stageEpoch) return;
+            projection.url = repairedUrl(projection.url, revision);
+            try {
+              localStorage.setItem(KEYS.PROJECTION.LJ_FILE_PROJECTION, JSON.stringify(projection));
+            } catch {
+              /* cache de reabertura opcional */
+            }
+            $broadcast.send(BROADCAST_TYPE.FILE_PROJECTION_SOURCE, {
+              playback_id: projection.playback_id,
+              url: projection.url,
+            });
+            // A prévia da Mídia toca o mesmo arquivo: segue a revisão (o som fica onde está).
+            const previewing = String($appdata.get(KEYS.MODULES.MEDIA.CONFIG.AUDIO, "") || "");
+            if (previewing && withoutRepair(previewing) === withoutRepair(projection.url)) {
+              $appdata.set(KEYS.MODULES.MEDIA.CONFIG.VIDEO_SRC, projection.url);
+            }
+          },
+        },
+      });
+    }
     const effectiveVideoAudioUrl =
       projection.type === "video" ? videoAudioUrl || projection.url : undefined;
-    const stageEpoch = _nextStageEpoch();
     /* Antes de qualquer janela ler o arquivo: a partir do registro, o protocolo
        só entrega áudio já conferido (ver AudioPacketScan). */
     const audioChecked =
@@ -2866,6 +2921,7 @@ const _self = {
       await Promise.all([
         prepareLocalMediaAudio(params.url),
         prepareLocalMediaAudio(params.videoUrl),
+        params.mediaType === "video" ? inspectVideo(params.url) : null,
       ]);
       if (stageEpoch !== _stageEpoch) return;
     }
@@ -2940,7 +2996,11 @@ const _self = {
       _audio.setVolume(volume as number);
       _audio.getElement().currentTime = 0;
 
-      _loadAudioSrc(audioUrl, null, () => {});
+      /* O som de um vídeo não decodifica imagem: um trecho danificado do
+       * vídeo não para o áudio nem o relógio das janelas (ver VideoResilience). */
+      const soundSource = isVideo ? await soundSourceFor(audioUrl) : audioUrl;
+      if (stageEpoch !== _stageEpoch) return;
+      _loadAudioSrc(soundSource, null, () => {});
       /* `minimized: false` pede o player À MOSTRA (Biblioteca). Sem a
        * preferência, mantém o comportamento antigo de miniaturizar. */
       if (params.minimized === false) this.maximize();
@@ -3318,6 +3378,13 @@ const _self = {
         typeof p.currentTime === "number" ? p.currentTime : _audio.currentTime.value;
       _audio.duration.value = typeof p.duration === "number" ? p.duration : _audio.duration.value;
       _audio.isPaused.value = typeof p.isPaused === "boolean" ? p.isPaused : _audio.isPaused.value;
+      // PlayerState 1 é tocando; carregando (3) a barra espera junto com o vídeo.
+      _audio.setExternalClock({
+        sampledAt: p.sampledAt as number,
+        position: _audio.currentTime.value,
+        playing: !_audio.isPaused.value && (typeof p.state !== "number" || p.state === 1),
+        rate: 1,
+      });
       _audio.progress.value =
         _audio.duration.value > 0 ? (_audio.currentTime.value / _audio.duration.value) * 100 : 0;
 

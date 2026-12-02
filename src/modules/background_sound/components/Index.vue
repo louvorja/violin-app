@@ -44,74 +44,77 @@
       </div>
       <!-- Audio cards grid -->
       <div v-if="visibleFiles.length" class="bgs-audio-grid">
-        <div
+        <LjContextMenu
           v-for="item in visibleFiles"
           :key="item.file.id"
-          class="bgs-audio-card"
-          :class="{ 'lj-u-order-target': orderTargetId === item.file.id }"
-          :style="{ '--card-color': item.color }"
-          draggable="true"
-          @click="onCardClick(item)"
-          @dragstart="onCardDragStart($event, item.file)"
-          @dragend="onCardDragEnd"
-          @dragover="onCardOrderDragOver($event, item.file.id)"
-          @dragleave="onCardOrderDragLeave($event, item.file.id)"
-          @drop="onCardOrderDrop($event, item.file.id)"
-          @touchstart.passive="onCardTouchStart($event, item.file)"
-          @contextmenu.prevent
+          :items="fileMenuItems(item.file)"
         >
-          <div class="bgs-audio-card-top">
-            <div class="bgs-audio-card-play" data-no-category-drag @dragstart.stop.prevent>
-              <LjButton
-                size="lg"
-                variant="ghost"
-                icon-only
-                :icon="isCurrentPlaying(item.file.id) ? ICONS.PLAYER.PAUSE : ICONS.PLAYER.PLAY"
-                :aria-label="isCurrentPlaying(item.file.id) ? tm('pause') : tm('play')"
-                @click.stop="toggleFile(item.file)"
-              />
+          <div
+            class="bgs-audio-card"
+            :class="{ 'lj-u-order-target': orderTargetId === item.file.id }"
+            :style="{ '--card-color': item.color }"
+            draggable="true"
+            @click="onCardClick(item)"
+            @dragstart="onCardDragStart($event, item.file)"
+            @dragend="onCardDragEnd"
+            @dragover="onCardOrderDragOver($event, item.file.id)"
+            @dragleave="onCardOrderDragLeave($event, item.file.id)"
+            @drop="onCardOrderDrop($event, item.file.id)"
+            @touchstart.passive="onCardTouchStart($event, item.file)"
+          >
+            <div class="bgs-audio-card-top">
+              <div class="bgs-audio-card-play" data-no-category-drag @dragstart.stop.prevent>
+                <LjButton
+                  size="lg"
+                  variant="ghost"
+                  icon-only
+                  :icon="isCurrentPlaying(item.file.id) ? ICONS.PLAYER.PAUSE : ICONS.PLAYER.PLAY"
+                  :aria-label="isCurrentPlaying(item.file.id) ? tm('pause') : tm('play')"
+                  @click.stop="toggleFile(item.file)"
+                />
+              </div>
+              <div class="bgs-audio-card-actions" data-no-category-drag @dragstart.stop.prevent>
+                <!-- Estrela = som padrão (o ponteiro único que o Apresentador inicia). -->
+                <LjButton
+                  size="sm"
+                  variant="ghost"
+                  icon-only
+                  :icon="isDefault(item.file.id) ? ICONS.UI.STAR : ICONS.UI.STAR_OUTLINE"
+                  :aria-label="isDefault(item.file.id) ? tm('unset_default') : tm('set_default')"
+                  class="bgs-audio-card-star"
+                  :class="{ 'is-default': isDefault(item.file.id) }"
+                  @click.stop="toggleDefault(item.file.id)"
+                />
+                <LjButton
+                  size="sm"
+                  variant="ghost"
+                  icon-only
+                  :icon="ICONS.ACTIONS.EDIT"
+                  :aria-label="tm('edit_audio')"
+                  @click.stop="openEditFile(item)"
+                />
+                <LjButton
+                  size="sm"
+                  variant="ghost"
+                  icon-only
+                  :icon="ICONS.ACTIONS.CLOSE"
+                  :aria-label="tm('remove_title')"
+                  @click.stop="removeFile(item.categoryId, item.file)"
+                />
+              </div>
             </div>
-            <div class="bgs-audio-card-actions" data-no-category-drag @dragstart.stop.prevent>
-              <!-- Estrela = som padrão (o ponteiro único que o Apresentador inicia). -->
-              <LjButton
-                size="sm"
-                variant="ghost"
-                icon-only
-                :icon="isDefault(item.file.id) ? ICONS.UI.STAR : ICONS.UI.STAR_OUTLINE"
-                :aria-label="isDefault(item.file.id) ? tm('unset_default') : tm('set_default')"
-                class="bgs-audio-card-star"
-                :class="{ 'is-default': isDefault(item.file.id) }"
-                @click.stop="toggleDefault(item.file.id)"
-              />
-              <LjButton
-                size="sm"
-                variant="ghost"
-                icon-only
-                :icon="ICONS.ACTIONS.EDIT"
-                :aria-label="tm('edit_audio')"
-                @click.stop="openEditFile(item)"
-              />
-              <LjButton
-                size="sm"
-                variant="ghost"
-                icon-only
-                :icon="ICONS.ACTIONS.CLOSE"
-                :aria-label="tm('remove_title')"
-                @click.stop="removeFile(item.categoryId, item.file)"
-              />
+            <div class="bgs-audio-card-body">
+              <span class="bgs-audio-card-name">{{ item.displayName }}</span>
+              <div class="bgs-audio-card-footer">
+                <span class="bgs-audio-card-cat">
+                  <LjIcon :icon="item.icon" :size="20" />
+                  {{ item.categoryName }}
+                </span>
+                <span v-if="item.ext" class="bgs-audio-card-ext">{{ item.ext }}</span>
+              </div>
             </div>
           </div>
-          <div class="bgs-audio-card-body">
-            <span class="bgs-audio-card-name">{{ item.displayName }}</span>
-            <div class="bgs-audio-card-footer">
-              <span class="bgs-audio-card-cat">
-                <LjIcon :icon="item.icon" :size="20" />
-                {{ item.categoryName }}
-              </span>
-              <span v-if="item.ext" class="bgs-audio-card-ext">{{ item.ext }}</span>
-            </div>
-          </div>
-        </div>
+        </LjContextMenu>
       </div>
       <div v-else class="bgs-empty">
         <LjEmpty
@@ -254,12 +257,14 @@ import { ICONS } from "@/config/Icons";
 import {
   LjButton,
   LjCheckbox,
+  LjContextMenu,
   LjDialog,
   LjEmpty,
   LjField,
   LjIcon,
   LjInput,
   LjSelect,
+  type LjMenuItem,
 } from "@/components/ui";
 import { AUDIO_EXT } from "@/constants/FileTypes";
 import CategoryManagerDialog, { CategoryFileData } from "@/components/CategoryManagerDialog.vue";
@@ -274,6 +279,8 @@ import {
   storeLibraryStream,
   removeLibraryFile,
   isManagedLibraryPath,
+  exportLibraryFile,
+  canExportLibraryFile,
 } from "@/helpers/LibraryFiles";
 import { blobOf, byteSize } from "@/helpers/Bytes";
 import { mimeForName } from "@/helpers/Mime";
@@ -840,6 +847,35 @@ async function doRemove(fileId: string): Promise<void> {
   if (String($userdata.get(defaultKey, "")) === fileId) $userdata.set(defaultKey, "");
   libraryFiles.value = await loadLibrary();
   rebuildAllBlobUrls(libraryFiles.value);
+}
+
+/**
+ * Menu do botão direito no card: exportar o áudio do acervo para onde o
+ * operador escolher. Sem cópia gerenciada o item fica desabilitado.
+ */
+function fileMenuItems(file: MediaFile): LjMenuItem[] {
+  const managed = canExportLibraryFile(file.path, file.data);
+  return [
+    {
+      label: t("actions.export"),
+      icon: ICONS.ACTIONS.EXPORT,
+      disabled: !managed,
+      hint: managed ? undefined : tm("export_unavailable"),
+      action: () => {
+        void exportFile(file);
+      },
+    },
+  ];
+}
+
+/** "Salvar como" (desktop) ou download do navegador (web). */
+async function exportFile(file: MediaFile): Promise<void> {
+  const result = await exportLibraryFile(file.path, file.name, file.data);
+  if (result.ok) {
+    $snackbar.success(tm("export_saved"));
+  } else if (result.error !== "cancelled") {
+    $snackbar.error(tm("export_failed"));
+  }
 }
 
 /** Som marcado como padrão (user_data) — mesma chave do edit e da ribbon. */

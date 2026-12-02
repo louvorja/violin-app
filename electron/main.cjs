@@ -299,7 +299,7 @@ protocolModule.register();
 // Constantes
 // ---------------------------------------------------------------------------
 
-const DEV_URL = "http://localhost:5002";
+const { DEV_URL } = require("./main/devUrl.js");
 const isDev =
   process.env.ELECTRON_DEV === "1" || !app.isPackaged;
 
@@ -1911,6 +1911,12 @@ onlineVideo.registerIpc(ipcMain);
 // Quadros de áudio que o Chromium recusa, trocados por silêncio (audioRepair:*)
 // ---------------------------------------------------------------------------
 require("./main/audioRepair/index.js").registerIpc(ipcMain, protocolModule.localPathFromUrl);
+// Vídeo local com trecho danificado: índice, visão só de áudio e reparo virtual (videoResilience:*)
+{
+  const videoResilience = require("./main/videoResilience/index.js");
+  videoResilience.configure({ repairDir: () => path.join(paths.dataDir(), "temp", "video-repair") });
+  videoResilience.registerIpc(ipcMain, protocolModule.filePathForUrl);
+}
 
 // ---------------------------------------------------------------------------
 // IPC handlers de displays e janelas (D4)

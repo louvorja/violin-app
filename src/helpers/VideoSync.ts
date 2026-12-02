@@ -1,5 +1,6 @@
 import type { VideoMediaState } from "@/types/Media";
 import { playbackPositionAt } from "@/helpers/VideoPlaybackSnapshot";
+import { heldUntil, holdVideoAtResume } from "@/helpers/VideoResilience";
 
 /** Acima disso a imagem está tão fora que só uma busca resolve (troca de faixa, salto do operador). */
 export const HARD_SEEK_S = 0.5;
@@ -52,6 +53,10 @@ type SyncableVideo = Pick<
 
 type VideoClockState = Pick<VideoMediaState, "currentTime" | "isPaused" | "sentAt"> &
   Partial<Pick<VideoMediaState, "sampledAt" | "position" | "playing" | "rate" | "playback_id">>;
+
+/** Retomada depois de um trecho danificado: no instante em que o som alcança o quadro-chave. */
+const holdTimers = new WeakMap<HTMLVideoElement, ReturnType<typeof setTimeout>>();
+const MAX_HOLD_WAIT_MS = 10_000;
 
 const initialAlignments = new WeakMap<HTMLVideoElement, {
   playbackId: string | undefined;
@@ -115,6 +120,25 @@ export function applyVideoState(
   state: VideoClockState,
   onPlayRejected?: (error: unknown) => void
 ): SyncAction {
+  const pending = holdTimers.get(el);
+  if (pending !== undefined) {
+    clearTimeout(pending);
+    holdTimers.delete(el);
+  }
+  const expectedNow = expectedVideoTime(state);
+  if (holdVideoAtResume(el, expectedNow) === "hold") {
+    const until = heldUntil(el);
+    const rate = typeof state.rate === "number" && state.rate > 0 ? state.rate : 1;
+    if (until !== null && expectedNow !== null && state.isPaused === false) {
+      const wait = Math.min(MAX_HOLD_WAIT_MS, Math.max(0, ((until - expectedNow) / rate) * 1000));
+      holdTimers.set(el, setTimeout(() => {
+        holdTimers.delete(el);
+        applyVideoState(el, state, onPlayRejected);
+      }, wait + 20));
+    }
+    return "skip";
+  }
+
   let alignment = initialAlignments.get(el);
   if (!alignment || alignment.playbackId !== state.playback_id || alignment.src !== el.src) {
     alignment = { playbackId: state.playback_id, src: el.src, aligned: false, deadline: null };

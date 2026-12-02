@@ -9,7 +9,7 @@
         :class="animationClass(slot)"
         :style="slotStyle(slot)"
       >
-        <div v-if="slot.type === 'text'" class="overlay-slot__text" :style="textStyle(slot)">
+        <div v-if="slot.type === 'text'" class="overlay-slot__text" :style="textStyleFor(slot)">
           {{ slot.content }}
         </div>
 
@@ -17,14 +17,14 @@
           v-else-if="slot.type === 'image'"
           :src="imageUrls[slot.id] || slot.content"
           class="overlay-slot__img"
-          :style="imageStyle(slot)"
+          :style="imageStyleFor(slot)"
           alt=""
         />
 
         <div
           v-else-if="slot.type === 'module_mirror'"
           class="overlay-slot__text"
-          :style="textStyle(slot)"
+          :style="textStyleFor(slot)"
         >
           {{ mirrorText(slot.source_module) }}
         </div>
@@ -34,31 +34,62 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 import { useOverlayState } from "@/composables/useOverlayState";
+import { overlaySurfaceOfFeature } from "@/helpers/OverlaySurface";
 import {
   VIEWPORT_UNITS,
   overlayImageStyle,
   overlayTextStyle,
   type OverlayUnits,
 } from "@/helpers/OverlayStyle";
-import type { OverlaySlot } from "@/types/Overlay";
+import type { OverlaySlot, OverlaySurface } from "@/types/Overlay";
 
 const props = withDefaults(
   defineProps<{
+    /** A tela que esta janela é: só aparecem os slots marcados para ela. */
+    surface?: OverlaySurface;
+    /**
+     * Feature de uma janela cujo monitor o operador escolhe (utilitários). Com
+     * ela, a tela é decidida pelo monitor em que a feature abre: retorno se for o
+     * monitor de retorno, projeção nos outros casos. Até a resposta chegar nada
+     * aparece, para não piscar na tela errada.
+     */
+    feature?: string;
     /** Dentro de um palco (prévia), em vez de cobrir a janela inteira. */
     embedded?: boolean;
     /** Unidades do palco: viewport na projeção, container na prévia. */
     units?: OverlayUnits;
   }>(),
-  { embedded: false, units: () => VIEWPORT_UNITS }
+  { surface: "projection", embedded: false, units: () => VIEWPORT_UNITS }
 );
 
-const { enabled, activeSlots, mirrorText, mirrorColor, slotImage, slotStyle, animationClass } =
-  useOverlayState();
+const resolvedSurface = ref<OverlaySurface | null>(props.feature ? null : props.surface);
+let disposedRenderer = false;
 
-const imageStyle = (slot: OverlaySlot) => overlayImageStyle(slot, props.units);
-const textStyle = (slot: OverlaySlot) => overlayTextStyle(slot, props.units, mirrorColor);
+onMounted(async () => {
+  if (!props.feature) return;
+  const surface = await overlaySurfaceOfFeature(props.feature);
+  if (!disposedRenderer) resolvedSurface.value = surface;
+});
+
+const {
+  enabled,
+  activeSlots,
+  mirrorText,
+  mirrorColor,
+  slotImage,
+  slotStyle,
+  imageStyle,
+  textStyle,
+  animationClass,
+} = useOverlayState(resolvedSurface);
+
+// Na prévia o palco é o recorte 16:9; as medidas precisam ser do container.
+const imageStyleFor = (slot: OverlaySlot) =>
+  props.embedded ? overlayImageStyle(slot, props.units) : imageStyle(slot);
+const textStyleFor = (slot: OverlaySlot) =>
+  props.embedded ? overlayTextStyle(slot, props.units, mirrorColor) : textStyle(slot);
 
 const imageUrls = ref<Record<string, string>>({});
 const showCanvas: Ref<boolean> = ref(false);
@@ -66,6 +97,7 @@ const slotDataById: Record<string, OverlaySlot> = {};
 let imageLoadGeneration = 0;
 
 onBeforeUnmount(() => {
+  disposedRenderer = true;
   ++imageLoadGeneration;
 });
 

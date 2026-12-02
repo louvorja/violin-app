@@ -12,14 +12,15 @@ class FakeFileHandle {
   constructor(
     public name: string,
     data: Uint8Array,
-    type = "application/octet-stream"
+    type = "application/octet-stream",
+    public lastModified = 1_000
   ) {
     this.data = data;
     this.type = type;
   }
 
   async getFile(): Promise<File> {
-    return new File([this.data as unknown as BlobPart], this.name, { type: this.type });
+    return new File([this.data as unknown as BlobPart], this.name, { type: this.type, lastModified: this.lastModified });
   }
 }
 
@@ -65,6 +66,7 @@ function loadWorker(root: FakeDirHandle) {
     Headers,
     URL,
     ReadableStream,
+    Blob,
     console,
   });
   vm.runInContext(code, context);
@@ -146,5 +148,78 @@ describe("Service Worker OPFS", () => {
     expect(
       (await respond(new Request("https://app.test/__opfs/media-library/file_1/sumiu.png"))).status
     ).toBe(404);
+  });
+});
+
+/** Arquivo de vídeo falso com um anexo de reparo de duas revisões na mesma pasta. */
+function treeWithRepair(meta: Record<string, unknown> | null) {
+  const root = new FakeDirHandle("root");
+  const louvorja = new FakeDirHandle("louvorja");
+  const kind = new FakeDirHandle("liturgy-files");
+  const record = new FakeDirHandle("rec_1");
+  // "moov" em 4 e "trak" em 12: as caixas que as entregas viram `free`.
+  const video = new TextEncoder().encode("....moov....trak....abcd");
+  record.children.set("culto.mp4", new FakeFileHandle("culto.mp4", video, "video/mp4"));
+  record.children.set(".lj-video.bin", new FakeFileHandle(".lj-video.bin", new TextEncoder().encode("AAAAmoovBBBBmoov")));
+  if (meta) {
+    record.children.set(".lj-video.json", new FakeFileHandle(".lj-video.json", new TextEncoder().encode(JSON.stringify(meta))));
+  }
+  kind.children.set("rec_1", record);
+  louvorja.children.set("liturgy-files", kind);
+  root.children.set("louvorja", louvorja);
+  return { root, size: video.length };
+}
+
+const VIDEO_URL = "https://app.test/__opfs/liturgy-files/rec_1/culto.mp4";
+const text = async (response: Response) => new TextDecoder().decode(await response.arrayBuffer());
+
+describe("Service Worker OPFS — vídeo com trecho danificado (mesmo contrato do desktop)", () => {
+  const meta = (size: number, stamp = 1_000) => ({
+    v: 3,
+    verdict: "repaired",
+    size,
+    stamp,
+    rev: 2,
+    sidecarSize: 16,
+    revs: [
+      { rev: 1, end: 8, free: [4], moovTypeOffset: size + 4, videoTrakTypeOffset: 0 },
+      { rev: 2, end: 16, free: [4, size + 4], moovTypeOffset: size + 12, videoTrakTypeOffset: 0 },
+    ],
+  });
+
+  it("`lj_free` vira `free` só onde há mesmo uma caixa trak/moov", async () => {
+    const { root } = treeWithRepair(null);
+    const respond = loadWorker(root);
+    const response = await respond(new Request(`${VIDEO_URL}?lj_free=12,20,999`));
+    expect(await text(response)).toBe("....moov....free....abcd");
+  });
+
+  it("`lj_fix` entrega o arquivo seguido do anexo até a revisão pedida, com os moov anteriores como free", async () => {
+    const { root, size } = treeWithRepair(meta(24));
+    const respond = loadWorker(root);
+    const one = await respond(new Request(`${VIDEO_URL}?lj_fix=1`));
+    expect(one.headers.get("Content-Length")).toBe(String(size + 8));
+    expect(await text(one)).toBe("....free....trak....abcdAAAAmoov");
+    const two = await respond(new Request(`${VIDEO_URL}?lj_fix=2&lj_free=12`));
+    expect(await text(two)).toBe("....free....free....abcdAAAAfreeBBBBmoov");
+  });
+
+  it("faixa que atravessa do arquivo para o anexo", async () => {
+    const { root, size } = treeWithRepair(meta(24));
+    const respond = loadWorker(root);
+    const response = await respond(new Request(`${VIDEO_URL}?lj_fix=2`, { headers: { Range: "bytes=20-31" } }));
+    expect(response.status).toBe(206);
+    expect(response.headers.get("Content-Range")).toBe(`bytes 20-31/${size + 16}`);
+    expect(await text(response)).toBe("abcdAAAAfree");
+  });
+
+  it("veredito de outro arquivo (trocado depois do reparo) ou revisão inexistente: o arquivo vai como está", async () => {
+    for (const [m, rev] of [
+      [meta(24, 2_000), 2],
+      [meta(24), 9],
+    ] as const) {
+      const respond = loadWorker(treeWithRepair(m).root);
+      expect(await text(await respond(new Request(`${VIDEO_URL}?lj_fix=${rev}`)))).toBe("....moov....trak....abcd");
+    }
   });
 });

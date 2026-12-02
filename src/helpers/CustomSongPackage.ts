@@ -457,6 +457,13 @@ export async function buildSongPackages(
   const playback = hasPlayback(song) ? await audioBlob(song.playback_token, "de playback") : null;
   const mode = options.mode ?? "classic";
 
+  // Token presente e blob ausente = arquivo perdido/corrompido. Em qualquer
+  // modo, o pacote não pode sair sem a faixa que a música diz ter: antes o
+  // modo unificado caía no clássico e o clássico gerava um pacote sem áudio,
+  // os dois em silêncio.
+  if (hasSung(song) && !sung) throw new Error("no_audio");
+  if (hasPlayback(song) && !playback) throw new Error("no_playback");
+
   if (mode === "unified" && sung && playback) {
     const pbTimes = slideTimes(song.slides, true);
     const unifiedSlides = slides.map((slide, i) =>
@@ -512,19 +519,34 @@ export async function buildSongPackages(
   return files;
 }
 
+/** Intervalo entre os dois downloads do par clássico. */
+const DOWNLOAD_GAP_MS = 250;
+
+/** Entrega um Blob ao navegador sem cortar o download antes de ele começar. */
+function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // O navegador pode demorar a consumir o Blob; revogar cedo demais o corta.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export async function downloadSongPackages(
   song: CustomSong,
   fileBase?: string,
   options?: BuildSongPackagesOptions
 ): Promise<SongPackageFile[]> {
   const files = await buildSongPackages(song, fileBase, options);
-  for (const file of files) {
-    const url = URL.createObjectURL(file.blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = file.fileName;
-    a.click();
-    URL.revokeObjectURL(url);
+  for (const [index, file] of files.entries()) {
+    // Dois cliques seguidos viram "download automático duplicado" em alguns
+    // navegadores; o intervalo mantém cada arquivo como um download próprio.
+    if (index > 0) await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP_MS));
+    saveBlob(file.blob, file.fileName);
   }
   return files;
 }

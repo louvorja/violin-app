@@ -155,7 +155,7 @@ import {
   overlaySlotStyle,
   overlayTextStyle,
 } from "@/helpers/OverlayStyle";
-import { OVERLAY_STYLE_DEFAULTS, createOverlaySlot, type OverlaySlot } from "@/types/Overlay";
+import { createOverlaySlot, type OverlaySlot } from "@/types/Overlay";
 import { mergeEnabledState } from "../slotMerge";
 
 const moduleContainer = ref<{ tm(key: string, named?: Record<string, unknown>): string } | null>(
@@ -198,9 +198,8 @@ async function load(): Promise<void> {
     return;
   }
   localSlots.length = 0;
-  for (const s of slots) {
-    localSlots.push({ ...s, style: { ...OVERLAY_STYLE_DEFAULTS, ...(s.style || {}) } });
-  }
+  // `readAllSlots` já completa estilo e visibilidade dos slots salvos.
+  localSlots.push(...slots);
 }
 
 function setSlotEnabled(slot: OverlaySlot, value: boolean): void {

@@ -88,7 +88,60 @@
           </DropdownMenuSubContent>
         </DropdownMenuPortal>
       </DropdownMenuSub>
+
+      <DropdownMenuSeparator class="lj-menu__separator" />
+      <DropdownMenuItem class="lj-menu__item" @select="openExport">
+        <span class="lj-menu__mark">
+          <LjIcon :icon="ICONS.ACTIONS.EXPORT_FILE" :size="13" />
+        </span>
+        <span class="lj-menu__text">{{ t("components.music_menu.export_slja") }}</span>
+      </DropdownMenuItem>
     </LjMenu>
+
+    <!--
+      Botão direito na LINHA da tabela (o `closest("tr")` do root): o menu é o
+      mesmo do botão de opções, aberto no ponteiro. O gatilho invisível existe
+      porque o menu flutuante precisa de uma âncora — ele é movido para o ponto
+      do clique antes de abrir.
+    -->
+    <LjMenu
+      v-model:open="contextOpen"
+      :items="contextItems"
+      side="bottom"
+      align="start"
+      lazy-content
+    >
+      <template #trigger>
+        <span class="mmt-ctx-anchor" aria-hidden="true" />
+      </template>
+    </LjMenu>
+
+    <LjDialog
+      v-if="exportOpen"
+      v-model="exportOpen"
+      :title="t('components.music_menu.export_slja')"
+      :icon="ICONS.ACTIONS.EXPORT_FILE"
+      size="sm"
+    >
+      <p class="mmt-export-desc">{{ t("components.music_menu.export_hint") }}</p>
+      <div class="mmt-export-options">
+        <button
+          v-for="option in exportOptions"
+          :key="option.kind"
+          type="button"
+          class="mmt-export-option"
+          :disabled="option.disabled || exportRunning"
+          :data-testid="`mmt-export-${option.kind}`"
+          @click="runExport(option.kind)"
+        >
+          <LjIcon :icon="option.icon" :size="18" />
+          <span>{{ option.label }}</span>
+        </button>
+      </div>
+      <template #footer>
+        <LjButton size="sm" @click="exportOpen = false">{{ t("actions.cancel") }}</LjButton>
+      </template>
+    </LjDialog>
   </div>
 </template>
 
@@ -102,8 +155,11 @@
  * O catálogo não tem primitivo de submenu, e o `LjMenu` expõe o slot padrão dentro
  * do próprio conteúdo flutuante: os níveis aninhados são montados ali com as peças
  * do Reka UI que o `LjMenu` já usa, reaproveitando as classes `lj-menu__*`.
+ *
+ * O mesmo menu abre pelo botão de opções e pelo botão direito na linha da tabela
+ * (`closest("tr")`): os itens do menu de contexto vêm do mesmo `menu`.
  */
-import { computed, inject, onMounted, ref } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useViewport } from "@/composables/useViewport";
 import { useRowReveal } from "@/composables/useRowReveal";
@@ -119,8 +175,9 @@ import Favorites from "@/helpers/Favorites";
 import Liturgy from "@/helpers/Liturgy";
 import Media from "@/composables/useMedia";
 import { executeMusic } from "@/helpers/MusicExecution";
+import { exportMusicSlja, type SljaAudioKind } from "@/helpers/MusicSljaExport";
 import $snackbar from "@/helpers/Snackbar";
-import { LjButton, LjIcon, LjMenu } from "@/components/ui";
+import { LjButton, LjDialog, LjIcon, LjMenu, type LjMenuItem } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { MUSIC_EXECUTIONS, canExecute, type MusicExecution } from "@/config/MusicAction";
 import { MusicActionEnum } from "@/enums/MusicActionEnum";
@@ -205,6 +262,38 @@ const menuTitle = computed(() =>
 const { width } = useViewport();
 const root = ref<HTMLElement | null>(null);
 const revealed = useRowReveal(root);
+
+/** Menu do botão direito na linha — mesmos itens do menu do botão de opções. */
+const contextOpen = ref(false);
+let rowElement: HTMLElement | null = null;
+
+/**
+ * Abre o menu no ponto do clique.
+ *
+ * A âncora é achada pelo DOM (`querySelector`) e não por `ref`: um `ref` de
+ * template dentro do slot do `LjMenu` é registrado no componente que renderiza
+ * o slot (a Reka), não aqui — o `ref` chegava nulo e o menu caía em (0,0).
+ *
+ * `left/top` são relativos à caixa que contém o elemento `fixed`. Medir com
+ * `left:0;top:0` dá essa origem: sem ancestral transformado ela é (0,0); com
+ * um, o deslocamento já é descontado. No teclado (`Menu`), o evento vem sem
+ * coordenadas — o menu abre junto da linha.
+ */
+function onRowContextMenu(event: MouseEvent): void {
+  event.preventDefault();
+  const anchor = root.value?.querySelector<HTMLElement>(".mmt-ctx-anchor");
+  if (anchor) {
+    const row = rowElement?.getBoundingClientRect();
+    const x = event.clientX || (row ? row.left + 24 : 0);
+    const y = event.clientY || (row ? row.bottom : 0);
+    anchor.style.left = "0px";
+    anchor.style.top = "0px";
+    const base = anchor.getBoundingClientRect();
+    anchor.style.left = `${x - base.left}px`;
+    anchor.style.top = `${y - base.top}px`;
+  }
+  contextOpen.value = true;
+}
 
 const closeSpotlight = inject<() => void>("close-spotlight", () => {});
 
@@ -303,6 +392,15 @@ const { playlists, addSong, isSongInPlaylist, hydrate } = usePlaylists();
 // também oferecem "Adicionar à playlist", mesmo sem o Músicas ter sido aberto.
 onMounted(() => {
   if (!props.customSongId) void hydrate();
+  // Tabelas usam `<tr>`; Favoritos, Histórico e Coletâneas são linhas em `<div>`
+  // com `lj-music-row`. Sem os dois, o botão direito só funcionaria nas tabelas.
+  rowElement = root.value?.closest("tr, .lj-music-row") ?? null;
+  rowElement?.addEventListener("contextmenu", onRowContextMenu);
+});
+
+onBeforeUnmount(() => {
+  rowElement?.removeEventListener("contextmenu", onRowContextMenu);
+  rowElement = null;
 });
 
 // Favoritos, liturgia e playlists guardam o id do acervo, que a música personalizada não tem.
@@ -387,6 +485,111 @@ const menu = computed<MenuItem[]>(() => [
     menu: item.menu ?? [{ title: item.title, icon: item.icon, click: item.click }],
   })) ?? []),
 ]);
+
+/* ------------------------------------------------------------------ */
+/*  Botão direito na linha                                             */
+/* ------------------------------------------------------------------ */
+
+/** Os mesmos grupos do menu do botão de opções + a exportação. */
+const contextItems = computed<LjMenuItem[]>(() => [
+  ...menu.value.map((group) => ({
+    label: group.title,
+    icon: group.icon,
+    children: group.menu.map((sub) =>
+      sub.title === "-"
+        ? { separator: true }
+        : {
+            label: sub.title,
+            icon: sub.icon,
+            disabled: sub.disabled,
+            action: () => sub.click?.(),
+          }
+    ),
+  })),
+  { separator: true },
+  {
+    label: t("components.music_menu.export_slja"),
+    icon: ICONS.ACTIONS.EXPORT_FILE,
+    action: openExport,
+  },
+]);
+
+/* ------------------------------------------------------------------ */
+/*  Exportar .slja                                                     */
+/* ------------------------------------------------------------------ */
+
+const exportOpen = ref(false);
+const exportRunning = ref(false);
+
+function openExport(): void {
+  contextOpen.value = false;
+  exportOpen.value = true;
+}
+
+const exportOptions = computed(() => [
+  {
+    kind: "sung" as const,
+    label: t("components.music_menu.export_sung"),
+    icon: ICONS.MUSIC.MICROPHONE,
+    disabled: !props.hasAudio,
+  },
+  {
+    kind: "playback" as const,
+    label: t("components.music_menu.export_playback"),
+    icon: ICONS.MUSIC.NOTE_EIGHTH,
+    disabled: !props.has_instrumental_music,
+  },
+  {
+    kind: "both" as const,
+    label: t("components.music_menu.export_both"),
+    icon: ICONS.MUSIC.ALBUM,
+    disabled: !(props.hasAudio && props.has_instrumental_music),
+  },
+  {
+    kind: "lyrics" as const,
+    label: t("components.music_menu.export_lyrics"),
+    icon: ICONS.MUSIC.LYRIC,
+    disabled: false,
+  },
+]);
+
+async function runExport(kind: SljaAudioKind): Promise<void> {
+  if (exportRunning.value) return;
+  exportRunning.value = true;
+  exportOpen.value = false;
+  // A chave só existe no aviso de andamento (evita repetir ao clicar duas
+  // vezes). O resultado não usa chave: a snackbar deduplica a mesma chave por
+  // 10 s, e o "exportado" chegaria logo depois do "montando" — seria engolido.
+  $snackbar.info(t("components.music_menu.export_running"), {
+    key: "mmt-slja-export-running",
+    timeout: 60_000,
+  });
+  try {
+    const result = await exportMusicSlja(
+      { id_music: props.id_music, customSongId: props.customSongId, name: props.name },
+      kind
+    );
+    // Pacote sem a imagem de fundo é um resultado parcial: o operador precisa
+    // saber que o download da imagem falhou, em vez de descobrir no telão.
+    if (result.missingImages.length > 0) {
+      $snackbar.warning(t("components.music_menu.export_missing_image"));
+    } else {
+      $snackbar.success(t("components.music_menu.export_done"));
+    }
+  } catch (error) {
+    console.warn("[MusicMenuTable] falha ao exportar .slja:", error);
+    const code = error instanceof Error ? error.message : "";
+    if (code === "no_playback") {
+      $snackbar.error(t("components.music_menu.export_no_playback"));
+    } else if (code === "no_audio") {
+      $snackbar.error(t("components.music_menu.export_no_audio"));
+    } else {
+      $snackbar.error(t("components.music_menu.export_failed"));
+    }
+  } finally {
+    exportRunning.value = false;
+  }
+}
 </script>
 
 <!-- Sem `scoped`: os submenus e a fileira compacta são renderizados dentro do
@@ -441,5 +644,61 @@ const menu = computed<MenuItem[]>(() => [
 .mmt-sub__icon {
   flex-shrink: 0;
   color: var(--lj-text-muted);
+}
+
+/*
+ * Âncora invisível do menu de contexto. A Reka posiciona o conteúdo pela caixa
+ * do gatilho, então ela é movida para o ponto do clique antes de abrir — sem
+ * isso o menu apareceria sempre no canto da tela.
+ */
+.mmt-ctx-anchor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Popup de exportação .slja */
+.mmt-export-desc {
+  margin: 0 0 var(--lj-space-3);
+  color: var(--lj-text-muted);
+  font-size: var(--lj-text-base);
+  line-height: 1.45;
+}
+
+.mmt-export-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lj-space-2);
+}
+
+.mmt-export-option {
+  display: flex;
+  align-items: center;
+  gap: var(--lj-space-3);
+  padding: var(--lj-space-2) var(--lj-space-3);
+  border: 1px solid var(--lj-surface-border);
+  border-radius: var(--lj-radius-md);
+  background: var(--lj-surface-bg-soft);
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--lj-text-base);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--lj-transition-fast),
+    background var(--lj-transition-fast);
+}
+
+.mmt-export-option:hover:not(:disabled) {
+  border-color: var(--lj-ui-accent);
+  background: var(--lj-ui-accent-soft);
+}
+
+.mmt-export-option:disabled {
+  opacity: var(--lj-ui-disabled-opacity);
+  cursor: default;
 }
 </style>

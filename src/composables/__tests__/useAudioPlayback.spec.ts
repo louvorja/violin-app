@@ -631,3 +631,185 @@ it("music_media_ready registra elapsed_ms relativo ao início do carregamento do
   audio.reset();
   vi.useRealTimers();
 });
+
+describe("useAudioPlayback.clock", () => {
+  type MediaState = {
+    paused: boolean;
+    ended: boolean;
+    seeking: boolean;
+    readyState: number;
+    currentTime: number;
+    duration: number;
+    playbackRate: number;
+  };
+  let media: MediaState;
+
+  /** O jsdom não toca mídia: o elemento passa a refletir este estado. */
+  function fakeMedia(): HTMLMediaElement {
+    const el = audio.getElement();
+    media = {
+      paused: true,
+      ended: false,
+      seeking: false,
+      readyState: 4,
+      currentTime: 0,
+      duration: 240,
+      playbackRate: 1,
+    };
+    for (const key of Object.keys(media) as (keyof MediaState)[]) {
+      Object.defineProperty(el, key, {
+        configurable: true,
+        get: () => media[key],
+        set: (value) => {
+          (media as Record<string, unknown>)[key] = value;
+          // Atribuir a posição inicia uma busca, como no navegador.
+          if (key === "currentTime") media.seeking = true;
+        },
+      });
+    }
+    return el;
+  }
+
+  function tick(el: HTMLMediaElement, ms: number, advance = true): void {
+    vi.advanceTimersByTime(ms);
+    if (advance && !media.paused) media.currentTime += ms / 1000;
+    el.dispatchEvent(new Event("timeupdate"));
+  }
+
+  beforeEach(() => {
+    audio.reset();
+    vi.useFakeTimers();
+    vi.setSystemTime(50_000);
+  });
+
+  afterEach(() => {
+    audio.reset();
+    vi.useRealTimers();
+  });
+
+  it("só começa a andar quando o tempo da mídia anda", () => {
+    const el = fakeMedia();
+    media.currentTime = 10;
+    el.dispatchEvent(new Event("loadedmetadata"));
+    vi.advanceTimersByTime(1000);
+
+    media.paused = false;
+    el.dispatchEvent(new Event("playing"));
+    expect(audio.clock.value.playing).toBe(false);
+
+    tick(el, 100);
+    expect(audio.clock.value).toMatchObject({ playing: true, position: 10.1, sampledAt: 51_100 });
+  });
+
+  it("solta a barra no quadro em que o som volta, sem esperar o tique", () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date",
+        "requestAnimationFrame", "cancelAnimationFrame"],
+    });
+    vi.setSystemTime(50_000);
+    const el = fakeMedia();
+    el.dispatchEvent(new Event("loadedmetadata"));
+    vi.advanceTimersByTime(1000);
+
+    media.paused = false;
+    el.dispatchEvent(new Event("playing"));
+    vi.advanceTimersByTime(32);
+    expect(audio.clock.value.playing).toBe(false);
+
+    media.currentTime = 0.02;
+    vi.advanceTimersByTime(16);
+    expect(audio.clock.value).toMatchObject({ playing: true, position: 0.02 });
+  });
+
+  it("não acorda ninguém enquanto a reprodução segue a previsão", () => {
+    const el = fakeMedia();
+    el.dispatchEvent(new Event("loadedmetadata"));
+    vi.advanceTimersByTime(1000);
+    media.paused = false;
+    tick(el, 100);
+    const running = audio.clock.value;
+    for (let i = 0; i < 50; i++) tick(el, 100);
+    expect(audio.clock.value).toBe(running);
+  });
+
+  it("pausa na posição em que a mídia parou", () => {
+    const el = fakeMedia();
+    el.dispatchEvent(new Event("loadedmetadata"));
+    vi.advanceTimersByTime(1000);
+    media.paused = false;
+    tick(el, 100);
+    tick(el, 100);
+
+    media.paused = true;
+    media.currentTime = 0.23;
+    audio.pause();
+    expect(audio.clock.value).toMatchObject({ playing: false, position: 0.23 });
+  });
+
+  it("para a barra num travamento que não avisou com waiting", () => {
+    const el = fakeMedia();
+    el.dispatchEvent(new Event("loadedmetadata"));
+    vi.advanceTimersByTime(1000);
+    media.paused = false;
+    tick(el, 100);
+    expect(audio.clock.value.playing).toBe(true);
+
+    tick(el, 100, false);
+    tick(el, 100, false);
+    expect(audio.clock.value.playing).toBe(true);
+    tick(el, 100, false);
+    expect(audio.clock.value).toMatchObject({ playing: false, position: 0.1 });
+
+    tick(el, 100);
+    expect(audio.clock.value.playing).toBe(true);
+  });
+
+  it("um salto leva a barra na hora, e ela só volta a andar quando o som anda", () => {
+    const el = fakeMedia();
+    el.dispatchEvent(new Event("loadedmetadata"));
+    vi.advanceTimersByTime(1000);
+    media.paused = false;
+    tick(el, 100);
+
+    audio.seekTo(120);
+    expect(audio.clock.value).toMatchObject({ playing: false, position: 120 });
+
+    media.seeking = false;
+    el.dispatchEvent(new Event("seeked"));
+    expect(audio.clock.value).toMatchObject({ playing: false, position: 120 });
+
+    tick(el, 100);
+    expect(audio.clock.value).toMatchObject({ playing: true, position: 120.1 });
+  });
+
+  it("aguardando dados, a barra espera", () => {
+    const el = fakeMedia();
+    el.dispatchEvent(new Event("loadedmetadata"));
+    vi.advanceTimersByTime(1000);
+    media.paused = false;
+    tick(el, 100);
+
+    media.readyState = 2;
+    el.dispatchEvent(new Event("waiting"));
+    expect(audio.clock.value.playing).toBe(false);
+  });
+
+  it("reset volta ao relógio parado do zero", () => {
+    const el = fakeMedia();
+    el.dispatchEvent(new Event("loadedmetadata"));
+    vi.advanceTimersByTime(1000);
+    media.paused = false;
+    tick(el, 100);
+    audio.reset();
+    expect(audio.clock.value).toMatchObject({ playing: false, position: 0 });
+  });
+
+  it("aceita o relógio de uma mídia externa com as mesmas regras", () => {
+    audio.setExternalClock({ sampledAt: 50_000, position: 5, playing: true, rate: 1 });
+    const external = audio.clock.value;
+    audio.setExternalClock({ sampledAt: 50_500, position: 5.5, playing: true, rate: 1 });
+    expect(audio.clock.value).toBe(external);
+    audio.setExternalClock({ sampledAt: 51_000, position: 6, playing: false, rate: 1 });
+    expect(audio.clock.value).toMatchObject({ playing: false, position: 6 });
+  });
+});

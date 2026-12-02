@@ -22,6 +22,7 @@
       <PlayerProgress
         v-if="hasPlayback"
         :progress="progress"
+        :clock="clock"
         :current-time="currentTime"
         :duration="duration"
         :buffered="buffered"
@@ -91,7 +92,7 @@ const {
   setVolume,
 } = usePlayerState();
 
-const { progress, currentTime, duration, buffered, isPaused, volume } = audio;
+const { progress, clock, currentTime, duration, buffered, isPaused, volume } = audio;
 
 const mediaLoading = computed(() => !!media.value?.loading);
 const playlistActive = playlistControls.isActive;

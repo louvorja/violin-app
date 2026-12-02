@@ -2777,7 +2777,21 @@ $storage.hydrate().then(async () => {
         ])
         .then(() => _bootStage("post_paint_maintenance_ready"));
 
-      bootOrchestrator.idleMaintenance([]);
+      bootOrchestrator.idleMaintenance(
+        // Pela capacidade, não pelo sistema: o navegador com WebCodecs repara igual ao desktop.
+        typeof VideoDecoder !== "undefined" && typeof VideoEncoder !== "undefined"
+          ? [
+              {
+                // Varre os vídeos locais da liturgia e repara o trecho que o decodificador recusa.
+                id: "video_repair_watch",
+                run: () =>
+                  import("@/helpers/VideoRepairQueue").then(({ startVideoRepairWatcher }) =>
+                    startVideoRepairWatcher()
+                  ),
+              },
+            ]
+          : []
+      );
     } else {
       void bootOrchestrator.afterFirstPaint();
     }

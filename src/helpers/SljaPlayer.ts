@@ -90,18 +90,31 @@ export async function openSlja(
     }
 
     // `Música -PB.slja` é o playback da música: o player o trata como tal.
-    const playback =
+    // O pacote unificado (`faixa=ambos`) já traz as duas faixas dentro do mesmo
+    // arquivo, então não depende do nome — antes só `data.audio` era usado e a
+    // segunda faixa era descartada ao arrastar o .slja para o app.
+    // O conversor é JS; os campos de playback não entram no tipo inferido.
+    const playbackAudio = (data as { playbackAudio?: Blob | null }).playbackAudio;
+    const playbackAudioName = (data as { playbackAudioName?: string | null }).playbackAudioName;
+    const audioToken = data.audio ? urlFor(data.audio) : "";
+    const playbackToken = playbackAudio ? urlFor(playbackAudio) : "";
+    const audioName = data.audioName || "";
+    const playbackName = playbackAudioName || "";
+    const byNamePlayback =
+      !playbackToken &&
       !!data.audio &&
       SljaConverter.playbackBaseName(fileName.replace(/\.(slja|lja)$/i, "")) !== null;
-    const track = {
-      token: data.audio ? urlFor(data.audio) : "",
-      name: data.audioName || "",
-    };
+    const hasPlayback = !!playbackToken || byNamePlayback;
     const song = {
       nome: options.title?.trim() || SljaConverter.resolveSongName(data, fileName),
-      audio_token: playback ? "" : track.token,
-      audio_name: playback ? "" : track.name,
-      ...(playback ? { playback_token: track.token, playback_name: track.name } : {}),
+      audio_token: byNamePlayback ? "" : audioToken,
+      audio_name: byNamePlayback ? "" : audioName,
+      ...(hasPlayback
+        ? {
+            playback_token: playbackToken || audioToken,
+            playback_name: playbackName || audioName,
+          }
+        : {}),
       slides: data.slides.map((slide: { imagem?: string }) => ({
         ...slide,
         imagem: slide.imagem
@@ -118,7 +131,9 @@ export async function openSlja(
     try {
       projected = await $media.openCustomSong(
         song,
-        playback ? MusicActionEnum.INSTRUMENTAL : MusicActionEnum.AUDIO
+        byNamePlayback || (!audioToken && playbackToken)
+          ? MusicActionEnum.INSTRUMENTAL
+          : MusicActionEnum.AUDIO
       );
     } finally {
       if (projected) previous.forEach((url) => URL.revokeObjectURL(url));

@@ -1,4 +1,4 @@
-import { ref, computed, watch, toRaw, type Ref, type ComputedRef } from "vue";
+import { ref, shallowRef, computed, watch, toRaw, type Ref, type ComputedRef } from "vue";
 import $broadcast from "@/helpers/Broadcast";
 import type { AudioPlayback } from "@/composables/useAudioPlayback";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
@@ -9,6 +9,7 @@ import { createBroadcastPresentationTransport } from "@/presentation/BroadcastPr
 import { readMusicPresentationPacket, type MusicPresentationPacket } from "@/presentation/MusicPresentationPacket";
 import { isSynced, navigableSlide, slideEnd, slideStart } from "@/presentation/SlideMarkers";
 import { createMusicPresentationSessionFactory } from "@/helpers/MusicPresentationSession";
+import { readPlaybackSpan, type PlaybackSpan } from "@/helpers/PlaybackClock";
 
 export interface Slide {
   lyric?: string;
@@ -25,6 +26,8 @@ interface SlidesInstance {
   slides: Ref<Slide[]>;
   slideIndex: Ref<number>;
   slideProgress: Ref<number>;
+  /** Trecho da faixa ocupado pelo slide atual; null sem marcações ou sem duração. */
+  slideSpan: Readonly<Ref<PlaybackSpan | null>>;
   title: Ref<string>;
   slide: ComputedRef<Slide | null>;
   nextSlide: ComputedRef<Slide | null>;
@@ -52,11 +55,10 @@ function _create(): SlidesInstance {
   const slideIndex    = ref(0);
   const times         = ref<number[]>([]);
   const slideProgress = ref(0);
+  const slideSpan     = shallowRef<PlaybackSpan | null>(null);
   const title         = ref("");
 
   let _lastBroadcastIndex = -1;
-  let _lastProgressSendAt = 0;
-  let _lastSlideProgressSent = -1;
   let _nextPublishRetryAt = 0;
   let _publishRetryTimer: ReturnType<typeof setTimeout> | null = null;
   let _publishRetryAttempts = 0;
@@ -194,10 +196,9 @@ function _create(): SlidesInstance {
     _playbackId         = playbackId;
     slideIndex.value    = 0;
     slideProgress.value = 0;
+    slideSpan.value     = null;
     _pendingStateCommitAt = Date.now();
     _lastBroadcastIndex = -1;
-    _lastProgressSendAt = 0;
-    _lastSlideProgressSent = -1;
     _nextPublishRetryAt = 0;
     _pendingCommand = null;
     _coreCommand = 0;
@@ -266,14 +267,8 @@ function _create(): SlidesInstance {
     _lastBroadcastIndex = idx;
     _nextPublishRetryAt = 0;
 
-    // Também reenviamos o progresso do SLIDE atual (0-100) para janelas
-    // de retorno (que não têm acesso direto ao áudio).
-    $broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
-      slide_index: idx,
-      slide_progress: slideProgress.value,
-      playback_id: _playbackId,
-      presentation_revision: presentationRevision,
-    });
+    // Janelas de retorno não têm o áudio: recebem o relógio e o trecho do slide.
+    sendSlideProgress(presentationRevision);
     // Telemetria não participa do caminho de publicação do slide.
     if (isProjectionMilestone(idx, totalSlides.value, !!slide.value)) {
       Telemetry.track("projection_slide_broadcast", {
@@ -285,6 +280,23 @@ function _create(): SlidesInstance {
         presentation_revision: presentationRevision,
       });
     }
+  }
+
+  /**
+   * Relógio da faixa e trecho do slide para as barras das outras janelas, que
+   * andam sozinhas a partir dele. Sai a cada troca de slide e quando o
+   * relógio muda — nunca a cada leitura do tempo.
+   */
+  function sendSlideProgress(revision: number = _presentationRevision): void {
+    const span = slideSpan.value;
+    $broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
+      slide_index: slideIndex.value,
+      slide_progress: slideProgress.value,
+      playback_id: _playbackId,
+      presentation_revision: revision,
+      ...(_audio ? { clock: toRaw(_audio.clock.value), duration: _audio.duration.value } : {}),
+      ...(span ? { slide_start: span.start, slide_end: span.end } : {}),
+    });
   }
 
   function goToSlide(index: number, commandAt?: number): void {
@@ -333,7 +345,13 @@ function _create(): SlidesInstance {
       _stopAudioWatch();
       _stopAudioWatch = null;
     }
-    _stopAudioWatch = watch(
+    const stopClockWatch = watch(
+      [() => audioPlayback.clock.value, () => audioPlayback.duration.value],
+      () => {
+        if (_lastBroadcastIndex >= 0 && _core?.requestSnapshot().active) sendSlideProgress();
+      }
+    );
+    const stopTimeWatch = watch(
       () => audioPlayback.currentTime.value,
       (ct) => {
         const ts = times.value;
@@ -347,25 +365,15 @@ function _create(): SlidesInstance {
         const end   = slideEnd(ts, si, d);
         const spRaw = end > start ? ((ct - start) / (end - start)) * 100 : 0;
         const sp    = Math.max(0, Math.min(100, spRaw));
+        const span  = readPlaybackSpan(start, end);
+        const spanChanged = span?.start !== slideSpan.value?.start || span?.end !== slideSpan.value?.end;
 
         slideProgress.value = sp;
         slideIndex.value    = si;
+        if (spanChanged) slideSpan.value = span;
 
-        // Envia progresso do slide de forma contínua (throttled) para
-        // permitir animação fluida em ProjectionReturn.
         const now = Date.now();
-        const sendByTime = now - _lastProgressSendAt >= 100; // ~10fps
-        const sendByDelta = Math.abs(sp - _lastSlideProgressSent) >= 0.75;
-        if (sendByTime || sendByDelta) {
-          _lastProgressSendAt = now;
-          _lastSlideProgressSent = sp;
-          $broadcast.send(BROADCAST_TYPE.SLIDE_PROGRESS, {
-            slide_index: si,
-            slide_progress: sp,
-            playback_id: _playbackId,
-            presentation_revision: _presentationRevision,
-          });
-        }
+        if (si === _lastBroadcastIndex && spanChanged) sendSlideProgress();
 
         if (si !== _lastBroadcastIndex && now >= _nextPublishRetryAt) {
           _pendingStateCommitAt = now;
@@ -375,6 +383,10 @@ function _create(): SlidesInstance {
         }
       }
     );
+    _stopAudioWatch = () => {
+      stopClockWatch();
+      stopTimeWatch();
+    };
   }
 
   function unbindAudio(): void {
@@ -392,13 +404,12 @@ function _create(): SlidesInstance {
     slideIndex.value    = 0;
     times.value         = [];
     slideProgress.value = 0;
+    slideSpan.value     = null;
     title.value         = "";
     _playbackId         = undefined;
     _pendingCommand     = null;
     _pendingStateCommitAt = 0;
     _lastBroadcastIndex = -1;
-    _lastProgressSendAt = 0;
-    _lastSlideProgressSent = -1;
     _nextPublishRetryAt = 0;
     const closed = _core?.requestSnapshot().active ? coreCommand({ type: "close" }) : null;
     if (closed && !closed.active) {
@@ -414,7 +425,7 @@ function _create(): SlidesInstance {
   }
 
   return {
-    slides, slideIndex, slideProgress, title,
+    slides, slideIndex, slideProgress, slideSpan, title,
     slide, nextSlide, totalSlides,
     setSlides, setPlaybackId, setTimes, timeForPosition, bindAudio, unbindAudio, broadcastSlide,
     goToSlide, goPrev, goNext, goFirst, goLast, reset,

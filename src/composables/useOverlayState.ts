@@ -4,8 +4,10 @@ import {
   onActivated,
   onMounted,
   onUnmounted,
+  toValue,
   type Ref,
   type ComputedRef,
+  type MaybeRefOrGetter,
 } from "vue";
 import { useBroadcastListener } from "@/composables/useBroadcastListener";
 import { useModuleMirror } from "@/composables/useModuleMirror";
@@ -13,7 +15,12 @@ import $broadcast from "@/helpers/Broadcast";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import { readAllSlots, getImage, resolveImageUrl } from "@/helpers/Overlay";
 import $userdata from "@/helpers/UserData";
-import { OVERLAY_STYLE_DEFAULTS, type OverlaySlot } from "@/types/Overlay";
+import {
+  OVERLAY_STYLE_DEFAULTS,
+  isOverlayVisibleOn,
+  type OverlaySlot,
+  type OverlaySurface,
+} from "@/types/Overlay";
 import { KEYS } from "@/constants/UserDataKeys";
 import {
   VIEWPORT_UNITS,
@@ -38,7 +45,20 @@ interface OverlayStateReturn {
   animationExitClass: (_slot: OverlaySlot) => string;
 }
 
-export function useOverlayState(): OverlayStateReturn {
+/**
+ * Estado das sobreposições para uma janela que as desenha.
+ *
+ * `surface` é a tela que esta janela é (projeção, retorno ou OBS): só entram os
+ * slots marcados para ela. `null` quer dizer "ainda não sei" — a janela de um
+ * utilitário descobre em que monitor está depois de montar — e nada aparece até
+ * a resposta, para a sobreposição não piscar na tela errada.
+ *
+ * A prévia dentro do módulo de apresentação reusa o mesmo estado: ela passa
+ * uma superfície fixa e desenha em unidades do palco, não da viewport.
+ */
+export function useOverlayState(
+  surface: MaybeRefOrGetter<OverlaySurface | null>
+): OverlayStateReturn {
   const enabled = ref($userdata.get<boolean>(KEYS.MODULES.OVERLAY.ENABLED, false) === true);
   const slots = ref<OverlaySlot[]>([]);
   const visibilityGate = new OverlayVisibilityGate();
@@ -66,10 +86,8 @@ export function useOverlayState(): OverlayStateReturn {
     const list = await readAllSlots();
     if (disposed || generation !== refreshGeneration) return;
     pruneImages(list);
-    slots.value = list.map((s) => ({
-      ...s,
-      style: { ...OVERLAY_STYLE_DEFAULTS, ...(s.style || {}) },
-    }));
+    // `readAllSlots` já completa estilo e visibilidade dos slots salvos.
+    slots.value = list;
   }
 
   useBroadcastListener(BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED, (payload: unknown) => {
@@ -107,8 +125,11 @@ export function useOverlayState(): OverlayStateReturn {
   });
 
   const activeSlots = computed(() => {
-    if (!enabled.value) return [];
-    return slots.value.filter((s) => s.enabled).sort((a, b) => a.order - b.order);
+    const target = toValue(surface);
+    if (!enabled.value || !target) return [];
+    return slots.value
+      .filter((s) => s.enabled && isOverlayVisibleOn(s, target))
+      .sort((a, b) => a.order - b.order);
   });
 
   const { mirrorText, mirrorColor } = useModuleMirror(() =>

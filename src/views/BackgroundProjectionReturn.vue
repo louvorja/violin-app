@@ -137,6 +137,7 @@
               :slide="slide!!"
               :title="title"
               :progress="progress"
+              :progress-clock="progressClock"
               show-progress
               progress-target="return"
               class="return-slide"
@@ -147,7 +148,7 @@
     </Transition>
 
     <!-- Layer 2: Overlays -->
-    <OverlayRenderer />
+    <OverlayRenderer surface="return" />
     <ReturnOverride />
     <ProjectionClearScreen />
   </div>
@@ -276,7 +277,7 @@ const fallbackStyle = computed(() =>
 
 /* ── Projection state (música, bíblia) ── */
 
-const { slide, title, progress } = useProjectionState();
+const { slide, title, progress, progressClock } = useProjectionState();
 
 /* ── File projection state ── */
 

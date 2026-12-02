@@ -16,7 +16,7 @@
 
         <LjCheckbox
           v-if="!compact"
-          v-model="show_history"
+          v-model="historyVisible"
           :label="tm('show_history')"
           class="bible-header__history"
         />
@@ -88,11 +88,87 @@
       :version-id="bible.id_bible_version"
     />
 
-    <div v-if="!compact" class="bible-layout">
+    <div v-if="!compact" class="bible-layout" :class="{ 'bible-layout--grid': gridLayout }">
       <ModuleFormatDrawer v-model="show_format" :module-id="moduleId" :manifest="manifest" />
 
+      <!--
+        Layout em grade (opcional): os 66 livros de uma vez em cima, capítulos e
+        versículos em números embaixo. Mesmos cartões e as mesmas ações do layout
+        em colunas — só a arrumação muda. O tamanho dos botões vem só do CSS
+        (grade fixa 11×6 e container queries), sem medir a tela em JavaScript.
+      -->
+      <div v-if="gridLayout" class="bible-grade" data-testid="bible-grid">
+        <div class="bible-grade__books">
+          <section
+            v-for="part in testaments"
+            :key="part.id"
+            class="bible-grade__testament"
+            :class="`bible-grade__testament--${part.id}`"
+            :data-testid="`bible-grid-${part.id}`"
+          >
+            <div class="bible-grade__label">{{ tm(part.label) }}</div>
+            <div class="bible-grade__testament-books">
+              <button
+                v-for="b in part.books"
+                :id="`listBook_${b.id_bible_book}`"
+                :key="b.id_bible_book"
+                type="button"
+                class="bible-card bible-grade__book"
+                :class="b.id_bible_book == bible.id_bible_book ? 'is-filled' : 'is-tonal'"
+                :style="cardColors(b.color)"
+                :title="b.name"
+                @click="selBook(b.id_bible_book)"
+              >
+                <span class="bible-grade__abbr">{{ b.abbreviation }}</span>
+                <span class="bible-grade__name lj-u-truncate">{{ b.name }}</span>
+              </button>
+            </div>
+          </section>
+        </div>
+        <div class="bible-grade__lower">
+          <section class="bible-grade__pane bible-grade__pane--chapters">
+            <div class="bible-grade__label">
+              {{ tm("chapter") }}
+              <strong v-if="bible.chapter">{{ bible.chapter }}</strong>
+            </div>
+            <div class="bible-grade__nums">
+              <button
+                v-for="chapter in chapters"
+                :id="`listChapter_${chapter}`"
+                :key="chapter"
+                type="button"
+                class="bible-card bible-grade__num"
+                :class="chapter == bible.chapter ? 'is-filled' : 'is-tonal'"
+                :style="cardColors(book?.color)"
+                @click="selChapter(chapter)"
+              >
+                {{ chapter }}
+              </button>
+            </div>
+          </section>
+          <section class="bible-grade__pane bible-grade__pane--verses">
+            <div class="bible-grade__label">{{ tm("verses") }}</div>
+            <div class="bible-grade__nums">
+              <button
+                v-for="v in versesList"
+                :key="v.id"
+                type="button"
+                class="bible-card bible-grade__num bible-grade__num--verse"
+                :class="verseNumClass(v.id)"
+                :style="cardColors(book?.color)"
+                :data-testid="`bible-verse-num-${v.id}`"
+                @click="onVerseClick($event, v.id)"
+                @dblclick="onVerseDblClick($event, v.id)"
+              >
+                {{ v.value }}
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+
       <!-- Coluna Livros -->
-      <div class="bible-col bible-col--books">
+      <div v-if="!gridLayout" class="bible-col bible-col--books">
         <div class="bible-col__search">
           <LjSelect
             :model-value="bible.id_bible_book"
@@ -131,7 +207,7 @@
       </div>
 
       <!-- Coluna Capítulos -->
-      <div class="bible-col bible-col--chapters">
+      <div v-if="!gridLayout" class="bible-col bible-col--chapters">
         <div class="bible-col__search">
           <LjSelect
             :model-value="bible.chapter"
@@ -177,6 +253,8 @@
             :icon="ICONS.ACTIONS.SEARCH"
             :placeholder="tm('locate')"
             :aria-label="tm('locate')"
+            :title="tm('locate_hint')"
+            @keydown.enter.prevent="onLocateEnter($event)"
           />
           <LjCheckbox
             v-if="verse_filter"
@@ -194,22 +272,74 @@
               v-for="(verse, num) in filteredVerses"
               :id="`listVerse_${num}`"
               :key="num"
-              :class="['bible-verse', { 'bible-verse--active': bible.verses.includes(+num) }]"
-              @click="selVerse($event, num)"
+              :class="['bible-verse', verseStateClass(+num)]"
+              @click="onVerseClick($event, num)"
+              @dblclick="onVerseDblClick($event, num)"
             >
               <span class="bible-verse__num">{{ num }}</span>
               <span class="bible-verse__text" v-html="verse"></span>
             </div>
           </div>
         </div>
+        <!--
+          Só quando o clique não projeta. Com algo marcado e ainda fora do telão,
+          mostra o que vai entrar; sem nada pendente, lembra as teclas.
+        -->
+        <div
+          v-if="!projectOnClick || route.length"
+          class="bible-selbar"
+          :class="{ 'bible-selbar--pending': hasPendingSelection }"
+          data-testid="bible-select-bar"
+        >
+          <template v-if="hasPendingSelection">
+            <span class="bible-selbar__ref">
+              <span class="bible-selbar__dot" />
+              {{ route.length ? tm("selection.route") : tm("selection.marked") }}:
+              <strong>{{ pendingReference }}</strong>
+            </span>
+            <span v-if="route.length" class="bible-selbar__keys">
+              <ShortcutKeys :parts="['←']" />
+              <ShortcutKeys :parts="['→']" />
+              {{ tm("selection.route_keys") }}
+            </span>
+            <span v-else class="bible-selbar__keys">
+              <ShortcutKeys :parts="['Enter']" />
+              {{ tm("selection.or_dblclick") }}
+            </span>
+            <LjButton
+              v-if="route.length"
+              size="sm"
+              variant="ghost"
+              :icon="ICONS.ACTIONS.CLOSE"
+              data-testid="bible-route-clear"
+              @click="clearRoute"
+            >
+              {{ tm("selection.clear") }}
+            </LjButton>
+          </template>
+          <template v-else>
+            <span class="bible-selbar__keys">
+              <ShortcutKeys :parts="['Shift']" />
+              {{ tm("selection.range") }}
+            </span>
+            <span class="bible-selbar__keys">
+              <ShortcutKeys :parts="[addKey]" />
+              {{ tm("selection.add") }}
+            </span>
+            <span class="bible-selbar__keys">
+              <ShortcutKeys :parts="['Enter']" />
+              {{ tm("selection.project") }}
+            </span>
+          </template>
+        </div>
         <!-- Preview da projeção (estilo área expandida do Delphi) -->
         <div class="bible-col__preview">
-          <Screen :height="160" />
+          <Screen :height="160" :pending="pendingPreview" />
         </div>
       </div>
 
       <!-- Coluna Histórico -->
-      <div v-if="show_history" class="bible-col bible-col--history">
+      <div v-if="historyVisible" class="bible-col bible-col--history">
         <div class="bible-history-pane__title">
           {{ tm("history") }}
         </div>
@@ -258,8 +388,9 @@
               v-for="(verse, num) in filteredVerses"
               :id="`listVerse_${num}`"
               :key="num"
-              :class="['bible-verse', { 'bible-verse--active': bible.verses.includes(+num) }]"
-              @click="selVerse($event, num)"
+              :class="['bible-verse', verseStateClass(+num)]"
+              @click="onVerseClick($event, num)"
+              @dblclick="onVerseDblClick($event, num)"
             >
               <span class="bible-verse__num">{{ num }}</span>
               <span class="bible-verse__text" v-html="verse"></span>
@@ -305,6 +436,7 @@
 </template>
 
 <script setup lang="ts">
+import { BOOKS_NT } from "@/constants/Bible";
 import {
   LjButton,
   LjCheckbox,
@@ -345,6 +477,8 @@ import type {
   BibleVersion,
 } from "@/types/Bible";
 import BibleSpotlight from "@/components/BibleSpotlight.vue";
+import ShortcutKeys from "@/components/ShortcutKeys.vue";
+import Platform from "@/helpers/Platform";
 import { ModuleState } from "@/types/Module";
 import { useSyncManager } from "@/composables/useSyncManager";
 
@@ -366,6 +500,14 @@ const last_verse: Ref<number> = ref(1);
 const last_bible_file: Ref<string | null> = ref(null);
 const versions: Ref<BibleVersion[]> = ref([]);
 const books: Ref<BibleBook[]> = ref([]);
+/** Na grade, Antigo e Novo Testamento ficam lado a lado, cada um no seu bloco. */
+const testaments = computed(() => {
+  const isNew = (b: BibleBook) => BOOKS_NT.includes(Number(b.id_bible_book));
+  return [
+    { id: "ot", label: "old_testament", books: books.value.filter((b) => !isNew(b)) },
+    { id: "nt", label: "new_testament", books: books.value.filter(isNew) },
+  ];
+});
 const verses: Ref<Record<string, string>> = ref({});
 const verse_filter: Ref<string> = ref("");
 const filterNavigateOnly: Ref<boolean> = ref(false);
@@ -646,6 +788,18 @@ function onKeydown(e: KeyboardEvent): void {
   // depois de escolher um item.
   if (alvo?.closest('[role="combobox"], [role="listbox"], [contenteditable="true"]')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  // O Enter projeta o que está marcado (o primeiro do roteiro), com ou sem
+  // "Projetar ao clicar". Em cima de um botão o Enter é dele (capítulo,
+  // livro...), não da seleção — menos nos números de versículo da grade:
+  // depois de marcar por eles o foco fica no último, e o Enter "clicava" nele
+  // de novo, trocando a seleção por um versículo só em vez de projetar.
+  const botaoDeVersiculo = !!alvo?.closest(".bible-grade__num--verse");
+  if (e.key === "Enter" && !e.repeat && (botaoDeVersiculo || !alvo?.closest("button, a"))) {
+    if (!bible.verses.length) return;
+    e.preventDefault();
+    startRoute();
+    return;
+  }
   if (e.key.length === 1) {
     e.preventDefault();
     spotlightInitialBuffer.value = e.key.toLowerCase();
@@ -816,7 +970,232 @@ async function selChapter(chapter: number): Promise<void> {
   scrollToElement(document.getElementById(`listChapter_${chapter}`));
 }
 
-async function selVerse(event: MouseEvent | null, num: number | string): Promise<void> {
+/** Layout em grade (padrão desligado: as colunas de sempre). */
+const gridLayout = computed<boolean>(
+  () => UserData.get<boolean>(KEYS.MODULES.BIBLE.GRID_LAYOUT, false) === true
+);
+
+/*
+ * Na grade o histórico abre por cima do texto, então começa fechado a cada vez
+ * e não mexe na preferência da coluna fixa do layout em colunas.
+ */
+const historyOverlayOpen = ref(false);
+const historyVisible = computed<boolean>({
+  get: () => (gridLayout.value ? historyOverlayOpen.value : show_history.value),
+  set: (v: boolean) => {
+    if (gridLayout.value) historyOverlayOpen.value = v;
+    else show_history.value = v;
+  },
+});
+
+/**
+ * "Projetar ao clicar" (padrão ligado: clicou, projetou, como sempre foi).
+ * Desligado, o clique só marca — Shift e Ctrl/⌘ continuam montando intervalo e
+ * soma — e quem projeta é o duplo clique ou o Enter. Assim dá para montar
+ * "5-9, 12" sem o telão trocar a cada clique.
+ */
+const projectOnClick = computed<boolean>(
+  () => UserData.get<boolean>(KEYS.MODULES.BIBLE.PROJECT_ON_CLICK, true) !== false
+);
+
+/**
+ * Parou a projeção (botão da faixa, Esc no telão, fechar a janela): nada está
+ * mais no telão, então o versículo deixa de ficar azul. A marcação continua,
+ * em laranja, e o Enter projeta de novo.
+ */
+watch(
+  () => UserData.get<boolean>(KEYS.MODULES.BIBLE.IS_PLAYING, false) === true,
+  (playing) => {
+    if (playing) return;
+    select_bible.verses = [];
+    select_bible.text = null;
+    select_bible.scriptural_reference = null;
+  }
+);
+
+/** Versículos do capítulo aberto que estão no telão agora. */
+const liveVerses = computed<number[]>(() =>
+  select_bible.id_bible_book === bible.id_bible_book &&
+  select_bible.chapter === bible.chapter &&
+  select_bible.id_bible_version === bible.id_bible_version
+    ? (select_bible.verses ?? [])
+    : []
+);
+
+/**
+ * Roteiro: dois ou mais versículos marcados (Shift, Ctrl/⌘ ou o Localizar).
+ * O telão mostra um de cada vez, e "Próximo/Anterior Verso" anda pelos
+ * marcados — marcou 1, 5 e 10: do 1 vai para o 5, não para o 2. Projetar todos
+ * juntos estourava a tela com dois ou três versículos.
+ */
+const route = computed<number[]>(() => (bible.verses.length > 1 ? bible.verses : []));
+
+/** Marcado e ainda fora do telão: o roteiro inteiro, ou o versículo marcado sem projetar. */
+const hasPendingSelection = computed<boolean>(
+  () =>
+    bible.verses.length > 0 &&
+    (route.value.length > 0 || !bible.verses.every((v) => liveVerses.value.includes(v)))
+);
+
+const pendingReference = computed<string>(() =>
+  hasPendingSelection.value ? scripturalReference({ ...bible, verses: [...bible.verses] }) : ""
+);
+
+/**
+ * Prévia do que está marcado e ainda não foi para o telão: o versículo que o
+ * Enter vai projetar. Sem isto, com "Projetar ao clicar" desligado (ou
+ * marcando com Shift/Ctrl), a prévia seguia mostrando só o telão e o operador
+ * não via o que tinha escolhido. Depois que o roteiro começa, volta a mostrar
+ * o telão.
+ */
+const pendingPreview = computed(() => {
+  if (!hasPendingSelection.value) return null;
+  if (bible.verses.some((v) => liveVerses.value.includes(v))) return null;
+  const first = [...bible.verses].sort((a, b) => a - b)[0];
+  const text = verses.value[String(first)];
+  if (!text) return null;
+  const data = { ...bible, verses: [first] };
+  return {
+    text,
+    scriptural_reference: scripturalReference(data),
+    book: bible.book ?? undefined,
+    chapter: bible.chapter == null ? undefined : String(bible.chapter),
+    verses: [first],
+    version: bible.version ?? undefined,
+  };
+});
+
+/** Projeta um só versículo, sem desfazer o roteiro marcado. */
+function publishVerse(num: number): void {
+  last_verse.value = num;
+  publishSelection([num]);
+}
+
+/**
+ * Enter: começa o roteiro pelo primeiro marcado (ou projeta o único marcado).
+ * Já andando por ele, passa para o próximo marcado, como a seta.
+ */
+function startRoute(): void {
+  if (!bible.verses.length) return;
+  if (route.value.length && liveVerses.value.some((v) => route.value.includes(v))) {
+    routeStep(1);
+    return;
+  }
+  if (bible.verses.length === 1 && liveVerses.value.includes(bible.verses[0])) return;
+  publishVerse(bible.verses[0]);
+}
+
+/** Um passo no roteiro; false quando não há roteiro ou ele acabou nessa direção. */
+function routeStep(dir: 1 | -1): boolean {
+  const live = liveVerses.value;
+  if (route.value.length < 2 || live.length !== 1) return false;
+  const i = route.value.indexOf(live[0]);
+  const next = route.value[i + dir];
+  if (i < 0 || next === undefined) return false;
+  publishVerse(next);
+  return true;
+}
+
+/** Limpa o roteiro: fica marcado só o que está no telão. */
+function clearRoute(): void {
+  bible.verses = liveVerses.value.length === 1 ? [...liveVerses.value] : [];
+}
+
+/** No Mac quem soma é o Command; nos outros, o Ctrl. */
+const addKey = Platform.isMac ? "⌘" : "Ctrl";
+
+/**
+ * Duas cores: azul = no telão; laranja = marcado, esperando o Enter. Com
+ * "Projetar ao clicar" ligado as duas coincidem e só o azul aparece.
+ */
+function verseStateClass(num: number): Record<string, boolean> {
+  const marked = bible.verses.includes(num);
+  const live = liveVerses.value.includes(num);
+  return {
+    "bible-verse--active": marked,
+    "bible-verse--live": live,
+    "bible-verse--marked": marked && !live,
+  };
+}
+
+function verseNumClass(num: number): string {
+  const state = verseStateClass(num);
+  if (state["bible-verse--live"]) return "is-filled";
+  if (state["bible-verse--marked"]) return "is-tonal is-marked";
+  return "is-tonal";
+}
+
+/**
+ * O que estava marcado antes do primeiro clique. Um duplo clique chega como
+ * dois cliques e só depois o dblclick; sem esta foto, o primeiro clique já
+ * teria trocado "5-9, 12" pelo versículo clicado.
+ */
+let markedBeforeClick: number[] = [];
+
+function onVerseClick(event: MouseEvent, num: number | string): void {
+  if (event.detail <= 1) markedBeforeClick = [...bible.verses];
+  const n = parseInt(String(num), 10);
+  const modifier = event.ctrlKey || event.metaKey || event.shiftKey;
+  // Clique simples num versículo do roteiro: com "Projetar ao clicar", pula
+  // para ele sem desfazer o roteiro.
+  if (!modifier && projectOnClick.value && route.value.includes(n)) {
+    if (!liveVerses.value.includes(n)) publishVerse(n);
+    return;
+  }
+  // Shift e Ctrl/⌘ só montam o roteiro: quem projeta é o Enter ou o duplo clique.
+  void selVerse(event, num, { publish: projectOnClick.value && !modifier });
+}
+
+/**
+ * Duplo clique projeta o versículo clicado:
+ * - num versículo do roteiro: projeta ele e mantém o roteiro;
+ * - com Ctrl/⌘ num versículo de fora: soma ele ao roteiro e projeta ele;
+ * - sem tecla, num versículo de fora: ele vira a seleção e é projetado.
+ */
+function onVerseDblClick(event: MouseEvent, num: number | string): void {
+  window.getSelection?.()?.removeAllRanges();
+  const n = parseInt(String(num), 10);
+  if (typeof verses.value[String(n)] !== "string") return;
+  const before = markedBeforeClick.filter((v) => typeof verses.value[String(v)] === "string");
+  const ctrl = event.ctrlKey || event.metaKey;
+  if (before.length > 1 && before.includes(n)) {
+    bible.verses = before;
+  } else if (ctrl) {
+    bible.verses = [...new Set([...before, n])];
+  } else {
+    // O primeiro clique já projetou com "Projetar ao clicar" ligado.
+    if (projectOnClick.value && liveVerses.value.includes(n)) return;
+    bible.verses = [n];
+  }
+  bible.verses.sort((a, b) => a - b);
+  publishVerse(n);
+}
+
+/**
+ * Enter no Localizar: com números ("16", "5-9", "3, 7, 10-12"), seleciona esses
+ * versículos do capítulo e projeta. Texto comum continua só filtrando.
+ */
+function onLocateEnter(event?: KeyboardEvent): void {
+  const term = (verse_filter.value || "").trim();
+  if (!parseVerseNumbers(term)) return;
+  const found = Object.keys(filteredVerses.value)
+    .map((n) => parseInt(n, 10))
+    .filter((n) => Number.isSafeInteger(n))
+    .sort((a, b) => a - b);
+  if (!found.length) return;
+  // Vira roteiro: projeta o primeiro, e as setas seguem pelos encontrados.
+  bible.verses = found;
+  publishVerse(found[0]);
+  // Sai do campo: assim ← → (e o Enter) passam a andar pelo roteiro no
+  // telão, em vez de mover o cursor dentro do texto digitado.
+  (event?.target as HTMLElement | null)?.blur?.();
+}
+
+async function selVerse(
+  event: MouseEvent | null,
+  num: number | string,
+  { publish = true }: { publish?: boolean } = {}
+): Promise<void> {
   if (event) {
     try {
       event.preventDefault();
@@ -852,11 +1231,11 @@ async function selVerse(event: MouseEvent | null, num: number | string): Promise
 
   last_verse.value = num;
   bible.verses.sort((a, b) => a - b);
-  publishSelection();
+  if (publish) publishSelection();
 }
 
-function publishSelection(): void {
-  Object.assign(select_bible, bible, { verses: [...bible.verses] });
+function publishSelection(list: number[] = bible.verses): void {
+  Object.assign(select_bible, bible, { verses: [...list] });
   select_bible.scriptural_reference = scripturalReference(select_bible);
   select_bible.text = getSelectedVerses(select_bible.verses);
 
@@ -865,7 +1244,12 @@ function publishSelection(): void {
 
   const num = last_verse.value;
   const max_v = Math.max(0, ...Object.keys(verses.value).map(Number));
-  if (num < max_v) {
+  // No roteiro, o "próximo" do retorno é o próximo marcado, não o vizinho.
+  const routeNext = list.length === 1 ? route.value[route.value.indexOf(list[0]) + 1] : undefined;
+  if (route.value.includes(num) && routeNext) {
+    next_text = verses.value[String(routeNext)];
+    next_reference = `${bible.book} ${bible.chapter}:${routeNext}`;
+  } else if (num < max_v) {
     const next_v = num + 1;
     next_text = verses.value[String(next_v)];
     next_reference = `${bible.book} ${bible.chapter}:${next_v}`;
@@ -954,6 +1338,7 @@ function truncate(text: string | null | undefined, n: number): string {
 }
 
 async function prevVerse(): Promise<void> {
+  if (routeStep(-1)) return;
   if (select_bible?.id_bible_book) await selBook(select_bible.id_bible_book);
   if (select_bible?.chapter) await selChapter(select_bible.chapter);
   if (select_bible?.verses && select_bible.verses.length > 0) {
@@ -989,6 +1374,7 @@ async function prevVerse(): Promise<void> {
 }
 
 async function nextVerse(): Promise<void> {
+  if (routeStep(1)) return;
   if (select_bible?.id_bible_book) await selBook(select_bible.id_bible_book);
   if (select_bible?.chapter) await selChapter(select_bible.chapter);
   if (select_bible?.verses && select_bible.verses.length > 0) {
@@ -1231,10 +1617,17 @@ useBroadcastListener(BROADCAST_TYPE.BIBLE_VERSE, async (payload: any) => {
     if (generation !== bibleSelectionGeneration) return;
 
     if (payload.verses?.length) {
-      bible.verses = [...payload.verses];
+      // A volta do próprio roteiro (um marcado no telão) não desfaz a marcação.
+      const insideRoute =
+        !changedVersion &&
+        !changedBook &&
+        !changedChap &&
+        route.value.length > 1 &&
+        payload.verses.every((v: number) => route.value.includes(v));
+      if (!insideRoute) bible.verses = [...payload.verses];
       last_verse.value = payload.verses[payload.verses.length - 1];
       bible.verses.sort((a, b) => a - b);
-      Object.assign(select_bible, bible, { verses: [...bible.verses] });
+      Object.assign(select_bible, bible, { verses: [...payload.verses].sort((a, b) => a - b) });
       select_bible.scriptural_reference = scripturalReference(select_bible);
       select_bible.text = getSelectedVerses(select_bible.verses);
       nextTick(() => scrollToElement(document.getElementById(`listVerse_${last_verse.value}`)));
@@ -1497,6 +1890,77 @@ useBroadcastListener(BROADCAST_TYPE.BIBLE_VERSE, async (payload: any) => {
   min-height: 0;
 }
 
+/* Versículo no telão: azul. Marcado esperando o Enter: laranja. */
+.bible-verse.bible-verse--live {
+  background: #1d4f91;
+  box-shadow: inset 4px 0 0 #6fb1ff;
+}
+
+.bible-verse.bible-verse--live:hover {
+  background: #22599f;
+}
+
+.bible-verse.bible-verse--marked {
+  background: #6b3d0c;
+  box-shadow: inset 4px 0 0 #f39c12;
+}
+
+.bible-verse.bible-verse--marked:hover {
+  background: #7d470e;
+}
+
+/* Na grade, o número que está no telão usa o mesmo azul da lista. */
+.bible-card.bible-grade__num--verse.is-filled {
+  background: #1d4f91;
+  color: #fff;
+}
+
+.bible-grade__num.is-marked {
+  outline: 2px solid #f39c12;
+  outline-offset: -2px;
+}
+
+.bible-selbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lj-space-3) var(--lj-space-6);
+  padding: var(--lj-space-3) var(--lj-space-5);
+  border-top: 1px solid var(--lj-surface-border);
+  color: var(--lj-text-subtle);
+  font-size: var(--lj-text-xs);
+}
+
+.bible-selbar--pending {
+  justify-content: space-between;
+  color: var(--lj-text);
+  background: rgba(230, 126, 34, 0.14);
+}
+
+.bible-selbar__ref {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lj-space-3);
+  min-width: 0;
+}
+
+.bible-selbar__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f39c12;
+  flex-shrink: 0;
+}
+
+.bible-selbar__keys {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lj-space-2);
+  white-space: nowrap;
+}
+
 .bible-col__preview {
   flex-shrink: 0;
   border-top: 1px solid var(--lj-surface-border);
@@ -1602,5 +2066,160 @@ useBroadcastListener(BROADCAST_TYPE.BIBLE_VERSE, async (payload: any) => {
   padding: 8px;
   border-top: 1px solid var(--lj-surface-border);
   flex-shrink: 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Layout em grade                                                     */
+/* ------------------------------------------------------------------ */
+.bible-grade {
+  flex: 1 1 0;
+  container: grade / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 1px;
+  background: var(--lj-surface-border);
+}
+
+/*
+ * Antigo Testamento (39) e Novo (27) lado a lado, na mesma altura de 7 linhas:
+ * 6 colunas para o AT e 4 para o NT. Cada botão é um container, e as letras
+ * crescem com ele (cqh/cqw); em botão baixo, só a abreviação aparece. Em coluna
+ * estreita, um testamento vai embaixo do outro.
+ */
+.bible-grade__books {
+  flex: 0 0 55%;
+  display: flex;
+  gap: 1px;
+  min-height: 0;
+  background: var(--lj-surface-border);
+}
+.bible-grade__testament {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--lj-surface-bg);
+}
+.bible-grade__testament--ot {
+  flex: 6 1 0;
+}
+.bible-grade__testament--nt {
+  flex: 4 1 0;
+}
+.bible-grade__testament-books {
+  flex: 1;
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  min-height: 0;
+}
+.bible-grade__testament--ot .bible-grade__testament-books {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.bible-grade__testament--nt .bible-grade__testament-books {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@container grade (max-width: 560px) {
+  .bible-grade__books {
+    flex-direction: column;
+  }
+  .bible-grade__testament--ot {
+    flex: 7 1 0;
+  }
+  .bible-grade__testament--nt {
+    flex: 5 1 0;
+  }
+  .bible-grade__testament-books {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  }
+  .bible-grade__testament--nt .bible-grade__testament-books {
+    grid-template-rows: repeat(5, minmax(0, 1fr));
+  }
+}
+.bible-grade__book {
+  container-type: size;
+  margin: 0;
+  padding: 0 2px;
+  min-width: 0;
+  min-height: 0;
+}
+.bible-grade__abbr {
+  font-size: clamp(12px, min(42cqh, 34cqw), 34px);
+  line-height: 1.1;
+}
+.bible-grade__name {
+  width: 100%;
+  font-size: clamp(10px, min(18cqh, 13cqw), 14px);
+  line-height: 1.2;
+  text-align: center;
+}
+@container (max-height: 40px) {
+  .bible-grade__name {
+    display: none;
+  }
+}
+
+.bible-grade__lower {
+  flex: 1 1 0;
+  display: flex;
+  min-height: 0;
+  gap: 1px;
+}
+.bible-grade__pane {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--lj-surface-bg);
+}
+/* Fundo levemente diferente: capítulos e versículos não se confundem. */
+.bible-grade__pane--chapters {
+  background: color-mix(in srgb, var(--lj-text) 4%, var(--lj-surface-bg));
+}
+.bible-grade__label {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--lj-text-subtle);
+  border-bottom: 1px solid var(--lj-surface-border);
+}
+.bible-grade__nums {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  grid-auto-rows: 36px;
+  gap: 3px;
+  align-content: start;
+  overflow-y: auto;
+  padding: 4px;
+  min-height: 0;
+}
+.bible-grade__num {
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+}
+/* Versículo em tom neutro; o marcado segue na cor cheia do livro. */
+.bible-grade__num--verse.is-tonal {
+  background: color-mix(in srgb, var(--lj-text) 7%, transparent);
+  color: var(--lj-text);
+}
+
+/* Texto e prévia numa coluna à direita, de largura limitada. */
+.bible-layout--grid .bible-col--verses {
+  flex: 0 0 clamp(300px, 30%, 560px);
+}
+/* O histórico vira painel por cima do texto, para não apertar a grade. */
+.bible-layout--grid .bible-col--history {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  box-shadow: var(--lj-shadow-2);
 }
 </style>

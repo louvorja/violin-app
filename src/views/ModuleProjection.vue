@@ -11,7 +11,7 @@
   compartilhado pelos dois lugares.
 -->
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="projection" :feature="moduleId" />
   <ModuleProjectionLayer :module-id="moduleId" />
   <ProjectionClearScreen />
 </template>

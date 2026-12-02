@@ -1,5 +1,5 @@
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="return" />
   <ReturnOverride />
   <ProjectionClearScreen />
   <div

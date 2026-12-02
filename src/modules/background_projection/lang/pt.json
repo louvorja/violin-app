@@ -50,5 +50,8 @@
     "title_ctx": "Gerenciar Projeção de Fundo",
     "display": "Exibição",
     "wallpaper": "Papel de Parede"
-  }
+  },
+  "export_saved": "Arquivo exportado.",
+  "export_failed": "Não foi possível exportar o arquivo.",
+  "export_unavailable": "Arquivo sem cópia no acervo"
 }

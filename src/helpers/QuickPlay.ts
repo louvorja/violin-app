@@ -2,6 +2,8 @@ import $snackbar from "@/helpers/Snackbar";
 import { executeMusic } from "@/helpers/MusicExecution";
 import { MusicActionEnum } from "@/enums/MusicActionEnum";
 import { i18nAtual } from "@/i18n";
+import $userdata from "@/helpers/UserData";
+import { KEYS } from "@/constants/UserDataKeys";
 
 /**
  * Tocar a música achada na busca pelo teclado — o "digita o número e dá Enter"
@@ -57,4 +59,69 @@ export function isQuickPlayEnter(event: KeyboardEvent): boolean {
     !event.metaKey &&
     !event.altKey
   );
+}
+
+/**
+ * Duplo clique numa linha de música: o mesmo que o Enter da busca (cantado;
+ * Shift+duplo clique, o playback). Ignora o duplo clique que nasce em botões,
+ * links e campos da própria linha — ali o clique já tem dono (menu de versões,
+ * adicionar à lista...) e tocar junto seria uma ação a mais não pedida.
+ * Devolve `true` se mandou tocar.
+ */
+export function quickPlayFromRow(
+  event: MouseEvent,
+  item: QuickPlayItem | null | undefined
+): boolean {
+  const target = event.target as Element | null;
+  if (target?.closest?.("button, a, input, select, textarea, [role='button'], [role='menuitem']")) {
+    return false;
+  }
+  // O duplo clique seleciona a palavra sob o cursor; numa linha de tabela isso
+  // só deixa o título "pintado" depois de tocar.
+  window.getSelection?.()?.removeAllRanges();
+  // Shift + duplo clique tem a sua própria escolha (padrão: playback, como no
+  // Shift+Enter).
+  return playAs(item, event.shiftKey ? shiftDoubleClickAction() : doubleClickAction());
+}
+
+/** O que o duplo clique toca, escolhido em Opções → Slides. */
+export type DoubleClickAction = "sung" | "playback" | "lyrics" | "audio";
+
+const DOUBLE_CLICK_ACTIONS: DoubleClickAction[] = ["sung", "playback", "lyrics", "audio"];
+
+function savedAction(key: string, fallback: DoubleClickAction): DoubleClickAction {
+  const saved = $userdata.get<string>(key, fallback);
+  return DOUBLE_CLICK_ACTIONS.includes(saved as DoubleClickAction)
+    ? (saved as DoubleClickAction)
+    : fallback;
+}
+
+export function doubleClickAction(): DoubleClickAction {
+  return savedAction(KEYS.OPTIONS.SLIDE.DOUBLE_CLICK_ACTION, "sung");
+}
+
+/** O que o Shift + duplo clique toca; o padrão segue sendo o playback. */
+export function shiftDoubleClickAction(): DoubleClickAction {
+  return savedAction(KEYS.OPTIONS.SLIDE.SHIFT_DOUBLE_CLICK_ACTION, "playback");
+}
+
+/**
+ * Toca a música do jeito escolhido. Sem playback na música, o "Playback" cai
+ * na cantada em silêncio: o duplo clique é um atalho, e tocar algo é melhor
+ * que não tocar nada.
+ */
+function playAs(item: QuickPlayItem | null | undefined, action: DoubleClickAction): boolean {
+  if (!item) return false;
+  const id = Number(item.id_music);
+  if (!item.custom_song_id && !(Number.isFinite(id) && id > 0)) return false;
+  const mode =
+    action === "playback" && item.has_instrumental_music
+      ? MusicActionEnum.INSTRUMENTAL
+      : action === "lyrics"
+        ? MusicActionEnum.NO_AUDIO
+        : action === "audio"
+          ? MusicActionEnum.AUDIO_ONLY
+          : undefined;
+  void executeMusic({ id_music: id, custom_song_id: item.custom_song_id }, mode);
+  return true;
 }

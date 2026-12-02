@@ -196,11 +196,17 @@ export default {
     return api?.audioRepair ?? null;
   },
 
+  /** Quadros-chave e visão só de áudio de vídeos locais (ver VideoResilience). */
+  get videoResilience() {
+    return api?.videoResilience ?? null;
+  },
+
   /**
    * Vídeos do YouTube baixados para projeção sem anúncios, ou deixados prontos de antemão.
    * null quando rodando no browser/PWA — lá só existe o player embutido.
    *
-   * @returns {{ status, ensure, stream, cancel, has, list, prefetch, collection, accountStatus, accountLogin, accountLogout, keep, prepare, remove, clear, onProgress } | null}
+   * @returns {{ status, ensure, stream, cancel, has, list, prefetch, collection, accountStatus, accountLogin, accountLogout, keep, prepare, remove, clear,
+   *            exportVideo, onProgress } | null}
    */
   get onlineVideo() {
     return api?.onlineVideo ?? null;

@@ -1,5 +1,5 @@
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="return" />
   <ReturnOverride />
   <ProjectionClearScreen />
   <div
@@ -19,8 +19,9 @@
       <!-- Progresso total da música (barra no topo) -->
       <div v-if="cfg.show_progress_bar" class="return-track-progress-bar">
         <div
+          v-playback-progress="progressClock ?? progress"
           class="return-track-progress-fill"
-          :style="{ width: progress + '%', background: cfg.progress_color }"
+          :style="{ background: cfg.progress_color }"
         />
       </div>
 
@@ -45,8 +46,9 @@
       <!-- Barra de progresso fina no rodapé do painel atual -->
       <div v-if="cfg.show_progress_bar" class="return-progress-bar">
         <div
+          v-playback-progress="slideProgressClock ?? slideProgress"
           class="return-progress-fill"
-          :style="{ width: slideProgress + '%', background: cfg.progress_color }"
+          :style="{ background: cfg.progress_color }"
         />
       </div>
     </div>
@@ -87,6 +89,7 @@ import OverlayRenderer from "@/components/OverlayRenderer.vue";
 import ModuleBackgroundMedia from "@/components/ModuleBackgroundMedia.vue";
 import ProjectionClearScreen from "@/components/ProjectionClearScreen.vue";
 import ReturnOverride from "@/components/ReturnOverride.vue";
+import { vPlaybackProgress } from "@/directives/playbackProgress";
 
 const { t } = useI18n();
 const {
@@ -94,6 +97,8 @@ const {
   isCover,
   progress,
   slideProgress,
+  progressClock,
+  slideProgressClock,
   title,
   slideIndex,
   totalSlides,
@@ -338,12 +343,12 @@ onBeforeUnmount(() => {
   left: 0;
   right: 0;
   height: 10px;
+  overflow: hidden;
   background: rgba(255, 255, 255, 0.1);
 }
 
 .return-progress-fill {
   height: 100%;
-  transition: width 0.12s linear;
 }
 
 .return-track-progress-bar {
@@ -352,13 +357,13 @@ onBeforeUnmount(() => {
   left: 0;
   right: 0;
   height: 8px;
+  overflow: hidden;
   background: rgba(255, 255, 255, 0.12);
   z-index: 2;
 }
 
 .return-track-progress-fill {
   height: 100%;
-  transition: width 0.25s linear;
 }
 
 /* Painel inferior (alBottom Delphi) com o próximo slide */

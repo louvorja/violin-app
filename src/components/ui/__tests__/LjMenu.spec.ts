@@ -282,13 +282,37 @@ describe("LjMenu", () => {
     expect(itemsOf("menuitem")).toHaveLength(0);
   });
 
-  it("item com `children` vira um submenu, e a lista fica no segundo nível", async () => {
+  it("item com filhos vira submenu: abre com o ponteiro e mostra as opções", async () => {
+    const mover = vi.fn();
     const { trigger } = mountMenu([
-      { label: "Adicionar ao momento", children: [{ label: "Anúncios", action: () => {} }] },
+      {
+        label: "Mover para categoria",
+        children: [
+          { label: "Louvores", checked: true, action: mover },
+          { label: "Sermões", checked: false, action: mover },
+        ],
+      },
+      { label: "Gerenciar Categorias", action: () => {} },
     ]);
-    pressKey(trigger, "ArrowDown");
+    clickOn(trigger);
     await flush();
-    expect(byText("Adicionar ao momento")?.getAttribute("aria-haspopup")).toBe("menu");
-    expect(document.body.textContent).not.toContain("Anúncios");
+
+    const submenuTrigger = byText("Mover para categoria")!;
+    expect(submenuTrigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(itemsOf("menuitem")).toHaveLength(2);
+
+    // No teclado (e no ponteiro, pela Reka) a seta para a direita abre o submenu.
+    clickOn(submenuTrigger);
+    await flush();
+
+    const opcoes = itemsOf("menuitemcheckbox");
+    expect(opcoes.map((el) => el.textContent?.trim())).toEqual(["Louvores", "Sermões"]);
+    expect(opcoes[0].getAttribute("aria-checked")).toBe("true");
+    expect(opcoes[1].getAttribute("aria-checked")).toBe("false");
+
+    clickOn(opcoes[1]);
+    await flush();
+
+    expect(mover).toHaveBeenCalledTimes(1);
   });
 });

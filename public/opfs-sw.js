@@ -8,6 +8,14 @@
  *
  * Só as quatro pastas de biblioteca são servidas. O caminho é validado aqui de
  * novo: o Service Worker é uma fronteira de URL, não confia no renderer.
+ *
+ * Vídeo com trecho danificado — o mesmo contrato do protocolo `louvorja://` do
+ * desktop (`electron/main/videoResilience`): quem decide é o renderer; aqui só se
+ * entrega. `?lj_fix=<revisão>` serve o arquivo seguido do anexo do reparo
+ * (`.lj-video.bin`, até o fim daquela revisão, descrita em `.lj-video.json` na
+ * mesma pasta), com os `moov` anteriores virados `free`; `?lj_free=<posições>`
+ * vira `free` o tipo dessas caixas (a visão só de áudio troca o `trak` de vídeo)
+ * — só onde os bytes forem mesmo `trak`/`moov`.
  */
 (function () {
   "use strict";
@@ -47,6 +55,12 @@
     slja: "application/x-louvorja-slja",
   };
 
+  var REPAIR_META = ".lj-video.json";
+  var REPAIR_SIDECAR = ".lj-video.bin";
+  var REPAIR_META_VERSION = 3;
+  var FREEABLE = { trak: true, moov: true, free: true };
+  var MAX_FREES = 16;
+
   function mimeOf(name) {
     var ext = String(name || "")
       .split(".")
@@ -79,13 +93,90 @@
     return parts;
   }
 
-  async function fileAt(parts) {
+  async function dirAt(parts) {
     var root = await navigator.storage.getDirectory();
     var dir = await root.getDirectoryHandle("louvorja", { create: false });
     dir = await dir.getDirectoryHandle(parts[0], { create: false });
-    dir = await dir.getDirectoryHandle(parts[1], { create: false });
-    var handle = await dir.getFileHandle(parts[2], { create: false });
-    return handle.getFile();
+    return dir.getDirectoryHandle(parts[1], { create: false });
+  }
+
+  async function fileIn(dir, name) {
+    try {
+      return await (await dir.getFileHandle(name, { create: false })).getFile();
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function repairedRevision(params) {
+    var raw = params.get("lj_fix");
+    var rev = raw && /^\d{1,6}$/.test(raw) ? parseInt(raw, 10) : 0;
+    return rev >= 1 ? rev : null;
+  }
+
+  function freedOffsets(params) {
+    var raw = params.get("lj_free");
+    if (!raw) return [];
+    return raw
+      .split(",")
+      .slice(0, MAX_FREES)
+      .filter(function (part) {
+        return /^\d{1,15}$/.test(part);
+      })
+      .map(Number);
+  }
+
+  /** O arquivo como o pedido quer: a revisão do reparo e as caixas entregues como `free`. */
+  async function viewOf(dir, file, params) {
+    var rev = repairedRevision(params);
+    var asked = freedOffsets(params);
+    if (!rev && !asked.length) return file;
+    var parts = [file];
+    var frees = [];
+    if (rev) {
+      var meta = null;
+      try {
+        meta = JSON.parse(await (await fileIn(dir, REPAIR_META)).text());
+      } catch (error) {
+        meta = null;
+      }
+      var valid =
+        meta &&
+        meta.v === REPAIR_META_VERSION &&
+        meta.verdict === "repaired" &&
+        meta.size === file.size &&
+        meta.stamp === file.lastModified &&
+        Array.isArray(meta.revs);
+      var entry = valid
+        ? meta.revs.find(function (r) {
+            return r.rev === rev;
+          })
+        : null;
+      var sidecar = entry ? await fileIn(dir, REPAIR_SIDECAR) : null;
+      if (entry && sidecar && sidecar.size >= entry.end) {
+        parts.push(sidecar.slice(0, entry.end));
+        frees = entry.free.slice();
+      }
+    }
+    var whole = parts.length > 1 ? new Blob(parts) : file;
+    for (var i = 0; i < asked.length; i++) {
+      var at = asked[i];
+      if (at + 4 > whole.size) continue;
+      if (FREEABLE[await whole.slice(at, at + 4).text()]) frees.push(at);
+    }
+    if (!frees.length) return whole;
+    frees.sort(function (a, b) {
+      return a - b;
+    });
+    var pieces = [];
+    var pos = 0;
+    frees.forEach(function (off) {
+      if (off < pos || off + 4 > whole.size) return;
+      pieces.push(whole.slice(pos, off), "free");
+      pos = off + 4;
+    });
+    pieces.push(whole.slice(pos));
+    return new Blob(pieces);
   }
 
   function parseRange(header, size) {
@@ -105,7 +196,8 @@
     return { start: start, end: end };
   }
 
-  async function handle(request, pathname, prefix) {
+  async function handle(request, url, prefix) {
+    var pathname = url.pathname;
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
     }
@@ -114,7 +206,9 @@
 
     var file;
     try {
-      file = await fileAt(parts);
+      var dir = await dirAt(parts);
+      file = await (await dir.getFileHandle(parts[2], { create: false })).getFile();
+      file = await viewOf(dir, file, url.searchParams);
     } catch (error) {
       return new Response("Not Found", { status: 404 });
     }
@@ -161,7 +255,7 @@
     }
     var prefix = routePrefix();
     if (!url.pathname.startsWith(prefix)) return;
-    event.respondWith(handle(event.request, url.pathname, prefix));
+    event.respondWith(handle(event.request, url, prefix));
     // O Workbox registra outro listener de fetch; sem isto uma navegação
     // direta para __opfs poderia chamar respondWith duas vezes.
     if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();

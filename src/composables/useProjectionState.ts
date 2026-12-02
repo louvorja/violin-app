@@ -1,4 +1,4 @@
-import { ref, computed, nextTick, onMounted, onBeforeUnmount, type Ref, type ComputedRef } from "vue";
+import { ref, shallowRef, computed, nextTick, onMounted, onBeforeUnmount, type Ref, type ComputedRef } from "vue";
 import { useBroadcastListener } from "@/composables/useBroadcastListener";
 import $broadcast from "@/helpers/Broadcast";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
@@ -6,6 +6,13 @@ import Telemetry, { isProjectionMilestone } from "@/helpers/Telemetry";
 import Path from "@/helpers/Path";
 import { createBroadcastPresentationTransport, type PresentationDelivery } from "@/presentation/BroadcastPresentationTransport";
 import type { MusicPresentationPacket } from "@/presentation/MusicPresentationPacket";
+import {
+  clockProgress,
+  readSlideProgressClock,
+  type ClockProgress,
+  type PlaybackClock,
+  type PlaybackSpan,
+} from "@/helpers/PlaybackClock";
 
 export type Slide = Record<string, unknown> | null;
 
@@ -40,8 +47,12 @@ interface ProjectionStateReturn {
   nextSlide: Ref<Slide>;
   title: Ref<string>;
   progress: Ref<number>;
-  /** 0-100. Progresso contínuo do slide atual (para barra fina no Return). */
+  /** 0-100. Progresso do slide atual quando ele chegou; reserva de quem não recebe relógio. */
   slideProgress: Ref<number>;
+  /** Barra da faixa movida pelo relógio da janela principal; null sem relógio. */
+  progressClock: ComputedRef<ClockProgress | null>;
+  /** Barra do slide atual movida pelo mesmo relógio; null sem relógio ou marcações. */
+  slideProgressClock: ComputedRef<ClockProgress | null>;
   slideIndex: Ref<number>;
   totalSlides: Ref<number>;
   sessionId: Ref<string | null>;
@@ -61,6 +72,16 @@ export function useProjectionState(): ProjectionStateReturn {
   const title = ref("");
   const progress = ref(0);
   const slideProgress = ref(0);
+  // SLIDE_PROGRESS só circula no BroadcastChannel (mesmo computador): o
+  // relógio de parede de quem envia vale aqui. Clientes SSE ficam sem ele.
+  const clock = shallowRef<PlaybackClock | null>(null);
+  const duration = ref(0);
+  const slideSpan = shallowRef<PlaybackSpan | null>(null);
+  function clearClock(): void {
+    clock.value = null;
+    duration.value = 0;
+    slideSpan.value = null;
+  }
   const slideIndex = ref(0);
   const totalSlides = ref(0);
   const sessionId = ref<string | null>(null);
@@ -139,8 +160,10 @@ export function useProjectionState(): ProjectionStateReturn {
     }
     const receivedAt = Date.now();
     const probeGeneration = ++frameProbeGeneration;
+    if (playbackId !== musicPlaybackId) clearClock();
     if (playbackId !== musicPlaybackId || revision !== musicRevision || p.slide_index !== slideIndex.value) {
       slideProgress.value = 0;
+      if (p.slide_index !== slideIndex.value) slideSpan.value = null;
     }
     musicPlaybackId = playbackId;
     musicRevision = revision;
@@ -312,6 +335,7 @@ export function useProjectionState(): ProjectionStateReturn {
           title.value = "";
           progress.value = 0;
           slideProgress.value = 0;
+          clearClock();
           slideIndex.value = 0;
           totalSlides.value = 0;
         }
@@ -356,6 +380,7 @@ export function useProjectionState(): ProjectionStateReturn {
       } as Slide;
       title.value = (p.reference as string) || "";
       progress.value = 0;
+      clearClock();
       slideIndex.value = 0;
       totalSlides.value = 1;
     } else {
@@ -385,11 +410,12 @@ export function useProjectionState(): ProjectionStateReturn {
     title.value = "";
     progress.value = 0;
     slideProgress.value = 0;
+    clearClock();
     slideIndex.value = 0;
     totalSlides.value = 0;
   });
 
-  // Progresso contínuo do slide atual (throttled) para a barra no stage display.
+  // Relógio da faixa e trecho do slide atual, para as barras andarem sozinhas.
   useBroadcastListener(BROADCAST_TYPE.SLIDE_PROGRESS, (payload) => {
     const p = payload as Record<string, unknown>;
     // Progress is not a navigation command. A late/replayed packet must never
@@ -399,7 +425,17 @@ export function useProjectionState(): ProjectionStateReturn {
     const sp = p.slide_progress;
     if (typeof sp !== "number" || !Number.isFinite(sp)) return;
     slideProgress.value = Math.max(0, Math.min(100, sp));
+    const received = readSlideProgressClock(p);
+    if (!received) return;
+    clock.value = received.clock;
+    duration.value = received.duration;
+    slideSpan.value = received.slideSpan;
   });
+
+  const progressClock = computed(() => clockProgress(clock.value, 0, duration.value));
+  const slideProgressClock = computed(() =>
+    clockProgress(clock.value, slideSpan.value?.start, slideSpan.value?.end)
+  );
 
   // Register all consumers before requesting: the local Broadcast fan-out can
   // answer synchronously, whereas another window answers asynchronously.
@@ -444,6 +480,8 @@ export function useProjectionState(): ProjectionStateReturn {
     title,
     progress,
     slideProgress,
+    progressClock,
+    slideProgressClock,
     slideIndex,
     totalSlides,
     sessionId,

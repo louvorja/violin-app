@@ -11,7 +11,7 @@
   lugares.
 -->
 <template>
-  <OverlayRenderer />
+  <OverlayRenderer surface="projection" feature="announcements" />
   <AnnouncementsLayer :on-stop="fecharJanela" />
   <ProjectionClearScreen />
 </template>

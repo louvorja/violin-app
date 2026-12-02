@@ -46,7 +46,12 @@ function slide(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function pacote({ nome = "Hino do Pacote", comAudio = true, slides = [] as unknown[] } = {}) {
+async function pacote({
+  nome = "Hino do Pacote",
+  comAudio = true,
+  comPlayback = false,
+  slides = [] as unknown[],
+} = {}) {
   const lista = slides.length
     ? slides
     : [
@@ -58,6 +63,13 @@ async function pacote({ nome = "Hino do Pacote", comAudio = true, slides = [] as
     slides: lista,
     audio: comAudio ? new Blob([mp3]) : null,
     audioName: "musica.mp3",
+    ...(comPlayback
+      ? {
+          playbackAudio: new Blob([mp3]),
+          playbackAudioName: "playback.mp3",
+          meta: { faixa: "ambos" },
+        }
+      : {}),
     images: new Map([["imagens/fundo.png", new Blob([png])]]),
   });
 }
@@ -96,6 +108,18 @@ describe("openSlja", () => {
     await openSlja(await pacote({ comAudio: false }));
 
     expect(mocks.openCustomSong.mock.calls[0][0].audio_token).toBe("");
+  });
+
+  it("pacote unificado abre com as duas faixas e começa no cantado", async () => {
+    await openSlja(await pacote({ comPlayback: true }), {
+      fileName: "Hino do Pacote.slja",
+    });
+
+    const [song, mode] = mocks.openCustomSong.mock.calls[0];
+    expect(mode).toBe("audio");
+    expect(song.audio_token).toMatch(/^blob:/);
+    expect(song.playback_token).toMatch(/^blob:/);
+    expect(song.playback_name).toBe("playback.mp3");
   });
 
   it("arquivo com o sufixo de playback entra no player como playback", async () => {

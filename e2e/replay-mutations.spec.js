@@ -2,6 +2,8 @@
  * O gravador de replay do PostHog descarta mutações de style/class acima de 10 por
  * segundo em um mesmo elemento (balde de 100, reposição de 10/s): a barra parece
  * congelada no replay. O gauge do Footer recebia o progresso a cada quadro (~60/s).
+ * Hoje ele anda por uma animação presa ao relógio da mídia e não muta o DOM enquanto
+ * a reprodução segue.
  * https://posthog.com/docs/session-replay/troubleshooting#element-looks-frozen-because-of-rapid-dom-changes
  */
 import { Buffer } from "node:buffer";
@@ -65,10 +67,19 @@ test("barra de progresso do Footer respeita o limite de mutações do replay", a
   const preenchimento = page.locator(".player-gauge-fill");
   await expect(preenchimento).toBeAttached({ timeout: 15_000 });
   await expect
-    .poll(() => page.evaluate(() => document.querySelector(".player-gauge-fill")?.style.width), {
-      timeout: 15_000,
-    })
-    .not.toBe("0%");
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            document
+              .querySelector(".player-gauge-fill")
+              ?.getAnimations()
+              .some((animation) => animation.playState === "running") ?? false
+        ),
+      { timeout: 15_000 }
+    )
+    .toBe(true);
+  const antes = await preenchimento.boundingBox();
 
   // Mesma regra do gravador: contagem por elemento, uma vez por lote de mutações.
   const medicao = await page.evaluate(
@@ -109,7 +120,9 @@ test("barra de progresso do Footer respeita o limite de mutações do replay", a
   const porSegundo = medicao.mutacoes / medicao.segundos;
   console.log(`elemento mais mutado: ${medicao.elemento} — ${porSegundo.toFixed(1)}/s`);
 
-  expect(medicao.mutacoes).toBeGreaterThan(0);
+  // A barra andou na janela medida, mesmo sem mutação — a medição não ficou vazia por engano.
+  const depois = await preenchimento.boundingBox();
+  expect(depois.x + depois.width).toBeGreaterThan(antes.x + antes.width);
   expect(porSegundo, `elemento: ${medicao.elemento}`).toBeLessThanOrEqual(
     LIMITE_POSTHOG_POR_SEGUNDO
   );

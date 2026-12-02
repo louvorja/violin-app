@@ -154,6 +154,7 @@ vi.mock("@/components/ui", () => {
   const pass = { template: "<span><slot /></span>" };
   return {
     LjButton,
+    LjContextMenu: pass,
     LjDialog: pass,
     LjDivider: pass,
     LjEmpty: pass,

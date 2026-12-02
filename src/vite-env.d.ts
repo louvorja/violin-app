@@ -477,6 +477,18 @@ declare global {
       cleanupRestore: (restoreToken: string) => Promise<{ ok: boolean }>;
       remove: (rel: string) => Promise<{ removed: boolean }>;
       info: (rel: string) => Promise<{ exists: boolean; size: number; mtimeMs?: number }>;
+      /**
+       * Copia o arquivo da biblioteca para o destino escolhido no "Salvar como".
+       * `name` é só sugestão; o caminho de origem vem do acervo, nunca do renderer.
+       */
+      export: (
+        rel: string,
+        name?: string
+      ) => Promise<{
+        ok: boolean;
+        error?: "invalid" | "missing" | "cancelled" | "copy_failed";
+        path?: string;
+      }>;
       freeSpace: () => Promise<{ bytes: number | null }>;
       prune: (
         knownPaths: string[],
@@ -555,6 +567,17 @@ declare global {
         result: { upto: number; bad: number[]; done?: boolean } | { abort: true }
       ) => Promise<{ ok: boolean; patched?: number; unpatchable?: number }>;
     };
+    videoResilience: {
+      state: (
+        url: string
+      ) => Promise<import("./helpers/VideoRepairStore").RepairState | { ok: false; reason: string }>;
+      markClean: (url: string, fileSize: number) => Promise<{ ok: boolean; reason?: string }>;
+      saveRevision: (
+        url: string,
+        revision: import("./helpers/VideoRepairStore").RevisionToSave
+      ) => Promise<{ ok: true; revision: number } | { ok: false; reason: string }>;
+      completeRepair: (url: string, revision: number) => Promise<{ ok: boolean; reason?: string }>;
+    };
     onlineVideo: {
       status: () => Promise<{
         count: number;
@@ -607,6 +630,19 @@ declare global {
       prepare: () => Promise<{ ok: boolean; ready?: boolean; error?: unknown }>;
       remove: (id: string) => Promise<boolean>;
       clear: () => Promise<number>;
+      /**
+       * Copia o vídeo já baixado para o destino escolhido no "Salvar como" do
+       * sistema. `name` é só a sugestão de nome — o main normaliza e o caminho
+       * de origem vem do store dele, nunca do renderer.
+       */
+      exportVideo: (
+        id: string,
+        name?: string
+      ) => Promise<{
+        ok: boolean;
+        error?: "invalid" | "not_downloaded" | "cancelled" | "copy_failed";
+        path?: string;
+      }>;
       onProgress: (
         cb: (progress: import("./helpers/OnlineVideo").OnlineVideoProgress) => void
       ) => () => void;

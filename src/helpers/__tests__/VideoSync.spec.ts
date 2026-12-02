@@ -332,3 +332,54 @@ describe("constantes", () => {
     expect(HARD_SEEK_S).toBeLessThanOrEqual(0.6);
   });
 });
+
+describe("applyVideoState — espera depois de um trecho danificado", () => {
+  function damaged() {
+    return {
+      src: "louvorja://local/C:/v.mp4",
+      currentTime: 21.07,
+      duration: 200,
+      paused: false,
+      readyState: 4,
+      seeking: false,
+      playbackRate: 1,
+      error: { code: 3, message: "-12909" },
+      load: vi.fn(),
+      pause: vi.fn(function (this: { paused: boolean }) {
+        this.paused = true;
+      }),
+      play: vi.fn(function (this: { paused: boolean }) {
+        this.paused = false;
+        return Promise.resolve();
+      }),
+    } as any;
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it("não toca nem busca para trás enquanto o som não chega à chave, e retoma na hora", async () => {
+    vi.useFakeTimers();
+    const { recoverVideo } = await import("@/helpers/VideoResilience");
+    const el = damaged();
+    // Sem índice (fora do Electron), o salto é de 1 s: espera até 22,07.
+    await recoverVideo(el, "louvorja://local/C:/v.mp4");
+    el.error = null;
+    expect(applyVideoState(el, { currentTime: 21.5, isPaused: false, sentAt: Date.now() })).toBe("skip");
+    expect(el.play).not.toHaveBeenCalled();
+    expect(el.currentTime).toBeCloseTo(22.07, 5);
+
+    vi.advanceTimersByTime(700);
+    expect(el.play).toHaveBeenCalled();
+  });
+
+  it("parado, segue esperando sem agendar retomada", async () => {
+    vi.useFakeTimers();
+    const { recoverVideo } = await import("@/helpers/VideoResilience");
+    const el = damaged();
+    await recoverVideo(el, "louvorja://local/C:/v.mp4");
+    el.error = null;
+    expect(applyVideoState(el, { currentTime: 21.5, isPaused: true, sentAt: Date.now() })).toBe("skip");
+    vi.advanceTimersByTime(5000);
+    expect(el.play).not.toHaveBeenCalled();
+  });
+});

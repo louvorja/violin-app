@@ -150,5 +150,8 @@
     "project_native": "Apresentar com o {app}",
     "open_presentation": "Abrir no modo apresentação"
   },
-  "uploaded_from_phone": "Chegou do celular: {name}"
+  "uploaded_from_phone": "Chegou do celular: {name}",
+  "export_saved": "Arquivo exportado.",
+  "export_failed": "Não foi possível exportar o arquivo.",
+  "export_unavailable": "Arquivo sem cópia no acervo"
 }

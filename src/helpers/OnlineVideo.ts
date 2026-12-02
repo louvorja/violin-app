@@ -805,3 +805,55 @@ export async function removeFile(id: string): Promise<boolean> {
     return false;
   }
 }
+
+export type OnlineVideoExportError =
+  | "unavailable"
+  | "invalid"
+  | "not_downloaded"
+  | "cancelled"
+  | "copy_failed"
+  | "unknown";
+
+export interface OnlineVideoExportResult {
+  ok: boolean;
+  error?: OnlineVideoExportError;
+  /** Destino escolhido, quando `ok`. */
+  path?: string;
+}
+
+const EXPORT_ERRORS = new Set<OnlineVideoExportError>([
+  "invalid",
+  "not_downloaded",
+  "cancelled",
+  "copy_failed",
+]);
+
+/**
+ * Copia um vídeo já baixado para onde o operador escolher.
+ *
+ * O destino é escolhido no "Salvar como" do sistema, no main; aqui só chega o
+ * resultado. `name` é sugestão de nome — quem normaliza e decide o caminho de
+ * origem é o processo principal.
+ */
+export async function exportFile(id: string, name?: string): Promise<OnlineVideoExportResult> {
+  const api = Platform.onlineVideo;
+  if (!api?.exportVideo) return { ok: false, error: "unavailable" };
+  try {
+    const result = await api.exportVideo(id, name);
+    if (result && result.ok === true) {
+      return typeof result.path === "string"
+        ? { ok: true, path: result.path }
+        : { ok: true };
+    }
+    const error = result && typeof result.error === "string" ? result.error : "";
+    return {
+      ok: false,
+      error: EXPORT_ERRORS.has(error as OnlineVideoExportError)
+        ? (error as OnlineVideoExportError)
+        : "unknown",
+    };
+  } catch {
+    return { ok: false, error: "unknown" };
+  }
+}
+

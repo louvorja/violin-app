@@ -796,6 +796,12 @@ qss *
 export async function openVideoProjectionWindows(): Promise<void> {
   if (await isBackgroundOpen()) return;
 
+  /*
+   * A abertura é explícita como a do botão "Abrir no monitor" do player: sem
+   * isso, uma opção de monitor que não resolve ("Mesma janela", monitor ausente)
+   * fazia `openMediaWindow` desistir antes de o `Projection.open` aplicar o
+   * fallback — e o vídeo caía no player da janela principal em vez das telas.
+   */
   await openMediaWindow("projection", "video", { explicit: true });
   const returnOn = $userdata.get(
     KEYS.OPTIONS.ONLINE_VIDEO_PROJECTION.SHOW_RETURN,

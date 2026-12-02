@@ -290,6 +290,8 @@ contextBridge.exposeInMainWorld("louvorjaApi", {
     prepare: () => ipcRenderer.invoke("onlineVideo:prepare"),
     remove: (id) => ipcRenderer.invoke("onlineVideo:remove", id),
     clear: () => ipcRenderer.invoke("onlineVideo:clear"),
+    /** Copia o vídeo baixado para o destino escolhido no diálogo do sistema. */
+    exportVideo: (id, name) => ipcRenderer.invoke("onlineVideo:exportVideo", id, name),
     /** Progresso do download iniciado por esta janela — retorna cleanup. */
     onProgress: (cb) => {
       const handler = (_e, data) => cb(data);
@@ -309,6 +311,21 @@ contextBridge.exposeInMainWorld("louvorjaApi", {
     read: (token, from, count) => ipcRenderer.invoke("audioRepair:read", token, from, count),
     /** `{ upto, bad, done }` ou `{ abort: true }`. */
     report: (token, result) => ipcRenderer.invoke("audioRepair:report", token, result),
+  },
+
+  // -------------------------------------------------------------------------
+  // Vídeo local que segue depois de um trecho danificado
+  // -------------------------------------------------------------------------
+
+  videoResilience: {
+    /** Veredito e revisões do reparo do arquivo como está (o renderer decide; aqui só se guarda). */
+    state: (url) => ipcRenderer.invoke("videoResilience:state", url),
+    /** A varredura não achou nada: não precisa varrer de novo. */
+    markClean: (url, fileSize) => ipcRenderer.invoke("videoResilience:markClean", url, fileSize),
+    /** Acrescenta ao anexo uma revisão montada pelo renderer (`?lj_fix=<revisão>` passa a valer). */
+    saveRevision: (url, revision) => ipcRenderer.invoke("videoResilience:saveRevision", url, revision),
+    /** A varredura cobriu o arquivo inteiro: a revisão gravada é a final. */
+    completeRepair: (url, revision) => ipcRenderer.invoke("videoResilience:completeRepair", url, revision),
   },
 
   // -------------------------------------------------------------------------
@@ -611,6 +628,8 @@ contextBridge.exposeInMainWorld("louvorjaApi", {
       ipcRenderer.invoke("libraryFiles:cleanupRestore", restoreToken),
     remove: (rel) => ipcRenderer.invoke("libraryFiles:remove", rel),
     info: (rel) => ipcRenderer.invoke("libraryFiles:info", rel),
+    /** Copia o arquivo da biblioteca para o destino escolhido no sistema. */
+    export: (rel, name) => ipcRenderer.invoke("libraryFiles:export", rel, name),
     freeSpace: () => ipcRenderer.invoke("libraryFiles:freeSpace"),
     prune: (knownPaths, options) => ipcRenderer.invoke("libraryFiles:prune", knownPaths, options),
   },

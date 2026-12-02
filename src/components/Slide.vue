@@ -51,8 +51,9 @@
         showProgress &&
         (progressTarget === 'return' ? cfg.show_progress_bar : cfg.show_projection_progress_bar)
       "
+      v-playback-progress="progressClock ?? progress"
       class="lj-slide__progress"
-      :style="{ width: progress + '%', background: cfg.progress_color }"
+      :style="{ background: cfg.progress_color }"
     />
   </div>
 </template>
@@ -85,6 +86,7 @@ import Strings from "@/helpers/Strings";
 import Path from "@/helpers/Path";
 import ModuleBackgroundMedia from "@/components/ModuleBackgroundMedia.vue";
 import { useSlideStyle } from "@/composables/useSlideStyle";
+import { vPlaybackProgress } from "@/directives/playbackProgress";
 
 /** Resolve url_image: passa caminho relativo pra Path.file; absoluto retorna como-está. */
 function _resolveImage(url) {
@@ -113,6 +115,8 @@ const props = defineProps({
   title: { type: String, default: "" },
   /** Progresso 0-100 da barra inferior. Ignorado se showProgress=false. */
   progress: { type: Number, default: 0 },
+  /** Relógio que move a barra inferior (`ClockProgress`); sem ele vale `progress`. */
+  progressClock: { type: null, default: null },
   /** Permite a linha de progresso quando ativada nas opções do alvo. */
   showProgress: { type: Boolean, default: false },
   /** Separa o progresso da projeção do progresso no retorno de fundo. */
@@ -356,7 +360,7 @@ onUnmounted(() => {
   position: absolute;
   bottom: 0;
   left: 0;
+  right: 0;
   height: 4px;
-  transition: width 0.6s linear;
 }
 </style>

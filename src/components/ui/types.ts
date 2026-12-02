@@ -14,3 +14,21 @@ export const ICON_SIZE: Record<UiSize, number> = {
   lg: 17,
   touch: 20,
 };
+
+/**
+ * Item de menu — o mesmo formato para `LjMenu` (dropdown) e `LjContextMenu`.
+ *
+ * `children` transforma o item em submenu; `checked` o torna marcável (checkbox).
+ * A renderização fica em `LjMenuItems.vue`, compartilhada pelos dois menus.
+ */
+export interface LjMenuItem {
+  label?: string;
+  icon?: string;
+  hint?: string;
+  shortcut?: string;
+  checked?: boolean;
+  disabled?: boolean;
+  separator?: boolean;
+  children?: LjMenuItem[];
+  action?: () => void;
+}

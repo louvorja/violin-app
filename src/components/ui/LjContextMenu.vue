@@ -1,11 +1,11 @@
 <template>
-  <ContextMenuRoot v-model:open="open">
+  <ContextMenuRoot>
     <ContextMenuTrigger as-child :disabled="disabled">
       <slot />
     </ContextMenuTrigger>
 
     <ContextMenuPortal>
-      <ContextMenuContent class="lj-ui-float lj-menu">
+      <ContextMenuContent class="lj-ui-float lj-menu lj-menu--context">
         <!-- Ações rápidas: as mais usadas, com ícone grande, numa linha no topo. -->
         <div v-if="quick.length" class="lj-menu__quick">
           <ContextMenuItem
@@ -20,114 +20,38 @@
           </ContextMenuItem>
         </div>
         <ContextMenuSeparator v-if="quick.length && items.length" class="lj-menu__separator" />
-        <template v-for="(item, index) in items" :key="index">
-          <ContextMenuSeparator v-if="item.separator" class="lj-menu__separator" />
-          <!-- Lista que cresce (momentos, coletâneas…) vai para o segundo nível. -->
-          <ContextMenuSub v-else-if="item.children">
-            <ContextMenuSubTrigger class="lj-menu__item" :disabled="item.disabled">
-              <span class="lj-menu__mark">
-                <LjIcon v-if="item.icon" :icon="item.icon" :size="13" />
-              </span>
-              <span class="lj-menu__text">{{ item.label }}</span>
-              <LjIcon :icon="ICONS.UI.CHEVRON_RIGHT" :size="13" class="lj-menu__sub-arrow" />
-            </ContextMenuSubTrigger>
-            <ContextMenuPortal>
-              <ContextMenuSubContent class="lj-ui-float lj-menu" :side-offset="4">
-                <template v-for="(child, childIndex) in item.children" :key="childIndex">
-                  <ContextMenuSeparator v-if="child.separator" class="lj-menu__separator" />
-                  <ContextMenuItem
-                    v-else
-                    class="lj-menu__item"
-                    :disabled="child.disabled"
-                    @select="child.action?.()"
-                  >
-                    <span class="lj-menu__mark">
-                      <LjIcon v-if="child.icon" :icon="child.icon" :size="13" />
-                    </span>
-                    <span class="lj-menu__text">
-                      {{ child.label }}
-                      <small v-if="child.hint" class="lj-menu__hint">{{ child.hint }}</small>
-                    </span>
-                  </ContextMenuItem>
-                </template>
-              </ContextMenuSubContent>
-            </ContextMenuPortal>
-          </ContextMenuSub>
-          <ContextMenuLabel
-            v-else-if="item.label && !item.action && item.checked === undefined"
-            class="lj-menu__label"
-          >
-            {{ item.label }}
-          </ContextMenuLabel>
-          <ContextMenuCheckboxItem
-            v-else-if="item.checked !== undefined"
-            class="lj-menu__item"
-            :model-value="item.checked"
-            :disabled="item.disabled"
-            @select="item.action?.()"
-          >
-            <span class="lj-menu__mark">
-              <LjIcon v-if="item.checked" :icon="ICONS.UI.CHECK" :size="12" />
-              <LjIcon v-else-if="item.icon" :icon="item.icon" :size="13" />
-            </span>
-            <span class="lj-menu__text">
-              {{ item.label }}
-              <small v-if="item.hint" class="lj-menu__hint">{{ item.hint }}</small>
-            </span>
-            <kbd v-if="item.shortcut" class="lj-menu__kbd">{{ item.shortcut }}</kbd>
-          </ContextMenuCheckboxItem>
-          <ContextMenuItem
-            v-else
-            class="lj-menu__item"
-            :disabled="item.disabled"
-            @select="item.action?.()"
-          >
-            <span class="lj-menu__mark">
-              <LjIcon v-if="item.icon" :icon="item.icon" :size="13" />
-            </span>
-            <span class="lj-menu__text">
-              {{ item.label }}
-              <small v-if="item.hint" class="lj-menu__hint">{{ item.hint }}</small>
-            </span>
-            <kbd v-if="item.shortcut" class="lj-menu__kbd">{{ item.shortcut }}</kbd>
-          </ContextMenuItem>
-        </template>
+        <LjMenuItems :items="items" variant="context" />
       </ContextMenuContent>
     </ContextMenuPortal>
   </ContextMenuRoot>
 </template>
 
 <script setup lang="ts">
-import { LjIcon } from "@/components/ui";
-import { ref } from "vue";
+/**
+ * Menu de contexto (botão direito) no elemento do slot padrão.
+ *
+ * Existe para o mesmo menu do botão de opções abrir também com o botão direito
+ * no card — a lista de itens é a mesma, inclusive submenus. O slot padrão
+ * precisa ser um único elemento: a Reka funde o gatilho nele (`as-child`), e é
+ * isso que faz o clique direito em qualquer ponto do card abrir o menu ali.
+ *
+ * `quick` é a faixa de ações mais usadas no topo, com ícone grande; `disabled`
+ * desliga o gatilho enquanto o item não aceita menu (ex.: pasta em trânsito).
+ *
+ * @category ui-kit — Reka UI; o conteúdo vai para um portal.
+ */
 import {
-  ContextMenuCheckboxItem,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuLabel,
   ContextMenuPortal,
   ContextMenuRoot,
   ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "reka-ui";
-import { ICONS } from "@/config/Icons";
-import type { LjMenuItem } from "./LjMenu.vue";
-// As classes `lj-menu*` e o estilo delas moram no LjMenu: os dois menus são
-// o mesmo desenho, só muda o gatilho (clique direito aqui, botão lá).
-import "./LjMenu.vue";
+import LjIcon from "./LjIcon.vue";
+import LjMenuItems from "./LjMenuItems.vue";
+import type { LjMenuItem } from "./types";
 
-/**
- * Menu de contexto: abre no ponto do clique direito sobre o elemento do slot
- * (ou pela tecla de menu do teclado). Mesma lista de itens do `LjMenu`, mais:
- *
- * - `quick`: as ações mais usadas numa linha no topo, com ícone grande
- *   (como no FreeShow) — o operador acerta sem ler a lista.
- * - `children` num item: um submenu, para a lista que cresce com os dados
- *   do usuário e deixaria o menu comprido demais.
- */
 withDefaults(
   defineProps<{
     items?: LjMenuItem[];
@@ -136,6 +60,49 @@ withDefaults(
   }>(),
   { items: () => [], quick: () => [], disabled: false }
 );
-
-const open = ref(false);
 </script>
+
+<!-- O conteúdo vai para um portal no <body>; sem `scoped` para os estilos
+     acompanharem as ações rápidas e o restante da lista. -->
+<style>
+/* Ações rápidas do menu de contexto: ícone grande e rótulo, lado a lado. */
+.lj-menu__quick {
+  display: flex;
+  gap: var(--lj-space-1);
+}
+
+.lj-menu__quick-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lj-space-1);
+  min-width: 72px;
+  padding: var(--lj-space-3) var(--lj-space-2);
+  border-radius: var(--lj-radius-xs);
+  color: var(--lj-text);
+  font-size: var(--lj-text-sm);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.lj-menu__quick-item svg {
+  color: var(--lj-ui-accent);
+}
+
+.lj-menu__quick-item + .lj-menu__quick-item {
+  border-left: 1px solid var(--lj-surface-border);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.lj-menu__quick-item[data-highlighted] {
+  background: var(--lj-surface-bg-hover);
+}
+
+.lj-menu__quick-item[data-disabled] {
+  opacity: var(--lj-ui-disabled-opacity);
+  pointer-events: none;
+}
+</style>
