@@ -45,6 +45,7 @@ import UserData from "@/helpers/UserData";
 import AppData from "@/helpers/AppData";
 import { useFileProjection } from "@/composables/useFileProjection";
 import { useBackgroundSound } from "@/composables/useBackgroundSound";
+import { refreshLiturgicalAudioPaths } from "@/helpers/LiturgicalAudios";
 import { syncFromIdb as syncDevicesFromIdb } from "@/composables/useDevices";
 import Path from "@/helpers/Path";
 import {
@@ -696,6 +697,10 @@ $storage.hydrate().then(async () => {
   if (!isAuxiliaryRenderer) {
     UserData.set(KEYS.MODULES.DRAW.NAMES_RUNNING, false);
   }
+
+  // A liturgia, os avisos do temporizador e o controle remoto tocam os áudios
+  // litúrgicos sem abrir a biblioteca: o endereço do asset precisa estar em dia.
+  if (!isAuxiliaryRenderer) void refreshLiturgicalAudioPaths();
 
   _bootStage("remote_config_ready");
 

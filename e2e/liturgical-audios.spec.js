@@ -56,6 +56,39 @@ test("a biblioteca já vem com os Litúrgicos, e o que for apagado não volta", 
   expect(closing).toBeNull();
 });
 
+test("o boot acompanha o endereço novo do arquivo, sem abrir a biblioteca", async ({ page }) => {
+  await openLibrary(page);
+  await expect(
+    page.locator(".media-grid-item").filter({ hasText: "Encerramento do Culto (sábado)" })
+  ).toBeVisible();
+  const stale = "http://localhost/assets/closing-versaoAntiga.mp3";
+  await page.evaluate(async (path) => {
+    const { default: idb } = await import("/src/helpers/IndexedDB.ts");
+    const { DB_TABLE } = await import("/src/constants/DbTables.ts");
+    const record = await idb.get(DB_TABLE.MEDIA_LIBRARY, "liturgical-closing");
+    await idb.put(DB_TABLE.MEDIA_LIBRARY, { ...record, path });
+  }, stale);
+
+  await page.reload();
+  await page.locator('[data-testid="modules-ready"]').waitFor({ state: "attached" });
+  await expect(page.locator(".media-root")).toHaveCount(0);
+
+  const current = await page.evaluate(async () => {
+    const { LITURGICAL_AUDIOS } = await import("/src/config/LiturgicalAudios.ts");
+    return LITURGICAL_AUDIOS.find((a) => a.id === "liturgical-closing").url;
+  });
+  expect(current).not.toBe(stale);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { default: idb } = await import("/src/helpers/IndexedDB.ts");
+        const { DB_TABLE } = await import("/src/constants/DbTables.ts");
+        return (await idb.get(DB_TABLE.MEDIA_LIBRARY, "liturgical-closing"))?.path;
+      })
+    )
+    .toBe(current);
+});
+
 test("Oração Intercessória: o fundo escolhido entra quando a locução termina", async ({ page }) => {
   await openLibrary(page);
   await page.evaluate(async () => {

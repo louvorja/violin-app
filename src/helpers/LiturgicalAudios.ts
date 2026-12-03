@@ -4,9 +4,9 @@
  *
  * A categoria nasce na primeira vez que alguém abre a biblioteca ou um seletor
  * de áudio (`ensureLiturgicalAudios`), e não depende do boot. O que o usuário
- * apagar não volta: a lista do que já foi criado fica em UserData. A cada
- * abertura o caminho do arquivo é atualizado, porque o endereço de um asset
- * muda de uma versão do programa para outra.
+ * apagar não volta: a lista do que já foi criado fica em UserData. O caminho
+ * do arquivo é atualizado no boot da janela principal e a cada abertura,
+ * porque o endereço de um asset muda quando o arquivo muda.
  *
  * @category deve-virar-composable
  */
@@ -22,6 +22,7 @@ import {
   INTERCESSORY_PRAYER_ID,
   LITURGICAL_AUDIOS,
   LITURGICAL_CATEGORY,
+  type LiturgicalAudio,
 } from "@/config/LiturgicalAudios";
 import { useBackgroundSound } from "@/composables/useBackgroundSound";
 
@@ -85,10 +86,7 @@ async function seed(): Promise<void> {
   for (const [order, audio] of LITURGICAL_AUDIOS.entries()) {
     const record = await $idb.get<LibraryRecord>(DB_TABLE.MEDIA_LIBRARY, audio.id);
     if (record) {
-      // Já existe: só acompanha o endereço do arquivo, mantendo nome e categoria do usuário.
-      if (record.bundled && record.path !== audio.url) {
-        await $idb.put(DB_TABLE.MEDIA_LIBRARY, { ...record, path: audio.url, id: audio.id });
-      }
+      await followBundledPath(audio, record);
       continue;
     }
     if (seen.has(audio.id)) continue; // o usuário apagou
@@ -109,6 +107,30 @@ async function seed(): Promise<void> {
 
   if (created.length) {
     $userdata.set(KEYS.MODULES.MEDIA_LIBRARY.LITURGICAL_SEEDED, [...seen, ...created]);
+  }
+}
+
+/** Já existe: só acompanha o endereço do arquivo, mantendo nome e categoria do usuário. */
+async function followBundledPath(audio: LiturgicalAudio, record: LibraryRecord): Promise<void> {
+  if (record.bundled && record.path !== audio.url) {
+    await $idb.put(DB_TABLE.MEDIA_LIBRARY, { ...record, path: audio.url, id: audio.id });
+  }
+}
+
+/**
+ * Para o boot da janela principal: atualiza o endereço dos áudios que já estão
+ * na biblioteca, sem criar nada. A liturgia, os avisos do temporizador e o
+ * controle remoto releem o registro sem passar pela biblioteca, e o endereço
+ * antigo deixava o áudio mudo depois de uma atualização que trocasse o arquivo.
+ */
+export async function refreshLiturgicalAudioPaths(): Promise<void> {
+  try {
+    for (const audio of LITURGICAL_AUDIOS) {
+      const record = await $idb.get<LibraryRecord>(DB_TABLE.MEDIA_LIBRARY, audio.id);
+      if (record) await followBundledPath(audio, record);
+    }
+  } catch (error) {
+    console.warn("[LiturgicalAudios] não foi possível atualizar os áudios litúrgicos:", error);
   }
 }
 
