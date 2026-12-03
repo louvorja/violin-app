@@ -54,7 +54,17 @@
     "music": "Configurar música",
     "not_configured": "no configurado",
     "options": "Opciones",
-    "warning": "Avisar cuando falten"
+    "warning": "Avisar cuando falten",
+    "define_by": "Definir por",
+    "define_by_end": "Hora de término",
+    "define_by_duration": "Duración",
+    "duration_minutes": "Duración (min)",
+    "second_line": "Mostrar",
+    "second_line_target": "Término",
+    "second_line_clock": "Reloj",
+    "second_line_both": "Ambos",
+    "second_line_none": "Nada",
+    "sounds": "Avisos"
   },
   "warning": {
     "custom": "Personalizado en segundos",
@@ -65,5 +75,8 @@
     "m2": "2 min",
     "m5": "5 min",
     "m10": "10 min"
+  },
+  "screen": {
+    "adjust": "Ajustar tiempo"
   }
 }
