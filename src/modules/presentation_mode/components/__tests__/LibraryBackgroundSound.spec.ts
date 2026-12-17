@@ -172,7 +172,7 @@ describe("LibraryBackgroundSound", () => {
     expect(wrapper.emitted("add")?.[0]?.[0]).toMatchObject({
       kind: "audio",
       title: "Piano",
-      source: { tipo: "som-de-fundo", ref_id: "s1" },
+      liturgyItem: { tipo: "som-de-fundo", ref_id: "s1" },
     });
   });
 });

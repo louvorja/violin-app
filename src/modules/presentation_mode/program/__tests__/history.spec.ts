@@ -31,7 +31,7 @@ describe("history", () => {
     expect(song?.kind).toBe("music");
     expect(song?.title).toBe("Hino");
     const sung = historyItem(entry("4", { type: "song", id_music: 8, title: "Outro" }));
-    expect((sung?.source as { subtipo?: string } | undefined)?.subtipo).toBe("sung");
+    expect((sung?.liturgyItem as { subtipo?: string } | undefined)?.subtipo).toBe("sung");
     expect(historyItem(entry("3", { type: "online", videoId: "abc", title: "Vídeo" }))?.kind).toBe(
       "online_video"
     );

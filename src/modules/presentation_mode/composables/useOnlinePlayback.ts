@@ -24,7 +24,7 @@ export function openOnline(videoId: string, title: string): void {
 }
 
 export function itemVideoId(item: ProgramItem | null | undefined): string | null {
-  return item?.kind === "online_video" ? videoIdFromUrl(item.source?.url) : null;
+  return item?.kind === "online_video" ? videoIdFromUrl(item.liturgyItem?.url) : null;
 }
 
 /**

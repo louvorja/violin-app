@@ -23,9 +23,19 @@ export interface MusicModeOption {
 export const MUSIC_MODES: readonly MusicModeOption[] = Object.freeze([
   { value: "sung", label: "music_modes.sung", icon: ICONS.MUSIC.SING, needsInstrumental: false },
   { value: "pb", label: "music_modes.pb", icon: ICONS.MUSIC.PLAYBACK, needsInstrumental: true },
-  { value: "lyric", label: "music_modes.lyric", icon: ICONS.MUSIC.NO_AUDIO, needsInstrumental: false },
+  {
+    value: "lyric",
+    label: "music_modes.lyric",
+    icon: ICONS.MUSIC.NO_AUDIO,
+    needsInstrumental: false,
+  },
   { value: "audio", label: "music_modes.audio", icon: ICONS.MUSIC.AUDIO, needsInstrumental: false },
-  { value: "audio_pb", label: "music_modes.audio_pb", icon: ICONS.MUSIC.AUDIO_PLAYBACK, needsInstrumental: true },
+  {
+    value: "audio_pb",
+    label: "music_modes.audio_pb",
+    icon: ICONS.MUSIC.AUDIO_PLAYBACK,
+    needsInstrumental: true,
+  },
 ]);
 
 export function modesFor(hasInstrumental: boolean): MusicModeOption[] {
@@ -40,9 +50,14 @@ export function isMusicMode(value: string | undefined): value is MusicMode {
  * Música do programa com a versão em aberto ("escolher na hora"): só vai ao ar
  * depois que o operador escolhe. Na liturgia, a versão vazia é o cantado.
  */
-export function needsModeChoice(item: Pick<ProgramItem, "source">): boolean {
-  const src = item.source;
-  return src?.tipo === LiturgyItemTypeEnum.MUSICA && !!src.id_music && !src.escolha && !isMusicMode(src.subtipo);
+export function needsModeChoice(item: Pick<ProgramItem, "liturgyItem">): boolean {
+  const src = item.liturgyItem;
+  return (
+    src?.tipo === LiturgyItemTypeEnum.MUSICA &&
+    !!src.id_music &&
+    !src.escolha &&
+    !isMusicMode(src.subtipo)
+  );
 }
 
 /** Ação dos botões de música do app → formato do módulo. A letra avulsa não é formato. */

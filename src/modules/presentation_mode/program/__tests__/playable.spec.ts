@@ -3,7 +3,14 @@ import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { ProgramItem } from "@/types/Presentation";
 import type { LibraryEntry } from "../../composables/useFileLibrary";
 import { newItem } from "@/modules/liturgy/item";
-import { expectationOf, filePathOf, isOnAir, itemIdOf, samePlayable, type LiveSignal } from "../playable";
+import {
+  expectationOf,
+  filePathOf,
+  isOnAir,
+  itemIdOf,
+  samePlayable,
+  type LiveSignal,
+} from "../playable";
 
 const entry = (path: string): LibraryEntry => ({
   name: path.split("/").pop() ?? path,
@@ -19,7 +26,13 @@ const music = (id: number, subtipo = "sung"): ProgramItem => ({
   kind: "music",
   title: "Hino",
   plannedMinutes: 3,
-  source: newItem(LiturgyItemTypeEnum.MUSICA, { id: "s", subtipo, id_music: id, musica: id, item: "Hino" }),
+  liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
+    id: "s",
+    subtipo,
+    id_music: id,
+    musica: id,
+    item: "Hino",
+  }),
 });
 
 const signal = (s: Partial<LiveSignal>): LiveSignal => ({
@@ -33,7 +46,10 @@ const signal = (s: Partial<LiveSignal>): LiveSignal => ({
 });
 
 const verse = (verses: number[], reference = "João 3:16 (NVI)") =>
-  ({ type: "bible", ref: { reference, text: "", book_id: 43, chapter: 3, verses, version_id: 1 } }) as const;
+  ({
+    type: "bible",
+    ref: { reference, text: "", book_id: 43, chapter: 3, verses, version_id: 1 },
+  }) as const;
 
 describe("samePlayable", () => {
   it("compara arquivo pelo caminho, não pelo nome", () => {
@@ -44,7 +60,9 @@ describe("samePlayable", () => {
   });
 
   it("tipos diferentes nunca são o mesmo", () => {
-    expect(samePlayable({ type: "program", itemId: "1" }, { type: "song", id_music: 1, title: "" })).toBe(false);
+    expect(
+      samePlayable({ type: "program", itemId: "1" }, { type: "song", id_music: 1, title: "" })
+    ).toBe(false);
   });
 });
 
@@ -66,7 +84,10 @@ describe("Bíblia", () => {
   it("só está no ar enquanto o trecho no ar for o enviado", () => {
     const expected = expectationOf(verse([16]), null);
     const onAir = (verses: number[], version_id?: number) =>
-      isOnAir(expected, signal({ kind: "bible", passage: { book_id: 43, chapter: 3, verses, version_id } }));
+      isOnAir(
+        expected,
+        signal({ kind: "bible", passage: { book_id: 43, chapter: 3, verses, version_id } })
+      );
     expect(onAir([16], 1)).toBe(true);
     expect(onAir([17], 1)).toBe(false);
     expect(onAir([16], 2)).toBe(false);
@@ -150,7 +171,13 @@ describe("música personalizada", () => {
       kind: "music",
       title: "Minha Canção",
       plannedMinutes: 3,
-      source: newItem(LiturgyItemTypeEnum.MUSICA, { id: "s", subtipo: "sung", id_music: -2, ref_id: "uuid", item: "Minha Canção" }),
+      liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
+        id: "s",
+        subtipo: "sung",
+        id_music: -2,
+        ref_id: "uuid",
+        item: "Minha Canção",
+      }),
     };
     const expected = expectationOf({ type: "program", itemId: "c" }, item);
     expect(isOnAir(expected, signal({ kind: "music", customSongId: "uuid" }))).toBe(true);
@@ -170,8 +197,18 @@ describe("filho de momento", () => {
   };
 
   it("é o mesmo pelo item e pelo filho", () => {
-    expect(samePlayable({ type: "child", itemId: "m", childId: "a" }, { type: "child", itemId: "m", childId: "a" })).toBe(true);
-    expect(samePlayable({ type: "child", itemId: "m", childId: "a" }, { type: "child", itemId: "m", childId: "b" })).toBe(false);
+    expect(
+      samePlayable(
+        { type: "child", itemId: "m", childId: "a" },
+        { type: "child", itemId: "m", childId: "a" }
+      )
+    ).toBe(true);
+    expect(
+      samePlayable(
+        { type: "child", itemId: "m", childId: "a" },
+        { type: "child", itemId: "m", childId: "b" }
+      )
+    ).toBe(false);
   });
 
   it("arquivo do momento está no ar como arquivo", () => {
@@ -182,13 +219,18 @@ describe("filho de momento", () => {
 });
 
 describe("pasta do programa", () => {
-  const file = (path: string) => ({ type: "folderFile", itemId: "pasta", entry: entry(path) }) as const;
+  const file = (path: string) =>
+    ({ type: "folderFile", itemId: "pasta", entry: entry(path) }) as const;
 
   it("arquivo da pasta: o item e o caminho decidem; no ar como qualquer arquivo", () => {
     expect(samePlayable(file("/Saude/01.mp4"), file("/Saude/01.mp4"))).toBe(true);
     expect(samePlayable(file("/Saude/01.mp4"), file("/Saude/02.mp4"))).toBe(false);
-    expect(samePlayable(file("/Saude/01.mp4"), { type: "file", entry: entry("/Saude/01.mp4") })).toBe(false);
-    expect(isOnAir(expectationOf(file("/Saude/01.mp4"), null), signal({ kind: "file" }))).toBe(true);
+    expect(
+      samePlayable(file("/Saude/01.mp4"), { type: "file", entry: entry("/Saude/01.mp4") })
+    ).toBe(false);
+    expect(isOnAir(expectationOf(file("/Saude/01.mp4"), null), signal({ kind: "file" }))).toBe(
+      true
+    );
     expect(filePathOf(file("/Saude/01.mp4"), null)).toBe("/Saude/01.mp4");
   });
 

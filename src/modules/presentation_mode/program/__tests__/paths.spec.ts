@@ -10,8 +10,18 @@ describe("programFilePaths", () => {
         {
           id: "s",
           items: [
-            { id: "a", kind: "file", title: "A", source: { tipo: LiturgyItemTypeEnum.ARQUIVO, dir: "/igreja/a.mp4" } },
-            { id: "b", kind: "online_video", title: "B", source: { tipo: LiturgyItemTypeEnum.ARQUIVO, dir: "https://youtu.be/x" } },
+            {
+              id: "a",
+              kind: "file",
+              title: "A",
+              liturgyItem: { tipo: LiturgyItemTypeEnum.ARQUIVO, dir: "/igreja/a.mp4" },
+            },
+            {
+              id: "b",
+              kind: "online_video",
+              title: "B",
+              liturgyItem: { tipo: LiturgyItemTypeEnum.ARQUIVO, dir: "https://youtu.be/x" },
+            },
             {
               id: "m",
               kind: "moment",
@@ -22,7 +32,12 @@ describe("programFilePaths", () => {
                 { id: "3", title: "anúncio" },
               ],
             },
-            { id: "c", kind: "music", title: "C", source: { tipo: LiturgyItemTypeEnum.MUSICA, dir: "/nao/conta.mp3" } },
+            {
+              id: "c",
+              kind: "music",
+              title: "C",
+              liturgyItem: { tipo: LiturgyItemTypeEnum.MUSICA, dir: "/nao/conta.mp3" },
+            },
           ],
         },
       ],

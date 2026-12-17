@@ -122,8 +122,8 @@ function songRows(): Row[] {
   }
   return [...byItem.entries()].map(([itemId, needs]) => {
     const item = needs[0].item;
-    const label = item.title || item.source?.item || baseName(needs[0].remote);
-    const music = item.source?.item?.trim();
+    const label = item.title || item.liturgyItem?.item || baseName(needs[0].remote);
+    const music = item.liturgyItem?.item?.trim();
     const parts: string[] = [];
     // O título do item pode ser genérico ("Hino inicial"): a música de fato vem junto.
     if (music && music !== label) parts.push(music);

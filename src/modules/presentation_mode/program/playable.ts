@@ -39,7 +39,9 @@ export interface PlayOptions {
 
 /** O item do programa por trás do Playable (o próprio, o momento ou a pasta), se houver. */
 export function itemIdOf(playable: Playable | null | undefined): string | null {
-  return playable?.type === "program" || playable?.type === "child" || playable?.type === "folderFile"
+  return playable?.type === "program" ||
+    playable?.type === "child" ||
+    playable?.type === "folderFile"
     ? playable.itemId
     : null;
 }
@@ -53,8 +55,10 @@ export function samePlayable(a: Playable, b: Playable): boolean {
   if (a.type === "bible" && b.type === "bible") return samePassage(a.ref, b.ref);
   if (a.type === "online" && b.type === "online") return a.videoId === b.videoId;
   if (a.type === "canva" && b.type === "canva") return a.designId === b.designId;
-  if (a.type === "child" && b.type === "child") return a.itemId === b.itemId && a.childId === b.childId;
-  if (a.type === "folderFile" && b.type === "folderFile") return a.itemId === b.itemId && a.entry.path === b.entry.path;
+  if (a.type === "child" && b.type === "child")
+    return a.itemId === b.itemId && a.childId === b.childId;
+  if (a.type === "folderFile" && b.type === "folderFile")
+    return a.itemId === b.itemId && a.entry.path === b.entry.path;
   return false;
 }
 
@@ -99,7 +103,10 @@ function fromMusic(idMusic: number, mode: MusicMode | string | undefined): LiveE
   return { kind: "music", songId: idMusic };
 }
 
-function fromCustomMusic(customSongId: string, mode: MusicMode | string | undefined): LiveExpectation {
+function fromCustomMusic(
+  customSongId: string,
+  mode: MusicMode | string | undefined
+): LiveExpectation {
   if (mode === "audio" || mode === "audio_pb") return { kind: "audio" };
   return { kind: "music", customSongId };
 }
@@ -110,15 +117,17 @@ function fromCustomMusic(customSongId: string, mode: MusicMode | string | undefi
  */
 export function filePathOf(playable: Playable | null, item: ProgramItem | null): string | null {
   if (playable?.type === "file" || playable?.type === "folderFile") return playable.entry.path;
-  if (playable?.type === "child") return item?.children?.find((c) => c.id === playable.childId)?.path ?? null;
-  if (playable?.type === "program") return item?.source?.dir ?? null;
+  if (playable?.type === "child")
+    return item?.children?.find((c) => c.id === playable.childId)?.path ?? null;
+  if (playable?.type === "program") return item?.liturgyItem?.dir ?? null;
   return null;
 }
 
 /** O que vai ao ar é um vídeo (do disco ou on-line) — e ocupa a vez do único vídeo. */
 export function playsVideo(playable: Playable, item: ProgramItem | null): boolean {
   if (playable.type === "online") return true;
-  if (playable.type === "program" && item?.source?.tipo === LiturgyItemTypeEnum.VIDEO_ONLINE) return true;
+  if (playable.type === "program" && item?.liturgyItem?.tipo === LiturgyItemTypeEnum.VIDEO_ONLINE)
+    return true;
   const path = filePathOf(playable, item);
   return !!path && (kindOfPath(path) === "video" || !!videoIdFromUrl(path));
 }
@@ -128,9 +137,12 @@ export function expectationOf(
   item: ProgramItem | null,
   mode?: MusicMode
 ): LiveExpectation {
-  if (playable.type === "file" || playable.type === "folderFile") return fromPath(playable.entry.path);
+  if (playable.type === "file" || playable.type === "folderFile")
+    return fromPath(playable.entry.path);
   if (playable.type === "song") {
-    return playable.customId ? fromCustomMusic(playable.customId, mode) : fromMusic(playable.id_music, mode);
+    return playable.customId
+      ? fromCustomMusic(playable.customId, mode)
+      : fromMusic(playable.id_music, mode);
   }
   if (playable.type === "bible") return { kind: "bible", passage: playable.ref };
   if (playable.type === "online") return { kind: "online_video", videoId: playable.videoId };
@@ -143,12 +155,14 @@ export function expectationOf(
   }
   if (!item) return { kind: null };
   if (item.bible) return { kind: "bible", passage: item.bible };
-  const src = item.source;
+  const src = item.liturgyItem;
   switch (src?.tipo) {
     case LiturgyItemTypeEnum.MUSICA:
       if (src.escolha || !src.id_music) return { kind: null };
       if (src.id_music < 0) {
-        return src.ref_id ? fromCustomMusic(src.ref_id, isMusicMode(src.subtipo) ? src.subtipo : mode) : { kind: null };
+        return src.ref_id
+          ? fromCustomMusic(src.ref_id, isMusicMode(src.subtipo) ? src.subtipo : mode)
+          : { kind: null };
       }
       return fromMusic(src.id_music, isMusicMode(src.subtipo) ? src.subtipo : mode);
     case LiturgyItemTypeEnum.ARQUIVO:
@@ -171,7 +185,9 @@ export function isOnAir(expected: LiveExpectation, signal: LiveSignal): boolean 
   if (expected.kind === "audio") return signal.audio;
   if (expected.videoId !== undefined) return signal.videoId === expected.videoId;
   if (signal.kind !== expected.kind) return false;
-  if (expected.passage && !(signal.passage && samePassage(expected.passage, signal.passage))) return false;
-  if (expected.customSongId !== undefined && signal.customSongId !== expected.customSongId) return false;
+  if (expected.passage && !(signal.passage && samePassage(expected.passage, signal.passage)))
+    return false;
+  if (expected.customSongId !== undefined && signal.customSongId !== expected.customSongId)
+    return false;
   return expected.songId === undefined || signal.songId === expected.songId;
 }

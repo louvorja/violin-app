@@ -10,7 +10,12 @@ const item = (fields: Partial<LiturgyItem>): ProgramItem => ({
   kind: "music",
   title: "Hino",
   plannedMinutes: 3,
-  source: newItem(LiturgyItemTypeEnum.MUSICA, { id: "s", id_music: 211, musica: 211, ...fields }),
+  liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
+    id: "s",
+    id_music: 211,
+    musica: 211,
+    ...fields,
+  }),
 });
 
 describe("needsModeChoice", () => {
@@ -22,7 +27,11 @@ describe("needsModeChoice", () => {
 
   it("música a escolher (qual música) e itens que não são música não entram", () => {
     expect(needsModeChoice(item({ subtipo: "", escolha: true }))).toBe(false);
-    expect(needsModeChoice({ source: newItem(LiturgyItemTypeEnum.ARQUIVO, { id: "a", dir: "/x.mp4" }) })).toBe(false);
+    expect(
+      needsModeChoice({
+        liturgyItem: newItem(LiturgyItemTypeEnum.ARQUIVO, { id: "a", dir: "/x.mp4" }),
+      })
+    ).toBe(false);
     expect(needsModeChoice({})).toBe(false);
   });
 });

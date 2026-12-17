@@ -72,7 +72,7 @@ const state = reactive({
 
 /** Os arquivos de áudio que a versão escolhida usa; "escolher na hora" precisa dos dois. */
 function songUrls(item: ProgramItem, music: Music): { mode: "sung" | "pb"; url: string }[] {
-  const mode = item.source?.subtipo ?? "";
+  const mode = item.liturgyItem?.subtipo ?? "";
   const sung = music.url_music ?? "";
   const pb = music.url_instrumental_music ?? "";
   if (mode === "lyric") return [];
@@ -89,16 +89,18 @@ async function videosToDownload(program: Program): Promise<VideoNeed[]> {
 
   const candidates = new Map<string, VideoNeed>();
   for (const item of program.sessions.flatMap((s) => s.items)) {
-    if (item.source?.tipo !== LiturgyItemTypeEnum.VIDEO_ONLINE) continue;
-    const url = String(item.source.url || item.source.subitem || "");
+    if (item.liturgyItem?.tipo !== LiturgyItemTypeEnum.VIDEO_ONLINE) continue;
+    const url = String(item.liturgyItem.url || item.liturgyItem.subitem || "");
     const videoId = videoIdFromUrl(url);
     if (!videoId || candidates.has(videoId)) continue;
-    const subitem = String(item.source.subitem || "").replace(/^URL:\s*/i, "").trim();
+    const subitem = String(item.liturgyItem.subitem || "")
+      .replace(/^URL:\s*/i, "")
+      .trim();
     // Na liturgia o `item` é o título do momento; o nome real do vídeo fica no
     // `subitem`. Nos itens da coletânea é o contrário.
     const title =
       (subitem && !isUrl(subitem) ? subitem : "") ||
-      item.source.item?.trim() ||
+      item.liturgyItem.item?.trim() ||
       item.title ||
       videoId;
     candidates.set(videoId, { item, videoId, url, title });
@@ -121,10 +123,15 @@ async function songsToDownload(program: Program): Promise<SongNeed[]> {
   if (!checkLocal) return [];
   const items = program.sessions
     .flatMap((s) => s.items)
-    .filter((i) => i.source?.tipo === LiturgyItemTypeEnum.MUSICA && Number(i.source.id_music) > 0);
+    .filter(
+      (i) =>
+        i.liturgyItem?.tipo === LiturgyItemTypeEnum.MUSICA && Number(i.liturgyItem.id_music) > 0
+    );
   const needs: SongNeed[] = [];
   for (const item of items) {
-    const music = await $database.get<Music>(`music_${item.source!.id_music}`).catch(() => null);
+    const music = await $database
+      .get<Music>(`music_${item.liturgyItem!.id_music}`)
+      .catch(() => null);
     if (!music) continue;
     for (const { mode, url } of songUrls(item, music)) {
       const remote = resolveMediaReference(url)?.relativePath;
@@ -149,10 +156,7 @@ export async function missingPaths(paths: string[]): Promise<string[]> {
     const dir = parentOf(p);
     if (!parents.has(dir)) {
       const res = await Platform.listDir(dir).catch(() => null);
-      parents.set(
-        dir,
-        res?.ok ? new Set(res.entries.map((e) => e.name.normalize("NFC"))) : null
-      );
+      parents.set(dir, res?.ok ? new Set(res.entries.map((e) => e.name.normalize("NFC"))) : null);
     }
   }
   return paths.filter((p) => !parents.get(parentOf(p))?.has(nameOf(p)));
@@ -193,11 +197,11 @@ async function check(program: Program): Promise<void> {
     const owners = new Map<string, string>();
     for (const item of program.sessions.flatMap((s) => s.items)) {
       if (
-        item.source?.tipo === LiturgyItemTypeEnum.ARQUIVO &&
-        item.source.dir &&
-        !isUrl(item.source.dir)
+        item.liturgyItem?.tipo === LiturgyItemTypeEnum.ARQUIVO &&
+        item.liturgyItem.dir &&
+        !isUrl(item.liturgyItem.dir)
       ) {
-        owners.set(item.source.dir, item.title);
+        owners.set(item.liturgyItem.dir, item.title);
       }
       for (const child of item.children ?? []) {
         if (child.path && !isUrl(child.path)) owners.set(child.path, item.title);
@@ -254,9 +258,7 @@ function _startPrepare(program: Program, label: string): boolean {
     if (cancelled) return;
     tasks.updateTask(taskId, {
       progress: total ? Math.round((done / total) * 100) : 0,
-      detail: total
-        ? `${text} · ${tm("readiness.step_progress", { done, total })}`
-        : text,
+      detail: total ? `${text} · ${tm("readiness.step_progress", { done, total })}` : text,
     });
   };
 

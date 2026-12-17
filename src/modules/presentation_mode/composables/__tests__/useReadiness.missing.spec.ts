@@ -18,7 +18,8 @@ const music = (id: number, url: string, instrumental = "") => ({
 
 vi.mock("@/helpers/Database", () => ({
   default: {
-    get: async (key: string) => (key === "music_70" ? music(70, "/musics/pt/sung.mp3", "/musics/pt/pb.mp3") : null),
+    get: async (key: string) =>
+      key === "music_70" ? music(70, "/musics/pt/sung.mp3", "/musics/pt/pb.mp3") : null,
   },
 }));
 vi.mock("@/helpers/Platform", () => ({
@@ -95,7 +96,7 @@ const program: Program = {
           id: "m1",
           kind: "music",
           title: "Hino inicial",
-          source: liturgy({
+          liturgyItem: liturgy({
             tipo: LiturgyItemTypeEnum.MUSICA,
             id_music: 70,
             musica: 70,
@@ -106,7 +107,7 @@ const program: Program = {
         item({
           id: "f1",
           title: "Abertura",
-          source: liturgy({ dir: "/igreja/video.mp4" }),
+          liturgyItem: liturgy({ dir: "/igreja/video.mp4" }),
         }),
         item({ id: "p1", kind: "folder", title: "Fotos do culto", folder: "/igreja/Fotos" }),
       ],

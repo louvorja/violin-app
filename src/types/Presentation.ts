@@ -38,7 +38,7 @@ export interface ProgramItem {
    * a referência, mantém o que a liturgia sabe fazer (versão da música,
    * overlay vinculado, arquivo agendado) sem o programa reimplementar.
    */
-  source?: LiturgyItem;
+  liturgyItem?: LiturgyItem;
   bible?: ProgramBibleRef;
   children?: ProgramSubItem[];
   /** Caminho da pasta de um item `folder`. */

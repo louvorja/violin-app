@@ -61,7 +61,7 @@ const videoItem = (id: string, url: string, item = "Vídeo do culto"): ProgramIt
   ({
     id,
     title: "Momento",
-    source: {
+    liturgyItem: {
       tipo: LiturgyItemTypeEnum.VIDEO_ONLINE,
       url,
       item,

@@ -1,4 +1,5 @@
 import type { ProgramSession } from "@/types/Presentation";
+import { normalizeProgramItem } from "./normalize";
 
 /**
  * Caminhos que viajam entre computadores. O mesmo OneDrive mora em
@@ -51,14 +52,19 @@ export function mapPaths<T extends { sessions: ProgramSession[] }>(
     ...doc,
     sessions: doc.sessions.map((s) => ({
       ...s,
-      items: s.items.map((i) => ({
-        ...i,
-        ...(i.folder ? { folder: map(i.folder) } : {}),
-        ...(i.source?.dir ? { source: { ...i.source, dir: map(i.source.dir) as string } } : {}),
-        ...(i.children
-          ? { children: i.children.map((c) => (c.path ? { ...c, path: map(c.path) } : c)) }
-          : {}),
-      })),
+      items: s.items.map((raw) => {
+        const i = normalizeProgramItem(raw);
+        return {
+          ...i,
+          ...(i.folder ? { folder: map(i.folder) } : {}),
+          ...(i.liturgyItem?.dir
+            ? { liturgyItem: { ...i.liturgyItem, dir: map(i.liturgyItem.dir) as string } }
+            : {}),
+          ...(i.children
+            ? { children: i.children.map((c) => (c.path ? { ...c, path: map(c.path) } : c)) }
+            : {}),
+        };
+      }),
     })),
   };
 }

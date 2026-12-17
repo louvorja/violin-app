@@ -4,6 +4,7 @@ import Telemetry from "@/helpers/Telemetry";
 import { DB_TABLE } from "@/constants/DbTables";
 import type { Program } from "@/types/Presentation";
 import { fromPortable, mapPaths, toPortable } from "../program/portable";
+import { normalizeProgram } from "../program/normalize";
 import { churchFiles, computerName, useChurchFolder } from "./useChurchFolder";
 
 /**
@@ -138,10 +139,11 @@ async function refreshConflicts(date: string): Promise<void> {
  */
 export async function peekProgram(date: string): Promise<Program | null> {
   const cached = await $docs.get<Program>(TABLE, date).catch(() => undefined);
-  if (!rootOf()) return cached ?? null;
+  const local = cached ? normalizeProgram(cached) : null;
+  if (!rootOf()) return local;
   const res = await churchFiles.read<ChurchProgramFile>("program", date);
-  if (!res.ok || !res.doc || !validFile(res.doc)) return cached ?? null;
-  return fromFile(res.doc.program);
+  if (!res.ok || !res.doc || !validFile(res.doc)) return local;
+  return fromFile(normalizeProgram(res.doc.program));
 }
 
 export async function loadProgram(date: string): Promise<Program | undefined> {
@@ -158,26 +160,27 @@ export async function loadProgram(date: string): Promise<Program | undefined> {
   });
 
   const cached = await $docs.get<Program>(TABLE, date).catch(() => undefined);
+  const local = cached ? normalizeProgram(cached) : undefined;
   if (!rootOf()) {
     sync.state = "local";
-    return cached;
+    return local;
   }
   const res = await churchFiles.read<ChurchProgramFile>("program", date);
   if (!res.ok || (res.doc && !validFile(res.doc))) {
     // Pasta fora do ar ou arquivo meio sincronizado: abre a cópia deste computador.
     sync.state = "unavailable";
-    return cached;
+    return local;
   }
   _mtime = res.mtimeMs;
   if (!res.doc) {
     sync.state = "saved";
     // Ainda não existe na pasta: o que este computador já tinha vai para lá.
-    if (cached?.sessions.length) await writeNow(cached);
-    return cached;
+    if (local?.sessions.length) await writeNow(local);
+    return local;
   }
   stamp(res.doc);
   sync.state = "saved";
-  const program = fromFile(res.doc.program);
+  const program = fromFile(normalizeProgram(res.doc.program));
   void cacheLocal(program);
   await refreshConflicts(date);
   return program;
@@ -221,7 +224,7 @@ export async function checkRemote(): Promise<Program | null> {
   _mtime = res.mtimeMs;
   stamp(res.doc);
   sync.externalAt = Date.now();
-  const program = fromFile(res.doc.program);
+  const program = fromFile(normalizeProgram(res.doc.program));
   void cacheLocal(program);
   return program;
 }
@@ -243,7 +246,7 @@ export async function conflictVersions(current: Program): Promise<ProgramVersion
       key: "local",
       savedBy: await computerName(),
       savedAt: current.updatedAt,
-      program: current,
+      program: normalizeProgram(current),
     });
   }
   const main = await churchFiles.read<ChurchProgramFile>("program", date);
@@ -252,7 +255,7 @@ export async function conflictVersions(current: Program): Promise<ProgramVersion
       key: "main",
       savedBy: main.doc.savedBy,
       savedAt: main.doc.savedAt,
-      program: fromFile(main.doc.program),
+      program: fromFile(normalizeProgram(main.doc.program)),
     });
   }
   const copies = await churchFiles.conflicts<ChurchProgramFile>("program", date);
@@ -263,7 +266,7 @@ export async function conflictVersions(current: Program): Promise<ProgramVersion
           key: c.file,
           savedBy: c.doc.savedBy,
           savedAt: c.doc.savedAt,
-          program: fromFile(c.doc.program),
+          program: fromFile(normalizeProgram(c.doc.program)),
         });
       }
     }

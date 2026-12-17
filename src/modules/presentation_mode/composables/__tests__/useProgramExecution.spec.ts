@@ -28,7 +28,13 @@ function music(fields: Partial<LiturgyItem> = {}): ProgramItem {
     kind: "music",
     title: "Grande Comandante",
     plannedMinutes: 3,
-    source: newItem(LiturgyItemTypeEnum.MUSICA, { id: "s1", id_music: 70, musica: 70, subtipo: "sung", ...fields }),
+    liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
+      id: "s1",
+      id_music: 70,
+      musica: 70,
+      subtipo: "sung",
+      ...fields,
+    }),
   };
 }
 
@@ -46,7 +52,11 @@ describe("useProgramExecution", () => {
 
   it("música cantada abre minimizada, sem passar pela liturgia", () => {
     useProgramExecution().execute(music());
-    expect(open).toHaveBeenCalledWith({ id_music: 70, mode: MusicActionEnum.AUDIO, minimized: true });
+    expect(open).toHaveBeenCalledWith({
+      id_music: 70,
+      mode: MusicActionEnum.AUDIO,
+      minimized: true,
+    });
     expect(executeItem).not.toHaveBeenCalled();
   });
 
@@ -88,7 +98,9 @@ describe("useProgramExecution", () => {
   it("música personalizada toca pelo palco, minimizada, no formato do item", () => {
     openCustomMusic.mockClear();
     useProgramExecution().execute(music({ id_music: -3, ref_id: "custom", subtipo: "pb" }));
-    expect(openCustomMusic).toHaveBeenCalledWith("custom", MusicActionEnum.INSTRUMENTAL, { minimized: true });
+    expect(openCustomMusic).toHaveBeenCalledWith("custom", MusicActionEnum.INSTRUMENTAL, {
+      minimized: true,
+    });
     expect(executeItem).not.toHaveBeenCalled();
   });
 
@@ -107,7 +119,11 @@ describe("useProgramExecution", () => {
   it("a versão do topo vence a do item; playback sem playback cai no cantado", async () => {
     $userdata.set(KEYS.MODULES.PRESENTATION_MODE.MUSIC_MODE_OVERRIDE, "lyric");
     playMusicInMode(70, "pb");
-    expect(open).toHaveBeenLastCalledWith({ id_music: 70, mode: MusicActionEnum.NO_AUDIO, minimized: true });
+    expect(open).toHaveBeenLastCalledWith({
+      id_music: 70,
+      mode: MusicActionEnum.NO_AUDIO,
+      minimized: true,
+    });
 
     $userdata.set(KEYS.MODULES.PRESENTATION_MODE.MUSIC_MODE_OVERRIDE, "pb");
     open.mockClear();

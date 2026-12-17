@@ -1,11 +1,6 @@
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { LiturgyItem } from "@/types/Liturgy";
-import type {
-  Program,
-  ProgramItem,
-  ProgramSession,
-  ProgramSubItem,
-} from "@/types/Presentation";
+import type { Program, ProgramItem, ProgramSession, ProgramSubItem } from "@/types/Presentation";
 import { prepararAgenda } from "@/modules/liturgy/agenda";
 import { kindOf, newItem } from "@/modules/liturgy/item";
 import { formatHHMM, parseHHMM, sessionStarts } from "./time";
@@ -14,7 +9,7 @@ import { formatHHMM, parseHHMM, sessionStarts } from "./time";
  * Ponte entre a liturgia do dia da semana e o programa por data.
  *
  * A importação é uma cópia: depois dela os dois seguem caminhos próprios.
- * O item da liturgia viaja inteiro em `source`, porque é ele que o motor de
+ * O item da liturgia viaja inteiro em `liturgyItem`, porque é ele que o motor de
  * execução da liturgia sabe tocar.
  */
 
@@ -61,10 +56,10 @@ export function importLiturgy(items: LiturgyItem[], opts: ImportOptions): Import
     const programItem: ProgramItem = {
       id: opts.newId(),
       kind,
-      title: item.item || (kind === "bible" ? item.bible?.reference ?? "" : ""),
+      title: item.item || (kind === "bible" ? (item.bible?.reference ?? "") : ""),
       subtitle: item.subitem || undefined,
       plannedMinutes: Math.max(0, Number(item.duration) || 0),
-      source: { ...item, time: undefined },
+      liturgyItem: { ...item, time: undefined },
     };
     if (kind === "bible" && item.bible) programItem.bible = item.bible;
     if (kind === "announcements") programItem.children = announcementChildren(item, opts);
@@ -93,10 +88,10 @@ export function programToLiturgy(program: Program, newId: () => string): Liturgy
       })
     );
     for (const item of session.items) {
-      // O `source` guarda cor, vínculo de overlay e demais escolhas do operador;
+      // O `liturgyItem` guarda cor, vínculo de overlay e demais escolhas do operador;
       // a Bíblia sobrescreve só o que ela própria define.
-      const base = item.source
-        ? { ...item.source }
+      const base = item.liturgyItem
+        ? { ...item.liturgyItem }
         : newItem(LiturgyItemTypeEnum.ANOTACAO, {
             id: "",
             subitem: item.bible?.text ?? item.notes ?? "",

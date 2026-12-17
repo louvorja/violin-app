@@ -52,7 +52,7 @@ describe("caminhos portáveis", () => {
             kind: "video",
             title: "Relógio",
             plannedMinutes: 0,
-            source: {
+            liturgyItem: {
               id: "x",
               tipo: 6,
               dir: `${MAC}/Sábado/relogio.mp4`,

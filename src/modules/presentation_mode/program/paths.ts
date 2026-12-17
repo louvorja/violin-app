@@ -11,7 +11,7 @@ export function programFilePaths(program: Program): string[] {
   const paths = program.sessions
     .flatMap((s) => s.items)
     .flatMap((i) => [
-      i.source?.tipo === LiturgyItemTypeEnum.ARQUIVO ? i.source.dir : undefined,
+      i.liturgyItem?.tipo === LiturgyItemTypeEnum.ARQUIVO ? i.liturgyItem.dir : undefined,
       ...(i.children ?? []).map((c) => c.path),
     ]);
   return [...new Set(paths.filter((p): p is string => !!p && !isUrl(p)))];

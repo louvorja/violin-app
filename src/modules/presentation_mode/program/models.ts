@@ -9,7 +9,7 @@ import type { ProgramItem, ProgramModel, ProgramSession } from "@/types/Presenta
 
 /** O item já aponta para o que vai tocar/mostrar? */
 export function hasContent(item: ProgramItem): boolean {
-  return !!(item.source || item.bible || item.folder || item.children?.length);
+  return !!(item.liturgyItem || item.bible || item.folder || item.children?.length);
 }
 
 /** Muda toda semana e ainda ninguém escolheu. */
@@ -28,16 +28,16 @@ export function contentLabel(item: ProgramItem): string {
   if (!item.fill || !hasContent(item)) return "";
   if (item.bible) return item.bible.reference;
   if (item.folder) return baseName(item.folder);
-  const source = item.source;
-  if (!source) return "";
-  if (source.dir) return baseName(source.dir).replace(/\.[^.]+$/, "");
-  return source.item ?? "";
+  const liturgyItem = item.liturgyItem;
+  if (!liturgyItem) return "";
+  if (liturgyItem.dir) return baseName(liturgyItem.dir).replace(/\.[^.]+$/, "");
+  return liturgyItem.item ?? "";
 }
 
 /** O item sem o conteúdo da semana: só título, tempo e responsável. */
 function emptied(item: ProgramItem): ProgramItem {
   const rest = { ...item };
-  delete rest.source;
+  delete rest.liturgyItem;
   delete rest.bible;
   delete rest.folder;
   delete rest.children;
@@ -87,7 +87,7 @@ export function sessionsFromModel(model: ProgramModel, newId: () => string): Pro
       ...(i.children && !i.fill
         ? { children: i.children.map((c) => ({ ...c, id: newId() })) }
         : {}),
-      ...(i.source && !i.fill ? { source: { ...i.source, id: newId() } } : {}),
+      ...(i.liturgyItem && !i.fill ? { liturgyItem: { ...i.liturgyItem, id: newId() } } : {}),
     })),
   }));
 }

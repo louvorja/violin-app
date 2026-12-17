@@ -272,7 +272,7 @@ function basename(path: string): string {
 
 function reset(): void {
   const item = props.item;
-  const source = item?.source;
+  const liturgyItem = item?.liturgyItem;
   error.value = "";
   fill.value = !!item?.fill;
   kind.value = item?.kind ?? "music";
@@ -281,21 +281,21 @@ function reset(): void {
   minutes.value = item?.plannedMinutes ?? 0;
   targetSessionId.value = props.sessionId ?? props.sessions[0]?.id ?? null;
   music.value =
-    source?.tipo === LiturgyItemTypeEnum.MUSICA && source.id_music
+    liturgyItem?.tipo === LiturgyItemTypeEnum.MUSICA && liturgyItem.id_music
       ? {
-          id_music: source.id_music,
-          name: source.item,
-          has_instrumental_music: source.has_instrumental_music,
+          id_music: liturgyItem.id_music,
+          name: liturgyItem.item,
+          has_instrumental_music: liturgyItem.has_instrumental_music,
         }
       : null;
   // Item novo nasce com a versão em aberto; o existente mostra a que tem (ou "na hora").
-  musicMode.value = isMusicMode(source?.subtipo) ? source.subtipo : ASK;
+  musicMode.value = isMusicMode(liturgyItem?.subtipo) ? liturgyItem.subtipo : ASK;
   bible.value = item?.bible ?? null;
-  filePath.value = source?.tipo === LiturgyItemTypeEnum.ARQUIVO ? source.dir : "";
-  url.value = source?.url ?? "";
+  filePath.value = liturgyItem?.tipo === LiturgyItemTypeEnum.ARQUIVO ? liturgyItem.dir : "";
+  url.value = liturgyItem?.url ?? "";
   folderPath.value = item?.folder ?? null;
   noteText.value =
-    item?.notes ?? (source?.tipo === LiturgyItemTypeEnum.ANOTACAO ? source.subitem : "");
+    item?.notes ?? (liturgyItem?.tipo === LiturgyItemTypeEnum.ANOTACAO ? liturgyItem.subitem : "");
 }
 
 watch(
@@ -359,11 +359,15 @@ function build(): ProgramItem | string {
     return {
       ...base,
       ...common,
-      source: base.source && { ...base.source, item: common.title, subitem: common.subtitle ?? "" },
+      liturgyItem: base.liturgyItem && {
+        ...base.liturgyItem,
+        item: common.title,
+        subitem: common.subtitle ?? "",
+      },
     };
   }
 
-  const sourceId = base?.source?.id ?? newId();
+  const liturgyItemId = base?.liturgyItem?.id ?? newId();
   switch (kind.value) {
     case "music":
       if (!music.value) return "item_dialog.missing_music";
@@ -371,9 +375,9 @@ function build(): ProgramItem | string {
         ...common,
         kind: "music",
         title: common.title || music.value.name,
-        source: newItem(LiturgyItemTypeEnum.MUSICA, {
-          ...(base?.source ?? {}),
-          id: sourceId,
+        liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
+          ...(base?.liturgyItem ?? {}),
+          id: liturgyItemId,
           subtipo: musicMode.value === ASK ? "" : musicMode.value,
           id_music: music.value.id_music,
           musica: music.value.id_music,
@@ -396,8 +400,8 @@ function build(): ProgramItem | string {
         ...common,
         kind: kindOfPath(filePath.value),
         title: common.title || basename(filePath.value),
-        source: newItem(LiturgyItemTypeEnum.ARQUIVO, {
-          id: sourceId,
+        liturgyItem: newItem(LiturgyItemTypeEnum.ARQUIVO, {
+          id: liturgyItemId,
           dir: filePath.value,
           item: common.title || basename(filePath.value),
         }),
@@ -421,8 +425,8 @@ function build(): ProgramItem | string {
         ...common,
         kind: "online_video",
         title: common.title || url.value.trim(),
-        source: newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
-          id: sourceId,
+        liturgyItem: newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
+          id: liturgyItemId,
           url: url.value.trim(),
           item: common.title,
         }),
@@ -434,8 +438,8 @@ function build(): ProgramItem | string {
         ...common,
         kind: "note",
         notes: text || undefined,
-        source: newItem(LiturgyItemTypeEnum.ANOTACAO, {
-          id: sourceId,
+        liturgyItem: newItem(LiturgyItemTypeEnum.ANOTACAO, {
+          id: liturgyItemId,
           item: common.title,
           subitem: text,
         }),

@@ -21,26 +21,54 @@ describe("importar liturgia", () => {
   const liturgy = [
     newItem(T.ANOTACAO, { id: "solto", item: "Aviso inicial", duration: 2 }),
     newItem(T.BLOCO, { id: "b1", item: "Abertura", time: "09:00" }),
-    newItem(T.MUSICA, { id: "m1", item: "Firme nas Promessas", id_music: 10, musica: 10, duration: 5 }),
-    newItem(T.ARQUIVO, { id: "f1", item: "Testemunho", dir: "C:\\Culto\\Testemunho.MP4", duration: 4 }),
+    newItem(T.MUSICA, {
+      id: "m1",
+      item: "Firme nas Promessas",
+      id_music: 10,
+      musica: 10,
+      duration: 5,
+    }),
+    newItem(T.ARQUIVO, {
+      id: "f1",
+      item: "Testemunho",
+      dir: "C:\\Culto\\Testemunho.MP4",
+      duration: 4,
+    }),
     newItem(T.BLOCO, { id: "b2", item: "Anúncios", time: "09:20" }),
-    newItem(T.ANUNCIOS, { id: "n1", item: "Anúncios da semana", anuncios_ids: ["an3", "an1"], duration: 6 }),
+    newItem(T.ANUNCIOS, {
+      id: "n1",
+      item: "Anúncios da semana",
+      anuncios_ids: ["an3", "an1"],
+      duration: 6,
+    }),
   ];
 
   it("vira sessões nos blocos e guarda o item de origem", () => {
-    const result = importLiturgy(liturgy, { newId: ids(), defaultSessionLabel: "Geral", announcements });
+    const result = importLiturgy(liturgy, {
+      newId: ids(),
+      defaultSessionLabel: "Geral",
+      announcements,
+    });
 
     expect(result.plannedStart).toBe("09:00");
     expect(result.sessions.map((s) => s.label)).toEqual(["Geral", "Abertura", "Anúncios"]);
 
     const [geral, abertura] = result.sessions;
-    expect(geral.items[0]).toMatchObject({ title: "Aviso inicial", kind: "note", plannedMinutes: 2 });
+    expect(geral.items[0]).toMatchObject({
+      title: "Aviso inicial",
+      kind: "note",
+      plannedMinutes: 2,
+    });
     expect(abertura.items.map((i) => i.kind)).toEqual(["music", "video"]);
-    expect(abertura.items[0].source).toMatchObject({ tipo: T.MUSICA, id_music: 10 });
+    expect(abertura.items[0].liturgyItem).toMatchObject({ tipo: T.MUSICA, id_music: 10 });
   });
 
   it("anúncios viram sub-itens na ordem de projeção", () => {
-    const result = importLiturgy(liturgy, { newId: ids(), defaultSessionLabel: "Geral", announcements });
+    const result = importLiturgy(liturgy, {
+      newId: ids(),
+      defaultSessionLabel: "Geral",
+      announcements,
+    });
     const news = result.sessions[2].items[0];
     expect(news.kind).toBe("announcements");
     // A liturgia projeta na ordem global dos anúncios, não na da seleção.
@@ -57,7 +85,11 @@ describe("importar liturgia", () => {
       version_id: 1,
     };
     const item = newItem(T.BIBLIA, { id: "bv", item: "João 3:16 (NVI)", bible, duration: 1 });
-    const result = importLiturgy([item], { newId: ids(), defaultSessionLabel: "Geral", announcements });
+    const result = importLiturgy([item], {
+      newId: ids(),
+      defaultSessionLabel: "Geral",
+      announcements,
+    });
 
     const programItem = result.sessions[0].items[0];
     expect(programItem.kind).toBe("bible");
@@ -67,7 +99,11 @@ describe("importar liturgia", () => {
 
   it("anúncios sem seleção trazem todos", () => {
     const item = newItem(T.ANUNCIOS, { id: "x", item: "Todos" });
-    const result = importLiturgy([item], { newId: ids(), defaultSessionLabel: "Geral", announcements });
+    const result = importLiturgy([item], {
+      newId: ids(),
+      defaultSessionLabel: "Geral",
+      announcements,
+    });
     expect(result.sessions[0].items[0].children).toHaveLength(3);
     expect(result.plannedStart).toBeNull();
   });
@@ -90,7 +126,7 @@ describe("salvar programa como liturgia", () => {
             kind: "music",
             title: "Bendito Louvor",
             plannedMinutes: 6,
-            source: newItem(T.MUSICA, { id: "orig", id_music: 7, musica: 7, item: "Antigo" }),
+            liturgyItem: newItem(T.MUSICA, { id: "orig", id_music: 7, musica: 7, item: "Antigo" }),
           },
         ],
       },
@@ -103,7 +139,13 @@ describe("salvar programa como liturgia", () => {
             kind: "bible",
             title: "Leitura bíblica",
             plannedMinutes: 2,
-            bible: { reference: "João 3:16", text: "Porque Deus amou…", book_id: 43, chapter: 3, verses: [16] },
+            bible: {
+              reference: "João 3:16",
+              text: "Porque Deus amou…",
+              book_id: 43,
+              chapter: 3,
+              verses: [16],
+            },
           },
         ],
       },
@@ -119,14 +161,14 @@ describe("salvar programa como liturgia", () => {
       verses: [16],
       version_id: 1,
     };
-    const source = newItem(T.BIBLIA, {
+    const liturgyItem = newItem(T.BIBLIA, {
       id: "orig",
       item: "Leitura",
       cor: "#112233",
       linked_overlay_id: "overlay-1",
       bible: passage,
     });
-    const withSource: Program = {
+    const withLiturgyItem: Program = {
       ...program,
       sessions: [
         {
@@ -139,14 +181,14 @@ describe("salvar programa como liturgia", () => {
               title: "Leitura",
               plannedMinutes: 1,
               bible: passage,
-              source,
+              liturgyItem,
             },
           ],
         },
       ],
     };
 
-    const items = programToLiturgy(withSource, ids());
+    const items = programToLiturgy(withLiturgyItem, ids());
     expect(items[1]).toMatchObject({
       tipo: T.BIBLIA,
       cor: "#112233",
@@ -162,7 +204,12 @@ describe("salvar programa como liturgia", () => {
     expect(items.map((i) => i.tipo)).toEqual([T.BLOCO, T.MUSICA, T.BLOCO, T.BIBLIA]);
     expect(items[0]).toMatchObject({ item: "Abertura", time: "09:00" });
     expect(items[2]).toMatchObject({ item: "Palavra", time: "09:06" });
-    expect(items[1]).toMatchObject({ item: "Bendito Louvor", id_music: 7, duration: 6, blocoId: items[0].id });
+    expect(items[1]).toMatchObject({
+      item: "Bendito Louvor",
+      id_music: 7,
+      duration: 6,
+      blocoId: items[0].id,
+    });
     expect(items[3]).toMatchObject({
       item: "Leitura bíblica",
       subitem: "João 3:16",

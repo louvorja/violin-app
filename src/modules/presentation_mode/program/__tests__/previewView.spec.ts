@@ -10,7 +10,7 @@ function onlineVideo(url: string): ProgramItem {
     kind: "online_video",
     title: "Vídeo do culto",
     plannedMinutes: 5,
-    source: newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
+    liturgyItem: newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
       url,
       item: "Vídeo do culto",
     }),
@@ -19,9 +19,7 @@ function onlineVideo(url: string): ProgramItem {
 
 describe("prévia do item do programa", () => {
   it("leva o vídeo on-line para a prévia tocar, não só a miniatura", () => {
-    expect(
-      programView(onlineVideo("https://www.youtube.com/watch?v=abc12345678"))
-    ).toEqual({
+    expect(programView(onlineVideo("https://www.youtube.com/watch?v=abc12345678"))).toEqual({
       kind: "online",
       title: "Vídeo do culto",
       icon: expect.any(String),
@@ -31,9 +29,7 @@ describe("prévia do item do programa", () => {
   });
 
   it("aceita o link curto do YouTube", () => {
-    expect(programView(onlineVideo("https://youtu.be/xyz78901234")).videoId).toBe(
-      "xyz78901234"
-    );
+    expect(programView(onlineVideo("https://youtu.be/xyz78901234")).videoId).toBe("xyz78901234");
   });
 
   it("mantém o fallback quando o link não tem um vídeo do YouTube", () => {

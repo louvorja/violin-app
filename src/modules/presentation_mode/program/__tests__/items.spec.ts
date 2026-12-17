@@ -15,7 +15,7 @@ describe("item de som de fundo", () => {
       subtitle: "Adoração",
       plannedMinutes: 5,
     });
-    expect(item.source).toMatchObject({
+    expect(item.liturgyItem).toMatchObject({
       tipo: LiturgyItemTypeEnum.BG_SOUND,
       ref_id: "som-1",
       item: "Instrumental suave",
@@ -43,7 +43,7 @@ describe("item de projeção de fundo", () => {
       subtitle: "Culto",
       plannedMinutes: 1,
     });
-    expect(image.source).toMatchObject({
+    expect(image.liturgyItem).toMatchObject({
       tipo: LiturgyItemTypeEnum.BG_PROJECTION,
       ref_id: "bg-1",
       item: "Fundo do culto",

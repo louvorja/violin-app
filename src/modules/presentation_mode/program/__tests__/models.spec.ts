@@ -17,7 +17,7 @@ const hymn = (fill: boolean, withSong = true): ProgramItem => ({
   plannedMinutes: 4,
   ...(fill ? { fill: true } : {}),
   ...(withSong
-    ? { source: { id: "src", tipo: 1, id_music: 466, item: "Um Pouco Mais" } as never }
+    ? { liturgyItem: { id: "src", tipo: 1, id_music: 466, item: "Um Pouco Mais" } as never }
     : {}),
 });
 

@@ -46,7 +46,11 @@ export function playMusicInMode(idMusic: number, requested: MusicMode | string =
     return;
   }
   const open = (m: MusicMode | string) =>
-    Media.open({ id_music: idMusic, mode: LITURGY_VERSION_ACTION[m] ?? MusicActionEnum.AUDIO, minimized: true });
+    Media.open({
+      id_music: idMusic,
+      mode: LITURGY_VERSION_ACTION[m] ?? MusicActionEnum.AUDIO,
+      minimized: true,
+    });
   void open(mode).then((ok) => {
     if (!ok && forcedPb) void open("sung");
   });
@@ -56,10 +60,15 @@ export function playMusicInMode(idMusic: number, requested: MusicMode | string =
  * Música personalizada no formato pedido, também minimizada. O caminho é o
  * mesmo das listas e da liturgia (`openCustomMusic`), que relê o documento.
  */
-export function playCustomMusicInMode(customId: string, requested: MusicMode | string = "sung"): void {
+export function playCustomMusicInMode(
+  customId: string,
+  requested: MusicMode | string = "sung"
+): void {
   const { mode, forcedPb } = effectiveMode(requested);
   const open = (m: MusicMode | string) =>
-    openCustomMusic(customId, LITURGY_VERSION_ACTION[m] ?? MusicActionEnum.AUDIO, { minimized: true });
+    openCustomMusic(customId, LITURGY_VERSION_ACTION[m] ?? MusicActionEnum.AUDIO, {
+      minimized: true,
+    });
   void open(mode).then((ok) => {
     if (!ok && forcedPb) void open("sung");
   });
@@ -108,27 +117,31 @@ export function useProgramExecution() {
        * Item que veio da liturgia passa pelo mesmo caminho dela: assim o overlay
        * vinculado, a preparação do palco e o estado da Bíblia são os mesmos.
        */
-      if (item.source?.tipo === LiturgyItemTypeEnum.BIBLIA) {
-        void executeItem({ ...item.source, bible: item.bible });
+      if (item.liturgyItem?.tipo === LiturgyItemTypeEnum.BIBLIA) {
+        void executeItem({ ...item.liturgyItem, bible: item.bible });
       } else {
         sendBible(item.bible);
       }
       return true;
     }
-    if (item.source) {
-      if (item.source.tipo === LiturgyItemTypeEnum.MUSICA && playMusicOnStage(item.source, mode)) return true;
+    if (item.liturgyItem) {
+      if (
+        item.liturgyItem.tipo === LiturgyItemTypeEnum.MUSICA &&
+        playMusicOnStage(item.liturgyItem, mode)
+      )
+        return true;
       const design = canvaDesignOf(item);
       if (design) {
-        projectCanva(design, item.title, item.source.url);
+        projectCanva(design, item.title, item.liturgyItem.url);
         return true;
       }
       // Arquivo do disco segue o caminho da biblioteca: nuvem e PowerPoint são tratados lá.
-      const dir = item.source.dir ?? "";
-      if (item.source.tipo === LiturgyItemTypeEnum.ARQUIVO && dir && !isUrl(dir)) {
+      const dir = item.liturgyItem.dir ?? "";
+      if (item.liturgyItem.tipo === LiturgyItemTypeEnum.ARQUIVO && dir && !isUrl(dir)) {
         projectPath(dir, item.title);
         return true;
       }
-      executeItem(item.source);
+      executeItem(item.liturgyItem);
       return true;
     }
     return false;
@@ -194,8 +207,8 @@ export function useProgramExecution() {
       projectPath(child.path, child.title);
       return true;
     }
-    if (child.ref && item.source) {
-      void executeAnnouncements(item.source, index);
+    if (child.ref && item.liturgyItem) {
+      void executeAnnouncements(item.liturgyItem, index);
       return true;
     }
     return false;

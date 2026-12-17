@@ -17,7 +17,11 @@ export function fileTitle(entry: LibraryEntry): string {
  * Música do acervo como item do programa. `modeLabel` vai no subtítulo quando
  * não é o formato de sempre. `mode: null` deixa a versão para a hora.
  */
-export function songItem(song: LibrarySong, mode: MusicMode | null, modeLabel: string): ProgramItem {
+export function songItem(
+  song: LibrarySong,
+  mode: MusicMode | null,
+  modeLabel: string
+): ProgramItem {
   const seconds = DateTime.toNumber(song.duration);
   return {
     id: newId(),
@@ -25,7 +29,7 @@ export function songItem(song: LibrarySong, mode: MusicMode | null, modeLabel: s
     title: song.name,
     subtitle: [song.album, modeLabel].filter(Boolean).join(" · ") || undefined,
     plannedMinutes: seconds > 0 ? Math.ceil(seconds / 60) : 3,
-    source: newItem(LiturgyItemTypeEnum.MUSICA, {
+    liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
       id: newId(),
       subtipo: mode ?? "",
       id_music: song.id_music,
@@ -47,7 +51,11 @@ export function fileItem(entry: LibraryEntry, meta: MediaMeta | null): ProgramIt
     subtitle: entry.name,
     // Imagem não tem duração própria: um minuto é o ponto de partida mais comum.
     plannedMinutes: seconds > 0 ? Math.ceil(seconds / 60) : 1,
-    source: newItem(LiturgyItemTypeEnum.ARQUIVO, { id: newId(), dir: entry.path, item: fileTitle(entry) }),
+    liturgyItem: newItem(LiturgyItemTypeEnum.ARQUIVO, {
+      id: newId(),
+      dir: entry.path,
+      item: fileTitle(entry),
+    }),
   };
 }
 
@@ -56,15 +64,14 @@ export function backgroundSoundItem(
   sound: { id: string; name: string; fileName?: string },
   subtitle?: string
 ): ProgramItem {
-  const title =
-    sound.name || (sound.fileName || "").replace(/\.[^.]+$/, "") || sound.id;
+  const title = sound.name || (sound.fileName || "").replace(/\.[^.]+$/, "") || sound.id;
   return {
     id: newId(),
     kind: "audio",
     title,
     subtitle,
     plannedMinutes: 5,
-    source: newItem(LiturgyItemTypeEnum.BG_SOUND, {
+    liturgyItem: newItem(LiturgyItemTypeEnum.BG_SOUND, {
       id: newId(),
       ref_id: sound.id,
       item: title,
@@ -86,7 +93,7 @@ export function backgroundProjectionItem(
     title,
     subtitle,
     plannedMinutes: file.type === "video" ? 5 : 1,
-    source: newItem(LiturgyItemTypeEnum.BG_PROJECTION, {
+    liturgyItem: newItem(LiturgyItemTypeEnum.BG_PROJECTION, {
       id: newId(),
       ref_id: file.id,
       item: title,
@@ -102,7 +109,12 @@ export function folderItem(path: string, title: string): ProgramItem {
 }
 
 /** Vídeo do YouTube como item do programa: o motor da liturgia o abre pelo link. */
-export function onlineItem(video: { id: string; title: string; duration: number | null; channel?: string }): ProgramItem {
+export function onlineItem(video: {
+  id: string;
+  title: string;
+  duration: number | null;
+  channel?: string;
+}): ProgramItem {
   const seconds = video.duration ?? 0;
   return {
     id: newId(),
@@ -110,7 +122,7 @@ export function onlineItem(video: { id: string; title: string; duration: number 
     title: video.title,
     subtitle: video.channel || undefined,
     plannedMinutes: seconds > 0 ? Math.ceil(seconds / 60) : 5,
-    source: newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
+    liturgyItem: newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
       id: newId(),
       url: `https://www.youtube.com/watch?v=${video.id}`,
       item: video.title,
@@ -132,7 +144,7 @@ export function canvaSiteItem(design: { id: string; title: string; url: string }
     title: design.title,
     subtitle: "Canva",
     plannedMinutes: 5,
-    source: newItem(LiturgyItemTypeEnum.SITE, {
+    liturgyItem: newItem(LiturgyItemTypeEnum.SITE, {
       id: newId(),
       url: design.url,
       item: design.title,
@@ -142,9 +154,11 @@ export function canvaSiteItem(design: { id: string; title: string; url: string }
 }
 
 /** O design do Canva por trás de um item de site, se for um. */
-export function canvaDesignOf(item: Pick<ProgramItem, "source">): string | null {
-  const ref = item.source?.ref_id ?? "";
-  return item.source?.tipo === LiturgyItemTypeEnum.SITE && ref.startsWith(CANVA_REF) ? ref.slice(CANVA_REF.length) : null;
+export function canvaDesignOf(item: Pick<ProgramItem, "liturgyItem">): string | null {
+  const ref = item.liturgyItem?.ref_id ?? "";
+  return item.liturgyItem?.tipo === LiturgyItemTypeEnum.SITE && ref.startsWith(CANVA_REF)
+    ? ref.slice(CANVA_REF.length)
+    : null;
 }
 
 /** Trecho da Bíblia como item do programa: o título é a referência. */

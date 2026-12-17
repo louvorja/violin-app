@@ -12,15 +12,17 @@ de manter cópias paralelas, e o que fica para decidir junto.
 
 ## Ponto de partida
 
-O programa já carrega o item da liturgia inteiro em `ProgramItem.source` e
-executa pelo `executeItem` da liturgia. A duplicação estava em volta disso:
+O programa já carrega o item da liturgia inteiro em `ProgramItem.liturgyItem`
+e executa pelo `executeItem` da liturgia. (O campo já se chamou `source`;
+documentos antigos são migrados na leitura por `program/normalize.ts`.) A
+duplicação estava em volta disso:
 
 | Repetido | Onde |
 | --- | --- |
 | Classificar o item (o que ele projeta) | `kindFromLiturgy` no programa; `iconForItem` em `helpers/Liturgy.ts` |
 | Tipo pela extensão do arquivo | `kindFromPath` no programa |
 | Detectar link do YouTube | programa, `useLiturgyExecution`, `helpers/Liturgy.ts` |
-| Montar um item com os padrões do formato | `liturgyItem` no programa, `DEFAULT_FORM` e `$liturgy.add` na liturgia |
+| Montar um item com os padrões do formato | `newItem` no programa, `DEFAULT_FORM` e `$liturgy.add` na liturgia |
 | Lista de tipos | `ProgramItemKind` repetia os tipos da liturgia |
 | Execução | o programa monta itens novos para Canva, arquivo e PDF e toca música por fora do `executeItem` |
 | Horários | `liturgy/agenda.ts` (âncoras HH:MM) e `program/time.ts` (minutos, previsão de atraso) |
