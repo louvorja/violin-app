@@ -98,6 +98,7 @@ function iconForItem(item: LiturgyItem): string {
     [LiturgyItemTypeEnum.ITENS_AGENDADOS]: ICONS.CALENDAR.MULTISELECT,
     [LiturgyItemTypeEnum.BLOCO]: ICONS.UI.DASHBOARD,
     [LiturgyItemTypeEnum.OVERLAY]: ICONS.UI.LAYERS,
+    [LiturgyItemTypeEnum.BIBLIA]: ICONS.MODULES.BIBLE,
     [LiturgyItemTypeEnum.UTILITY]: utilitySpec(item.util_module)?.icon || ICONS.MODULES.TIMER,
   };
   return map[item.tipo] || ICONS.UI.DOT;
