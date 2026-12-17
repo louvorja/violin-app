@@ -3,6 +3,7 @@ import $userdata from "@/helpers/UserData";
 import $alert from "@/helpers/Alert";
 import { KEYS } from "@/constants/UserDataKeys";
 import { ModuleEnum } from "@/enums/ModuleEnum";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import Telemetry from "@/helpers/Telemetry";
 import type { Program, ProgramItem, ProgramModel, ProgramSession } from "@/types/Presentation";
 import { flattenItems, minutesOfDate } from "../program/time";
@@ -319,7 +320,20 @@ export function useProgram() {
       const at = _locate(itemId);
       if (!at) return;
       const current = _program.value.sessions[at.sessionIndex];
-      const updated: ProgramItem = { ...current.items[at.itemIndex], ...patch };
+      const original = current.items[at.itemIndex];
+      const updated: ProgramItem = { ...original, ...patch };
+      // A lista de anúncios do programa é a seleção/ordem do item: reordenar ou
+      // remover sub-itens atualiza os ids que o motor da liturgia projeta.
+      if (
+        patch.children &&
+        updated.kind === "announcements" &&
+        updated.liturgyItem?.tipo === LiturgyItemTypeEnum.ANUNCIOS
+      ) {
+        const ids = (updated.children ?? [])
+          .map((c) => c.ref)
+          .filter((ref): ref is string => !!ref);
+        updated.liturgyItem = { ...updated.liturgyItem, anuncios_ids: ids };
+      }
       if (!sessionId || sessionId === current.id) {
         _mapSessions((sessions) =>
           sessions.map((s) =>

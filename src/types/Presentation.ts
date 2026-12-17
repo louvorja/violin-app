@@ -34,6 +34,12 @@ export interface ProgramItem {
   /** Duração prevista, em minutos. */
   plannedMinutes: number;
   /**
+   * Âncora manual de início (`HH:MM`), equivalente ao horário de um item da
+   * liturgia fora de bloco. Sem ela o início vem do encadeamento da agenda.
+   */
+  time?: string;
+  time_mode?: "manual" | "auto";
+  /**
    * Item da liturgia que sabe se executar. Guardar o item inteiro, e não só
    * a referência, mantém o que a liturgia sabe fazer (versão da música,
    * overlay vinculado, arquivo agendado) sem o programa reimplementar.
@@ -55,6 +61,12 @@ export interface ProgramSession {
   id: string;
   label: string;
   items: ProgramItem[];
+  /**
+   * Âncora manual de início da sessão (`HH:MM`), equivalente ao horário do
+   * bloco da liturgia. Sem ela a sessão começa onde a anterior terminou.
+   */
+  time?: string;
+  time_mode?: "manual" | "auto";
 }
 
 /** Um documento por data, na coleção `presentation_mode.programs`. */

@@ -97,4 +97,73 @@ describe("relógio do programa", () => {
     });
     expect(formatHHMM(f.forecastEnd)).toBe("09:44");
   });
+
+  it("âncora manual da sessão segura o início e o previsto até ela", () => {
+    const anchored: Program = {
+      ...program,
+      sessions: [
+        program.sessions[0],
+        { ...program.sessions[0], id: "s2", label: "Palavra", time: "09:30", time_mode: "manual", items: [item("c", 4), item("d", 30)] },
+      ],
+    };
+    // s1 termina 09:08; a sessão seguinte só começa 09:30 e termina 10:04.
+    expect(formatHHMM(sessionStarts(anchored).get("s2")!)).toBe("09:30");
+    const starts = plannedStarts(anchored);
+    expect(formatHHMM(starts.get("c")!)).toBe("09:30");
+    expect(formatHHMM(starts.get("d")!)).toBe("09:34");
+
+    const before = forecast(anchored, {
+      now: at("08:50"),
+      liveItemId: null,
+      liveStartedAt: null,
+      doneIds: none,
+    });
+    expect(formatHHMM(before.plannedEnd)).toBe("10:04");
+    expect(before.deltaMinutes).toBe(0);
+    expect(before.status).toBe("on_time");
+
+    const live = forecast(anchored, {
+      now: at("09:40"),
+      liveItemId: "c",
+      liveStartedAt: at("09:40"),
+      doneIds: none,
+    });
+    expect(formatHHMM(live.forecastEnd)).toBe("10:14");
+    expect(live.deltaMinutes).toBeCloseTo(10);
+    expect(live.status).toBe("late");
+  });
+
+  it("âncora manual do item desloca o item e os seguintes", () => {
+    const anchored: Program = {
+      ...program,
+      sessions: [
+        {
+          id: "s1",
+          label: "Abertura",
+          items: [item("a", 3), { ...item("b", 5), time: "09:20", time_mode: "manual" }],
+        },
+      ],
+    };
+    const starts = plannedStarts(anchored);
+    expect(formatHHMM(starts.get("a")!)).toBe("09:00");
+    expect(formatHHMM(starts.get("b")!)).toBe("09:20");
+    const f = forecast(anchored, {
+      now: null,
+      liveItemId: null,
+      liveStartedAt: null,
+      doneIds: none,
+    });
+    expect(formatHHMM(f.plannedEnd)).toBe("09:25");
+  });
+
+  it("hora legada sem time_mode também vale como âncora manual", () => {
+    const legacy: Program = {
+      ...program,
+      sessions: [
+        { ...program.sessions[0] },
+        { id: "s2", label: "Palavra", time: "09:30", items: [item("c", 4)] },
+      ],
+    };
+    expect(formatHHMM(sessionStarts(legacy).get("s2")!)).toBe("09:30");
+  });
 });

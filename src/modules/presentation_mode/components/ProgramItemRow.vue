@@ -100,7 +100,7 @@
       item-key="id"
       tag="ol"
       class="pm-subitems"
-      :disabled="item.kind !== 'moment'"
+      :disabled="item.kind !== 'moment' && item.kind !== 'announcements'"
       :animation="150"
       ghost-class="pm-subitem--ghost"
       @update:model-value="(list: ProgramSubItem[]) => emit('children', list)"
@@ -127,7 +127,7 @@
             {{ formatDuration(child.seconds / 60) }}
           </span>
           <button
-            v-if="item.kind === 'moment'"
+            v-if="item.kind === 'moment' || item.kind === 'announcements'"
             type="button"
             class="pm-subitem__remove"
             :title="tm('moment.remove')"

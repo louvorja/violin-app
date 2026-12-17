@@ -45,7 +45,7 @@
       </LjField>
 
       <LjField
-        v-else-if="kind === 'file'"
+        v-else-if="isFileKind(kind)"
         :label="tm('item_dialog.file')"
         :hint="Platform.isDesktop ? undefined : tm('item_dialog.file_desktop_only')"
       >
@@ -175,8 +175,8 @@ import type {
   ProgramItemKind,
   ProgramSession,
 } from "@/types/Presentation";
-import { CREATABLE_KINDS, KIND_ICONS } from "../program/kinds";
-import { kindOfPath, newItem } from "@/modules/liturgy/item";
+import { CREATABLE_KINDS, KIND_ICONS, isFileKind } from "../program/kinds";
+import { buildProgramItemWithFill, canFillItem, type ItemDraft } from "../program/itemForm";
 import { isMusicMode, modeOfAction, modesFor, type MusicMode } from "../program/musicModes";
 import { MusicActionEnum } from "@/enums/MusicActionEnum";
 import { newId } from "../composables/useProgram";
@@ -261,7 +261,11 @@ const biblePickerOpen = ref(false);
 
 const kindOptions = computed(() => {
   const kinds: ProgramItemKind[] = isNew.value ? [...CREATABLE_KINDS] : [kind.value];
-  return kinds.map((k) => ({ value: k, label: tm(`kinds.${k}`) }));
+  return kinds.map((k) => {
+    // Editar uma imagem mostra "Imagem", ainda que o formulário trate a família como Arquivo.
+    const labelKind = !isNew.value && isFileKind(k) ? (props.item?.kind ?? k) : k;
+    return { value: k, label: tm(`kinds.${labelKind}`) };
+  });
 });
 
 const sessionOptions = computed(() => props.sessions.map((s) => ({ value: s.id, label: s.label })));
@@ -275,7 +279,8 @@ function reset(): void {
   const liturgyItem = item?.liturgyItem;
   error.value = "";
   fill.value = !!item?.fill;
-  kind.value = item?.kind ?? "music";
+  const itemKind = item?.kind ?? "music";
+  kind.value = isFileKind(itemKind) ? "file" : itemKind;
   title.value = item?.title ?? "";
   subtitle.value = item?.subtitle ?? "";
   minutes.value = item?.plannedMinutes ?? 0;
@@ -343,136 +348,29 @@ async function chooseFile(): Promise<void> {
   if (!title.value) title.value = basename(chosen).replace(/\.[^.]+$/, "");
 }
 
-/** Monta o item; devolve a chave do erro quando falta o conteúdo. */
-function build(): ProgramItem | string {
-  const base = props.item;
-  const plannedMinutes = Math.max(0, Math.round(Number(minutes.value) || 0));
-  const common = {
-    id: base?.id ?? newId(),
-    title: title.value.trim(),
-    subtitle: subtitle.value.trim() || undefined,
-    plannedMinutes,
-  };
-
-  // Item vindo da liturgia com tipo que o diálogo não cria: só o texto e o tempo mudam.
-  if (base && !(CREATABLE_KINDS as readonly string[]).includes(base.kind)) {
-    return {
-      ...base,
-      ...common,
-      liturgyItem: base.liturgyItem && {
-        ...base.liturgyItem,
-        item: common.title,
-        subitem: common.subtitle ?? "",
-      },
-    };
-  }
-
-  const liturgyItemId = base?.liturgyItem?.id ?? newId();
-  switch (kind.value) {
-    case "music":
-      if (!music.value) return "item_dialog.missing_music";
-      return {
-        ...common,
-        kind: "music",
-        title: common.title || music.value.name,
-        liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
-          ...(base?.liturgyItem ?? {}),
-          id: liturgyItemId,
-          subtipo: musicMode.value === ASK ? "" : musicMode.value,
-          id_music: music.value.id_music,
-          musica: music.value.id_music,
-          item: music.value.name,
-          has_instrumental_music: music.value.has_instrumental_music,
-          escolha: false,
-        }),
-      };
-    case "bible":
-      if (!bible.value) return "item_dialog.missing_verse";
-      return {
-        ...common,
-        kind: "bible",
-        title: common.title || bible.value.reference,
-        bible: bible.value,
-      };
-    case "file":
-      if (!filePath.value) return "item_dialog.missing_file";
-      return {
-        ...common,
-        kind: kindOfPath(filePath.value),
-        title: common.title || basename(filePath.value),
-        liturgyItem: newItem(LiturgyItemTypeEnum.ARQUIVO, {
-          id: liturgyItemId,
-          dir: filePath.value,
-          item: common.title || basename(filePath.value),
-        }),
-      };
-    case "moment":
-      if (!common.title) return "item_dialog.missing_title";
-      return { ...common, kind: "moment", children: base?.children ?? [] };
-    case "folder": {
-      const folder = libraryFolders.value.find((f) => f.path === folderPath.value);
-      if (!folderPath.value) return "item_dialog.missing_folder";
-      return {
-        ...common,
-        kind: "folder",
-        title: common.title || (folder?.label ?? basename(folderPath.value)),
-        folder: folderPath.value,
-      };
-    }
-    case "online_video":
-      if (!/^https?:\/\//i.test(url.value.trim())) return "item_dialog.missing_url";
-      return {
-        ...common,
-        kind: "online_video",
-        title: common.title || url.value.trim(),
-        liturgyItem: newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
-          id: liturgyItemId,
-          url: url.value.trim(),
-          item: common.title,
-        }),
-      };
-    default: {
-      if (!common.title) return "item_dialog.missing_title";
-      const text = noteText.value.trim();
-      return {
-        ...common,
-        kind: "note",
-        notes: text || undefined,
-        liturgyItem: newItem(LiturgyItemTypeEnum.ANOTACAO, {
-          id: liturgyItemId,
-          item: common.title,
-          subitem: text,
-        }),
-      };
-    }
-  }
-}
-
 /** Itens que têm conteúdo para escolher (anotação e momento não). */
-const canFill = computed(() => !["note", "moment"].includes(kind.value));
+const canFill = computed(() => canFillItem(kind.value));
 
-/**
- * Marcado "muda toda semana": sem conteúdo ainda, o item é salvo assim mesmo
- * e fica pendente no programa. Com conteúdo, guarda a marca para o modelo.
- */
-function buildWithFill(): ProgramItem | string {
-  const result = build();
-  if (!fill.value || !canFill.value)
-    return typeof result === "string" ? result : { ...result, fill: undefined };
-  if (typeof result !== "string") return { ...result, fill: true };
-  if (!title.value.trim()) return "item_dialog.missing_title";
+function draft(): ItemDraft {
   return {
-    id: props.item?.id ?? newId(),
-    kind: kind.value === "file" ? "file" : kind.value,
-    title: title.value.trim(),
-    subtitle: subtitle.value.trim() || undefined,
-    plannedMinutes: Math.max(0, Math.round(Number(minutes.value) || 0)),
-    fill: true,
+    kind: kind.value,
+    title: title.value,
+    subtitle: subtitle.value,
+    plannedMinutes: minutes.value,
+    fill: fill.value,
+    music: music.value,
+    musicMode: musicMode.value,
+    bible: bible.value,
+    filePath: filePath.value,
+    url: url.value,
+    folderPath: folderPath.value,
+    folderLabel: folderPath.value ? folderLabel(folderPath.value) : "",
+    noteText: noteText.value,
   };
 }
 
 function save(): void {
-  const result = buildWithFill();
+  const result = buildProgramItemWithFill(props.item, draft(), newId);
   if (typeof result === "string") {
     error.value = tm(result);
     return;

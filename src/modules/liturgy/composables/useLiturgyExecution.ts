@@ -51,6 +51,12 @@ import { requestModuleLaunch } from "@/helpers/ModuleLaunch";
 import $modules from "@/helpers/Modules";
 import { utilitySpec } from "../utility";
 import { afterLiturgicalAudio } from "@/helpers/LiturgicalAudios";
+import {
+  executeWithAdapter,
+  type ItemExecutionAdapter,
+  type ItemExecutionRequest,
+  type ItemExecutionResult,
+} from "../itemExecution";
 
 interface MediaLibraryRecord {
   path?: string;
@@ -116,91 +122,95 @@ export function useLiturgyExecution() {
   const $bgSound = useBackgroundSound();
 
   /* ============== Item execution ============== */
-  async function executeItem(item: LiturgyItem): Promise<void> {
-    let projected = false;
-    try {
-      /*
-       * O overlay vinculado pertence ao item que está no telão: o próximo item
-       * que assume a projeção recolhe o anterior antes de entrar. Anotação,
-       * botão de overlay e som de fundo não assumem — o helper filtra.
-       */
-      await prepararExecucao(
-        item,
-        item.tipo === LiturgyItemTypeEnum.MUSICA ? item.subtipo : undefined
-      );
-      switch (item.tipo) {
-        case LiturgyItemTypeEnum.MUSICA:
-          // playMusic também é chamado diretamente pelo cartão e pelo painel.
-          await playMusic(item, item.subtipo || "sung");
-          return;
-        case LiturgyItemTypeEnum.SITE:
-          await executeSite(item);
-          break;
-        case LiturgyItemTypeEnum.ARQUIVO:
-          projected = await openFile(item);
-          break;
-        case LiturgyItemTypeEnum.ITENS_AGENDADOS: {
-          const activeDate = $liturgy.getActiveDate();
-          const sched = $liturgy.findScheduledForToday(item.ref_id || item.id, activeDate);
-          const arquivo = sched ? String((sched as Record<string, unknown>).arquivo || "") : "";
-          if (arquivo) {
-            projected = await openFile({
-              ...item,
-              tipo: LiturgyItemTypeEnum.ARQUIVO,
-              dir: arquivo,
-              /* `ref_id` aqui é a CATEGORIA da agenda. Sem limpar, `openFile`
-               * o trataria como arquivo da biblioteca da liturgia e diria
-               * "arquivo não encontrado" antes de tocar o vídeo. */
-              ref_id: "",
-            });
-          } else {
-            reportMissingResource("execute_scheduled_item", "scheduled_file");
-            $alert.error({ text: chaveLiturgia("dialog.scheduled_not_found") });
-          }
-          break;
+
+  /**
+   * Despacho por tipo, sem o ciclo de vida do overlay (preparar/ativar) — este
+   * fica na ordem única de `executeWithAdapter`.
+   */
+  async function dispatchItem(
+    item: LiturgyItem,
+    request: ItemExecutionRequest
+  ): Promise<ItemExecutionResult> {
+    switch (item.tipo) {
+      case LiturgyItemTypeEnum.MUSICA:
+        return playMusicContent(item, request.musicMode ?? item.subtipo ?? "sung");
+      case LiturgyItemTypeEnum.SITE:
+        await executeSite(item);
+        return "projected";
+      case LiturgyItemTypeEnum.ARQUIVO:
+        return (await openFile(item)) ? "projected" : "skipped";
+      case LiturgyItemTypeEnum.ITENS_AGENDADOS: {
+        const activeDate = $liturgy.getActiveDate();
+        const sched = $liturgy.findScheduledForToday(item.ref_id || item.id, activeDate);
+        const arquivo = sched ? String((sched as Record<string, unknown>).arquivo || "") : "";
+        if (!arquivo) {
+          reportMissingResource("execute_scheduled_item", "scheduled_file");
+          $alert.error({ text: chaveLiturgia("dialog.scheduled_not_found") });
+          return "failed";
         }
-        case LiturgyItemTypeEnum.VIDEO_ONLINE:
-          projected = await executeOnlineVideo(item);
-          break;
-        case LiturgyItemTypeEnum.MEDIA_LIBRARY:
-          projected = await executeMediaLibraryItem(item);
-          break;
-        case LiturgyItemTypeEnum.BG_PROJECTION:
-          projected = await executeBackgroundProjectionItem(item);
-          break;
-        case LiturgyItemTypeEnum.BG_SOUND:
-          await executeBgSoundItem(item);
-          break;
-        case LiturgyItemTypeEnum.ANUNCIOS:
-          projected = await executeAnnouncements(item);
-          break;
-        case LiturgyItemTypeEnum.ANOTACAO:
-          $alert.show({
-            title: escapeHtml(item.item || ""),
-            text: escapeHtml(item.subitem || "").replace(/\r?\n/g, "<br>"),
-            translate: false,
-          });
-          break;
-        case LiturgyItemTypeEnum.OVERLAY:
-          await toggleOverlay(item);
-          break;
-        case LiturgyItemTypeEnum.BIBLIA:
-          if (item.bible) {
-            await projectBiblePassage(item.bible);
-            projected = true;
-          } else {
-            reportMissingResource("execute_bible", "bible_passage");
-            $alert.error({ text: chaveLiturgia("dialog.choose_verse") });
-          }
-          break;
-        case LiturgyItemTypeEnum.UTILITY:
-          executeUtility(item);
-          break;
+        const projected = await openFile({
+          ...item,
+          tipo: LiturgyItemTypeEnum.ARQUIVO,
+          dir: arquivo,
+          /* `ref_id` aqui é a CATEGORIA da agenda. Sem limpar, `openFile`
+           * o trataria como arquivo da biblioteca da liturgia e diria
+           * "arquivo não encontrado" antes de tocar o vídeo. */
+          ref_id: "",
+        });
+        return projected ? "projected" : "skipped";
       }
-      if (projected) await ativarOverlayVinculado(item);
-    } catch (error) {
-      reportExecutionError(error, "execute_item", { type: item.tipo });
+      case LiturgyItemTypeEnum.VIDEO_ONLINE:
+        return (await executeOnlineVideo(item)) ? "projected" : "failed";
+      case LiturgyItemTypeEnum.MEDIA_LIBRARY:
+        return (await executeMediaLibraryItem(item)) ? "projected" : "skipped";
+      case LiturgyItemTypeEnum.BG_PROJECTION:
+        return (await executeBackgroundProjectionItem(item)) ? "projected" : "failed";
+      case LiturgyItemTypeEnum.BG_SOUND:
+        await executeBgSoundItem(item);
+        return "skipped";
+      case LiturgyItemTypeEnum.ANUNCIOS:
+        return (await executeAnnouncements(item, request.startAt ?? 0)) ? "projected" : "failed";
+      case LiturgyItemTypeEnum.ANOTACAO:
+        $alert.show({
+          title: escapeHtml(item.item || ""),
+          text: escapeHtml(item.subitem || "").replace(/\r?\n/g, "<br>"),
+          translate: false,
+        });
+        return "skipped";
+      case LiturgyItemTypeEnum.OVERLAY:
+        await toggleOverlay(item);
+        return "skipped";
+      case LiturgyItemTypeEnum.BIBLIA:
+        if (item.bible) {
+          await projectBiblePassage(item.bible);
+          return "projected";
+        }
+        reportMissingResource("execute_bible", "bible_passage");
+        $alert.error({ text: chaveLiturgia("dialog.choose_verse") });
+        return "failed";
+      case LiturgyItemTypeEnum.UTILITY:
+        executeUtility(item);
+        return "skipped";
+      default:
+        return "skipped";
     }
+  }
+
+  function executeItem(
+    item: LiturgyItem,
+    options: ItemExecutionRequest & { adapter?: ItemExecutionAdapter } = {}
+  ): Promise<ItemExecutionResult> {
+    const { adapter, ...request } = options;
+    return executeWithAdapter(
+      item,
+      request,
+      {
+        dispatch: dispatchItem,
+        onError: (error, failed) =>
+          reportExecutionError(error, "execute_item", { type: failed.tipo }),
+      },
+      adapter
+    );
   }
 
   /**
@@ -222,6 +232,64 @@ export function useLiturgyExecution() {
     $modules.open(spec.id);
   }
 
+  /**
+   * Toca a música no formato pedido, sem mexer no overlay nem na preparação
+   * do palco (isso pertence à ordem única de execução).
+   */
+  async function playMusicContent(item: LiturgyItem, mode = "sung"): Promise<ItemExecutionResult> {
+    if (item.escolha || !item.id_music) {
+      reportMissingResource("play_music", "music_selection");
+      $alert.info({ text: chaveLiturgia("dialog.music_choose_first") });
+      return "failed";
+    }
+
+    // Música personalizada (custom_collections): cantado, playback, sem áudio ou só o arquivo
+    if (item.ref_id && item.id_music < 0) {
+      try {
+        const song = await getCustomSong(item.ref_id);
+        if (song) {
+          const projected = await playCustomSong(
+            song,
+            LITURGY_VERSION_ACTION[mode] ?? MusicActionEnum.AUDIO
+          );
+          return projected ? "projected" : "skipped";
+        }
+      } catch (error) {
+        reportExecutionError(error, "play_custom_music", { ref_id: item.ref_id });
+      }
+      $alert.info({ text: chaveLiturgia("dialog.music_choose_first") });
+      return "failed";
+    }
+
+    if (mode === "audio" || mode === "audio_pb") {
+      try {
+        $media.stop();
+        await $media.openAudio({
+          id_music: item.id_music,
+          mode: (mode === "audio_pb" ? "instrumental" : "audio") as MusicActionEnum,
+        });
+        return "skipped";
+      } catch (error) {
+        reportExecutionError(error, "play_music_audio", { mode });
+        return "failed";
+      }
+    }
+
+    const map: Record<string, { id_music: number; mode: MusicActionEnum }> = {
+      sung: { id_music: item.id_music, mode: MusicActionEnum.AUDIO },
+      pb: { id_music: item.id_music, mode: MusicActionEnum.INSTRUMENTAL },
+      lyric: { id_music: item.id_music, mode: MusicActionEnum.NO_AUDIO },
+      no_audio: { id_music: item.id_music, mode: MusicActionEnum.NO_AUDIO },
+    };
+    try {
+      const projected = await $media.open(map[mode] || map.sung);
+      return projected ? "projected" : "skipped";
+    } catch (error) {
+      reportExecutionError(error, "play_music", { mode });
+      return "failed";
+    }
+  }
+
   async function playMusic(item: LiturgyItem, mode = "sung"): Promise<boolean> {
     if (item.escolha || !item.id_music) {
       reportMissingResource("play_music", "music_selection");
@@ -234,57 +302,11 @@ export function useLiturgyExecution() {
      * sem gravar no item, e uma faixa só de áudio não assume o telão.
      */
     await prepararExecucao(item, mode);
-
-    // Música personalizada (custom_collections): cantado, playback, sem áudio ou só o arquivo
-    if (item.ref_id && item.id_music < 0) {
-      try {
-        const song = await getCustomSong(item.ref_id);
-        if (song) {
-          const projected = await playCustomSong(
-            song,
-            LITURGY_VERSION_ACTION[mode] ?? MusicActionEnum.AUDIO
-          );
-          if (projected && canLinkOverlay({ ...item, subtipo: mode })) {
-            await ativarOverlayVinculado(item);
-          }
-          return projected;
-        }
-      } catch (error) {
-        reportExecutionError(error, "play_custom_music", { ref_id: item.ref_id });
-      }
-      $alert.info({ text: chaveLiturgia("dialog.music_choose_first") });
-      return false;
+    const result = await playMusicContent(item, mode);
+    if (result === "projected" && canLinkOverlay({ ...item, subtipo: mode })) {
+      await ativarOverlayVinculado(item);
     }
-
-    if (mode === "audio" || mode === "audio_pb") {
-      try {
-        $media.stop();
-        await $media.openAudio({
-          id_music: item.id_music,
-          mode: (mode === "audio_pb" ? "instrumental" : "audio") as MusicActionEnum,
-        });
-      } catch (error) {
-        reportExecutionError(error, "play_music_audio", { mode });
-      }
-      return false;
-    }
-
-    const map: Record<string, { id_music: number; mode: MusicActionEnum }> = {
-      sung: { id_music: item.id_music, mode: MusicActionEnum.AUDIO },
-      pb: { id_music: item.id_music, mode: MusicActionEnum.INSTRUMENTAL },
-      lyric: { id_music: item.id_music, mode: MusicActionEnum.NO_AUDIO },
-      no_audio: { id_music: item.id_music, mode: MusicActionEnum.NO_AUDIO },
-    };
-    try {
-      const projected = await $media.open(map[mode] || map.sung);
-      if (projected && canLinkOverlay({ ...item, subtipo: mode })) {
-        await ativarOverlayVinculado(item);
-      }
-      return projected;
-    } catch (error) {
-      reportExecutionError(error, "play_music", { mode });
-      return false;
-    }
+    return result === "projected";
   }
 
   function openLyric(musica: number): void {
@@ -479,7 +501,20 @@ export function useLiturgyExecution() {
       }>();
 
       const ids = item.anuncios_ids;
-      const selected = Array.isArray(ids) ? all.filter((a) => ids.includes(String(a.id))) : all;
+      let selected = all;
+      if (Array.isArray(ids)) {
+        // A ordem da seleção é a ordem de projeção; ids repetidos/inexistentes não duplicam slide.
+        const byId = new Map(all.map((a) => [String(a.id), a]));
+        const seen = new Set<string>();
+        selected = [];
+        for (const raw of ids) {
+          const id = String(raw);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const found = byId.get(id);
+          if (found) selected.push(found);
+        }
+      }
       if (!selected.length) {
         reportMissingResource("execute_announcements", "announcement");
         $alert.error({ text: chaveLiturgia("alerts.media_not_found") });
@@ -510,7 +545,12 @@ export function useLiturgyExecution() {
       $appdata.set(KEYS.MODULES.MEDIA.IS_PLAYING, true);
       // Ativa a barra de controles global.
       const fp = useFileProjection();
-      fp.start("announcements", selected[payload.index]?.nome || "", selected.length, payload.index);
+      fp.start(
+        "announcements",
+        selected[payload.index]?.nome || "",
+        selected.length,
+        payload.index
+      );
       const opened = await openAnnouncementsWindow();
       return (
         opened &&

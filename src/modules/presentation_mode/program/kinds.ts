@@ -22,3 +22,11 @@ export const KIND_ICONS: Readonly<Record<ProgramItemKind, string>> = Object.free
 /** Tipos que o diálogo de "Novo item" sabe criar; os demais chegam pela liturgia. */
 export const CREATABLE_KINDS = ["music", "bible", "file", "moment", "folder", "online_video", "note"] as const;
 export type CreatableKind = (typeof CREATABLE_KINDS)[number];
+
+/** Os tipos que vêm de um arquivo escolhido no disco (o `file` é o genérico). */
+export const FILE_KINDS = ["file", "image", "video", "audio", "presentation"] as const;
+
+/** O item pertence à família Arquivo, mesmo quando a extensão já deu um tipo mais específico. */
+export function isFileKind(kind: ProgramItemKind): boolean {
+  return (FILE_KINDS as readonly string[]).includes(kind);
+}

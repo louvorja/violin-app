@@ -7,7 +7,11 @@ import { LITURGY_VERSION_ACTION } from "@/config/MusicAction";
 import { openCustomMusic } from "@/helpers/CustomMusicCatalog";
 import Media from "@/composables/useMedia";
 import type { LiturgyItem } from "@/types/Liturgy";
-import { useLiturgyExecution } from "@/modules/liturgy/composables/useLiturgyExecution";
+import {
+  useItemExecution,
+  type ItemExecutionAdapter,
+  type ItemExecutionResult,
+} from "@/modules/liturgy/composables/useItemExecution";
 import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
 import { newItem } from "@/modules/liturgy/item";
 import { applyOverride, isMusicMode, type MusicMode } from "../program/musicModes";
@@ -74,31 +78,107 @@ export function playCustomMusicInMode(
   });
 }
 
-/**
- * Música a escolher na hora segue o caminho da liturgia, que pede a escolha.
- * `chosen`: a versão escolhida agora, para o item que deixou a versão em aberto.
- */
-function playMusicOnStage(source: LiturgyItem, chosen?: MusicMode): boolean {
-  if (source.escolha || !source.id_music) return false;
-  const mode = isMusicMode(source.subtipo) ? source.subtipo : (chosen ?? "sung");
-  if (source.id_music > 0) playMusicInMode(source.id_music, mode);
-  else if (source.ref_id) playCustomMusicInMode(source.ref_id, mode);
-  else return false;
-  return true;
+async function freshCanvaUrl(designId: string, storedUrl = ""): Promise<string> {
+  let url = storedUrl;
+  try {
+    const fresh = await window.louvorjaApi?.canva?.designUrl(designId);
+    if (fresh?.ok && fresh.url) url = fresh.url;
+  } catch {
+    // Fica o link guardado.
+  }
+  return url;
+}
+
+function showCanvaError(): void {
+  const t = i18nAtual()?.global?.t as ((_key: string) => string) | undefined;
+  $snackbar.error(t?.("modules.presentation_mode.canva.site_failed") ?? "Canva");
+}
+
+const isAudioMode = (mode: string): boolean => mode === "audio" || mode === "audio_pb";
+
+/** O item do programa como `LiturgyItem`: o que o motor da liturgia recebe. */
+function sourceOf(item: ProgramItem): LiturgyItem | null {
+  // Momento/anúncios: o operador escolhe o sub-item; o item em si não projeta.
+  if (item.children?.length) return null;
+
+  if (item.bible) {
+    const base =
+      item.liturgyItem?.tipo === LiturgyItemTypeEnum.BIBLIA
+        ? item.liturgyItem
+        : newItem(LiturgyItemTypeEnum.BIBLIA, {
+            id: item.id,
+            item: item.title || item.bible.reference,
+            subitem: item.bible.reference,
+            bible: item.bible,
+          });
+    return {
+      ...base,
+      item: item.title || base.item || item.bible.reference,
+      bible: item.bible,
+    };
+  }
+
+  if (!item.liturgyItem) return null;
+  return { ...item.liturgyItem, item: item.title || item.liturgyItem.item };
 }
 
 /**
- * Executar um item do programa.
+ * Executar um item do programa pelo mesmo caminho da liturgia, com uma camada
+ * de adaptação só para o que o programa faz diferente:
  *
- * Música com letra vai para a grade do palco (F3). O resto, até o palco saber
- * mostrar (F4), é o motor da liturgia: arquivo vai para a projeção, e assim
- * por diante.
- * O versículo, que a liturgia não conhece, segue o caminho do BibleSpotlight —
- * a autoridade da Bíblia no shell transforma a intenção no versículo projetado.
+ * - música cantada/playback/letra abre minimizada na grade do palco (F3);
+ * - design do Canva pede um `view_url` novo antes de abrir o site;
+ * - arquivo local na nuvem desce antes e PowerPoint vira PDF.
+ *
+ * Os demais tipos vão direto ao motor da liturgia. Como o item original (com
+ * `linked_overlay_id`, `ref_id`, cor…) chega ao despacho, o overlay vinculado
+ * também é ativado no programa.
  */
 export function useProgramExecution() {
-  const { executeItem, executeAnnouncements } = useLiturgyExecution();
   const cloud = useCloudFiles();
+
+  const adapter: ItemExecutionAdapter = {
+    async resolve(item, request) {
+      const design = canvaDesignOf({ liturgyItem: item });
+      if (design) {
+        const url = await freshCanvaUrl(design, item.url);
+        if (!url) {
+          showCanvaError();
+          return null;
+        }
+        return { ...item, url };
+      }
+
+      if (item.tipo === LiturgyItemTypeEnum.MUSICA) {
+        // Sem música escolhida, deixa o motor da liturgia avisar/pedir a escolha.
+        if (item.escolha || !item.id_music) return item;
+        const requested = isMusicMode(item.subtipo) ? item.subtipo : (request.musicMode ?? "sung");
+        const { mode } = effectiveMode(requested);
+        if (item.id_music > 0) playMusicInMode(item.id_music, requested);
+        else if (item.ref_id) playCustomMusicInMode(item.ref_id, requested);
+        else return { handled: "skipped" };
+        return { handled: isAudioMode(mode) ? "skipped" : "projected" };
+      }
+
+      if (
+        item.tipo === LiturgyItemTypeEnum.ARQUIVO &&
+        item.dir &&
+        !isUrl(item.dir) &&
+        !item.ref_id
+      ) {
+        // Só na nuvem, o vídeo tocaria aos trancos enquanto baixa: o operador decide.
+        if (!(await cloud.ensureLocal(item.dir, item.item))) return null;
+        if (!isPowerPoint(item.dir)) return item;
+        const pdf = await powerPointAsPdf(item.dir, item.item);
+        return pdf ? { ...item, dir: pdf } : null;
+      }
+
+      return item;
+    },
+  };
+
+  const runner = useItemExecution(adapter);
+  const { executeAnnouncements } = runner;
 
   function sendBible(ref: ProgramBibleRef): void {
     void projectBiblePassage(ref).catch((error: unknown) => {
@@ -108,59 +188,20 @@ export function useProgramExecution() {
 
   /**
    * Item com sub-itens (anúncios) não projeta: o operador escolhe o sub-item.
-   * Devolve se algo foi enviado para execução.
+   * Devolve o resultado da execução (ou `skipped` para item sem conteúdo).
    */
-  function execute(item: ProgramItem, mode?: MusicMode): boolean {
-    if (item.children?.length) return false;
-    if (item.bible) {
-      /*
-       * Item que veio da liturgia passa pelo mesmo caminho dela: assim o overlay
-       * vinculado, a preparação do palco e o estado da Bíblia são os mesmos.
-       */
-      if (item.liturgyItem?.tipo === LiturgyItemTypeEnum.BIBLIA) {
-        void executeItem({ ...item.liturgyItem, bible: item.bible });
-      } else {
-        sendBible(item.bible);
-      }
-      return true;
-    }
-    if (item.liturgyItem) {
-      if (
-        item.liturgyItem.tipo === LiturgyItemTypeEnum.MUSICA &&
-        playMusicOnStage(item.liturgyItem, mode)
-      )
-        return true;
-      const design = canvaDesignOf(item);
-      if (design) {
-        projectCanva(design, item.title, item.liturgyItem.url);
-        return true;
-      }
-      // Arquivo do disco segue o caminho da biblioteca: nuvem e PowerPoint são tratados lá.
-      const dir = item.liturgyItem.dir ?? "";
-      if (item.liturgyItem.tipo === LiturgyItemTypeEnum.ARQUIVO && dir && !isUrl(dir)) {
-        projectPath(dir, item.title);
-        return true;
-      }
-      executeItem(item.liturgyItem);
-      return true;
-    }
-    return false;
+  async function execute(item: ProgramItem, mode?: MusicMode): Promise<ItemExecutionResult> {
+    const source = sourceOf(item);
+    if (!source) return "skipped";
+    return runner.execute(source, { musicMode: mode });
   }
 
   /**
    * Um arquivo solto (biblioteca) vai para a tela principal como um item de
-   * arquivo da liturgia. PowerPoint vai como o PDF convertido.
+   * arquivo da liturgia; o adaptador cuida de nuvem e PowerPoint.
    */
   function projectPath(path: string, name: string): void {
-    const send = (dir: string) =>
-      executeItem(newItem(LiturgyItemTypeEnum.ARQUIVO, { dir, item: name }));
-    void (async () => {
-      // Só na nuvem, o vídeo tocaria aos trancos enquanto baixa: o operador decide.
-      if (!(await cloud.ensureLocal(path, name))) return;
-      if (!isPowerPoint(path)) return void send(path);
-      const pdf = await powerPointAsPdf(path, name);
-      if (pdf) void send(pdf);
-    })();
+    void runner.execute(newItem(LiturgyItemTypeEnum.ARQUIVO, { dir: path, item: name }), {});
   }
 
   /**
@@ -171,19 +212,12 @@ export function useProgramExecution() {
    */
   function projectCanva(designId: string, title: string, storedUrl = ""): void {
     void (async () => {
-      let url = storedUrl;
-      try {
-        const fresh = await window.louvorjaApi?.canva?.designUrl(designId);
-        if (fresh?.ok && fresh.url) url = fresh.url;
-      } catch {
-        // Fica o link guardado.
-      }
+      const url = await freshCanvaUrl(designId, storedUrl);
       if (!url) {
-        const t = i18nAtual()?.global?.t as ((_key: string) => string) | undefined;
-        $snackbar.error(t?.("modules.presentation_mode.canva.site_failed") ?? "Canva");
+        showCanvaError();
         return;
       }
-      executeItem(newItem(LiturgyItemTypeEnum.SITE, { url, item: title }));
+      await runner.execute(newItem(LiturgyItemTypeEnum.SITE, { url, item: title }), {});
     })();
   }
 
@@ -192,7 +226,7 @@ export function useProgramExecution() {
    * entra no lugar do antigo, sem mudar o que o módulo considera no ar.
    */
   function projectPdf(pdf: string, name: string): void {
-    executeItem(newItem(LiturgyItemTypeEnum.ARQUIVO, { dir: pdf, item: name }));
+    void runner.execute(newItem(LiturgyItemTypeEnum.ARQUIVO, { dir: pdf, item: name }), {});
   }
 
   /**
@@ -208,7 +242,14 @@ export function useProgramExecution() {
       return true;
     }
     if (child.ref && item.liturgyItem) {
-      void executeAnnouncements(item.liturgyItem, index);
+      // A lista do programa é a seleção/ordem que vale: o anúncio clicado é o
+      // ponto de partida, mesmo que a biblioteca tenha mudado desde a importação.
+      const ids: string[] = [];
+      for (const c of item.children ?? []) {
+        if (c.ref && !ids.includes(c.ref)) ids.push(c.ref);
+      }
+      const start = Math.max(0, ids.indexOf(child.ref));
+      void executeAnnouncements({ ...item.liturgyItem, anuncios_ids: ids }, start);
       return true;
     }
     return false;

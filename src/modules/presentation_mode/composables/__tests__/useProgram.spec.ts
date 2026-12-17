@@ -98,6 +98,47 @@ describe("useProgram", () => {
     expect(s2.items.map((i) => i.title)).toEqual(["c", "Boas-vindas"]);
   });
 
+  it("reordenar ou remover filhos de anúncios sincroniza os ids do item de liturgia", async () => {
+    const { LiturgyItemTypeEnum } = await import("@/enums/LiturgyItemTypeEnum");
+    const { newItem } = await import("@/modules/liturgy/item");
+    program.setSessions([
+      {
+        id: "s-an",
+        label: "Anúncios",
+        items: [
+          {
+            id: "an",
+            kind: "announcements",
+            title: "Anúncios",
+            plannedMinutes: 4,
+            liturgyItem: newItem(LiturgyItemTypeEnum.ANUNCIOS, {
+              id: "l-an",
+              item: "Anúncios",
+              anuncios_ids: ["an1", "an2"],
+            }),
+            children: [
+              { id: "c1", title: "A", kind: "image", ref: "an1" },
+              { id: "c2", title: "B", kind: "image", ref: "an2" },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    program.updateItem("an", {
+      children: [
+        { id: "c2", title: "B", kind: "image", ref: "an2" },
+        { id: "c1", title: "A", kind: "image", ref: "an1" },
+      ],
+    });
+    expect(program.items.value[0].liturgyItem?.anuncios_ids).toEqual(["an2", "an1"]);
+
+    program.updateItem("an", {
+      children: [{ id: "c2", title: "B", kind: "image", ref: "an2" }],
+    });
+    expect(program.items.value[0].liturgyItem?.anuncios_ids).toEqual(["an2"]);
+  });
+
   it("duplicar cria cópia com id novo ao lado do original", () => {
     const copy = program.duplicateItem("b");
     const ids = program.program.value.sessions[0].items.map((i) => i.id);

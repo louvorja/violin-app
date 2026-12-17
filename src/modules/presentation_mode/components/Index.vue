@@ -532,7 +532,7 @@ function dispatch(
     Telemetry.track("presentation_folder_file_live", {});
   } else if (item) {
     goLive(item.id);
-    execute(item, mode);
+    void execute(item, mode);
     Telemetry.track("presentation_item_live", { kind: item.kind });
   } else if (playable.type === "file") {
     if (expected.kind !== "audio") library.startQueue(playable.entry);

@@ -57,26 +57,70 @@ export function sessionMinutes(program: Program, sessionId: string): number {
   return session ? session.items.reduce((sum, item) => sum + itemMinutes(item), 0) : 0;
 }
 
-/** Horário previsto de cada item: início do programa + as durações anteriores. */
+interface AgendaAnchor {
+  time?: string;
+  time_mode?: "manual" | "auto";
+}
+
+/**
+ * Hora escolhida pelo operador, em minutos. Dados gravados com `time` e sem
+ * `time_mode` (anteriores ao modo explícito) também valem como âncora.
+ */
+export function manualAnchor(value: AgendaAnchor | null | undefined): number | null {
+  if (!value || value.time_mode === "auto") return null;
+  return parseHHMM(value.time);
+}
+
+/** Onde a agenda encadeada está: âncora manual manda, inclusive se voltar no relógio. */
+function anchoredCursor(cursor: number, value: AgendaAnchor | null | undefined): number {
+  const anchor = manualAnchor(value);
+  return anchor ?? cursor;
+}
+
+/** Avança para a âncora só se ela ainda estiver no futuro (a agenda não volta no tempo). */
+function futureCursor(cursor: number, value: AgendaAnchor | null | undefined): number {
+  const anchor = manualAnchor(value);
+  return anchor !== null && anchor > cursor ? anchor : cursor;
+}
+
+/** Horário previsto de cada item: início do programa + âncoras + durações anteriores. */
 export function plannedStarts(program: Program): Map<string, number> {
   const starts = new Map<string, number>();
   let cursor = parseHHMM(program.plannedStart) ?? 0;
-  for (const item of flattenItems(program)) {
-    starts.set(item.id, cursor);
-    cursor += itemMinutes(item);
+  for (const session of program.sessions) {
+    cursor = anchoredCursor(cursor, session);
+    for (const item of session.items) {
+      cursor = anchoredCursor(cursor, item);
+      starts.set(item.id, cursor);
+      cursor += itemMinutes(item);
+    }
   }
   return starts;
 }
 
-/** Início de cada sessão — o do primeiro item, ou onde a anterior terminou. */
+/** Início de cada sessão — âncora manual, ou onde a anterior terminou. */
 export function sessionStarts(program: Program): Map<string, number> {
   const starts = new Map<string, number>();
   let cursor = parseHHMM(program.plannedStart) ?? 0;
   for (const session of program.sessions) {
+    cursor = anchoredCursor(cursor, session);
     starts.set(session.id, cursor);
     cursor += session.items.reduce((sum, item) => sum + itemMinutes(item), 0);
   }
   return starts;
+}
+
+/** Fim planejado do programa, levando em conta as âncoras manuais. */
+function plannedEndOf(program: Program): number {
+  let cursor = parseHHMM(program.plannedStart) ?? 0;
+  for (const session of program.sessions) {
+    cursor = anchoredCursor(cursor, session);
+    for (const item of session.items) {
+      cursor = anchoredCursor(cursor, item);
+      cursor += itemMinutes(item);
+    }
+  }
+  return cursor;
 }
 
 export type ForecastStatus = "late" | "early" | "on_time";
@@ -107,31 +151,47 @@ export interface ForecastInput {
  * Sem item ao vivo, o programa ainda não começou (ou está entre itens): o que
  * resta é o que não foi concluído, a partir de agora ou do início planejado,
  * o que vier depois. Um item que estourou a duração conta como zero restante —
- * o atraso já está no relógio.
+ * o atraso já está no relógio. Âncoras futuras seguram o início do próximo
+ * trecho; âncoras já vencidas não puxam o relógio para trás.
  */
 export function forecast(program: Program, input: ForecastInput): ProgramForecast {
   const items = flattenItems(program);
-  const start = parseHHMM(program.plannedStart) ?? 0;
-  const plannedEnd = start + items.reduce((sum, item) => sum + itemMinutes(item), 0);
+  const plannedEnd = plannedEndOf(program);
   if (input.now === null || !items.length) {
     return { plannedEnd, forecastEnd: plannedEnd, deltaMinutes: 0, status: "on_time" };
   }
 
+  const start = parseHHMM(program.plannedStart) ?? 0;
   const liveIndex = input.liveItemId ? items.findIndex((i) => i.id === input.liveItemId) : -1;
-  let forecastEnd: number;
+
+  let cursor: number;
   if (liveIndex >= 0) {
     const live = items[liveIndex];
     const elapsed = input.liveStartedAt === null ? 0 : input.now - input.liveStartedAt;
-    const remainingLive = Math.max(0, itemMinutes(live) - Math.max(0, elapsed));
-    const after = items.slice(liveIndex + 1).reduce((sum, item) => sum + itemMinutes(item), 0);
-    forecastEnd = input.now + remainingLive + after;
+    cursor = input.now + Math.max(0, itemMinutes(live) - Math.max(0, elapsed));
+    let passedLive = false;
+    for (const session of program.sessions) {
+      if (passedLive) cursor = futureCursor(cursor, session);
+      for (const item of session.items) {
+        if (!passedLive) {
+          if (item.id === live.id) passedLive = true;
+          continue;
+        }
+        cursor = futureCursor(cursor, item);
+        cursor += itemMinutes(item);
+      }
+    }
   } else {
-    const pending = items
-      .filter((item) => !input.doneIds.has(item.id))
-      .reduce((sum, item) => sum + itemMinutes(item), 0);
-    forecastEnd = Math.max(input.now, start) + pending;
+    cursor = Math.max(input.now, start);
+    for (const session of program.sessions) {
+      cursor = futureCursor(cursor, session);
+      for (const item of session.items) {
+        cursor = futureCursor(cursor, item);
+        if (!input.doneIds.has(item.id)) cursor += itemMinutes(item);
+      }
+    }
   }
-
+  const forecastEnd = cursor;
   const deltaMinutes = forecastEnd - plannedEnd;
   const status: ForecastStatus =
     Math.abs(deltaMinutes) < 1 ? "on_time" : deltaMinutes > 0 ? "late" : "early";

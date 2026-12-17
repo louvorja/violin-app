@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ProgramItem, ProgramSession } from "@/types/Presentation";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { newItem } from "@/modules/liturgy/item";
 import {
   contentLabel,
+  hasContent,
   isPending,
   modelFromProgram,
   pendingItems,
@@ -91,5 +94,34 @@ describe("modelos de culto", () => {
   it("nome do arquivo do modelo sem acento nem espaço", () => {
     expect(slugOf("Sábado manhã")).toBe("sabado-manha");
     expect(slugOf("  ")).toBe("modelo");
+  });
+
+  it("música para escolher depois conta como pendência e o modelo a deixa vazia", () => {
+    const chooseLater: ProgramItem = {
+      id: "m2",
+      kind: "music",
+      title: "Música do momento",
+      plannedMinutes: 3,
+      liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
+        id: "src",
+        item: "Música do momento",
+        escolha: true,
+        subtipo: "escolha",
+      }),
+    };
+    expect(hasContent(chooseLater)).toBe(false);
+    expect(isPending(chooseLater)).toBe(true);
+    expect(isPending({ ...chooseLater, fill: true })).toBe(true);
+
+    const model = modelFromProgram(
+      { plannedStart: "09:00", sessions: [{ id: "s1", label: "Culto", items: [chooseLater] }] },
+      "Sábado"
+    );
+    expect(model.sessions[0].items[0]).toMatchObject({
+      id: "m2",
+      title: "Música do momento",
+      fill: true,
+    });
+    expect(model.sessions[0].items[0].liturgyItem).toBeUndefined();
   });
 });
