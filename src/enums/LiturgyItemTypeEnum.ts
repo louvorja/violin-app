@@ -12,6 +12,8 @@ export enum LiturgyItemTypeEnum {
   ANUNCIOS = "anuncios",
   OVERLAY = "overlay",
   BIBLIA = "biblia",
+  /** Abre um módulo (temporizador, cronômetro, relógio…) já configurado. */
+  UTILITY = "utilitario",
 }
 
 const LEGACY_MAP: Record<string, LiturgyItemTypeEnum> = {

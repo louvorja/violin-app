@@ -1,5 +1,6 @@
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { AlbumItem } from "@/types/Album";
+import type { ModuleLaunchConfig } from "@/helpers/ModuleLaunch";
 
 import type { BiblePassage } from "./Bible";
 
@@ -35,6 +36,12 @@ export interface LiturgyItem {
   linked_overlay_id?: string;
   /** Trecho bíblico do item (tipo Bíblia). */
   bible?: BiblePassage;
+  /** Módulo que o item abre (tipo utilitario). */
+  util_module?: string;
+  /** Configuração aplicada ao abrir (tipo utilitario). */
+  util_config?: ModuleLaunchConfig;
+  /** Começa a contar sozinho ao clicar no item (tipo utilitario). */
+  util_autostart?: boolean;
 }
 
 /**
