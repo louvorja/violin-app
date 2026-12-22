@@ -347,8 +347,8 @@ test("roteiro: Shift/Ctrl marcam sem projetar, Enter projeta o primeiro e as set
   await page.locator("#listVerse_1").click();
   await expect.poll(projected).toEqual(["Gênesis 1:1 (A)"]);
   // Ctrl soma ao roteiro sem trocar o telão.
-  await page.locator("#listVerse_5").click({ modifiers: ["Control"] });
-  await page.locator("#listVerse_10").click({ modifiers: ["Control"] });
+  await page.locator("#listVerse_5").click({ modifiers: ["ControlOrMeta"] });
+  await page.locator("#listVerse_10").click({ modifiers: ["ControlOrMeta"] });
   await page.waitForTimeout(300);
   expect(await projected()).toEqual(["Gênesis 1:1 (A)"]);
   await expect(bar).toBeVisible();
@@ -379,7 +379,7 @@ test("roteiro: Shift/Ctrl marcam sem projetar, Enter projeta o primeiro e as set
   // passa para o próximo marcado, como a seta.
   await page.locator("#listVerse_3").click();
   await page.locator("#listVerse_4").click({ modifiers: ["Shift"] });
-  await page.locator("#listVerse_8").click({ modifiers: ["Control"] });
+  await page.locator("#listVerse_8").click({ modifiers: ["ControlOrMeta"] });
   await expect(bar).toContainText("Gênesis 1:3-4, 8");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:4 (A)");
@@ -420,7 +420,7 @@ test("sem projetar ao clicar: clique marca, Enter e duplo clique projetam um de 
   // Roteiro 2-3, 7: duplo clique num marcado projeta ele e mantém o roteiro.
   await page.locator("#listVerse_2").click();
   await page.locator("#listVerse_3").click({ modifiers: ["Shift"] });
-  await page.locator("#listVerse_7").click({ modifiers: ["Control"] });
+  await page.locator("#listVerse_7").click({ modifiers: ["ControlOrMeta"] });
   await page.locator("#listVerse_3").dblclick();
   await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:3 (A)");
   await expect(bar).toContainText("Gênesis 1:2-3, 7");
@@ -433,7 +433,7 @@ test("sem projetar ao clicar: clique marca, Enter e duplo clique projetam um de 
   await expect(page.locator(".bible-verse--active")).toHaveCount(1);
 
   // Ctrl+duplo clique soma ao roteiro e projeta o clicado.
-  await page.locator("#listVerse_17").dblclick({ modifiers: ["Control"] });
+  await page.locator("#listVerse_17").dblclick({ modifiers: ["ControlOrMeta"] });
   await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:17 (A)");
   await expect(bar).toContainText("Gênesis 1:15, 17");
 });
@@ -490,8 +490,8 @@ test("grade: marcar pelos números de baixo e apertar Enter projeta o primeiro e
   await grid.locator("#listBook_1").click();
   await grid.locator("#listChapter_1").click();
   await page.getByTestId("bible-verse-num-1").click();
-  await page.getByTestId("bible-verse-num-3").click({ modifiers: ["Control"] });
-  await page.getByTestId("bible-verse-num-5").click({ modifiers: ["Control"] });
+  await page.getByTestId("bible-verse-num-3").click({ modifiers: ["ControlOrMeta"] });
+  await page.getByTestId("bible-verse-num-5").click({ modifiers: ["ControlOrMeta"] });
   // O foco está no botão do 5: o Enter tem que projetar o roteiro, não "clicar" no 5.
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await projected()).at(-1)).toBe("Gênesis 1:1 (A)");
