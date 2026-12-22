@@ -82,6 +82,7 @@ describe("SPA HTTP — transmissão na mesma máquina", () => {
     const { window, sources } = runBridge(await response.text(), response.url);
     expect(window.location.hash).toBe(`#${route}`);
     expect(window.LJ_REMOTE_CLIENT).toBe(true);
+    expect(window.LJ_REMOTE_TOKEN).toBe("USER1");
     expect(sources).toHaveLength(1);
     expect(sources[0].url).toBe("/events?token=USER1");
   });

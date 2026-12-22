@@ -189,4 +189,43 @@ describe("Broadcast music presentation relay", () => {
     expect(received).toEqual([state(11, false)]);
     stop();
   });
+
+  it("relays and replays only canonical overlay snapshots", async () => {
+    const { default: Broadcast } = await import("../Broadcast");
+    const { createOverlaySlot } = await import("@/types/Overlay");
+    const { serializeOverlayState } = await import("@/presentation/OverlayVisibilityState");
+
+    const localCalls: unknown[] = [];
+    const stopLocal = Broadcast.listen(
+      (message) => {
+        if (message.type === BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED) localCalls.push(message.payload);
+      },
+      { replay: false }
+    );
+
+    // Mensagem local sem epoch não sai para SSE nem polui o replay.
+    const unepoched = Broadcast.send(BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED, {});
+    expect(unepoched.remoteRelay).toBe("not_required");
+    expect(transmission.broadcast).not.toHaveBeenCalled();
+    expect(Broadcast.getLastPayload(BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED)).toBeNull();
+    expect(localCalls).toEqual([{}]);
+
+    // Snapshot canônico sai para SSE e é reenviado para listeners tardios.
+    const slot = createOverlaySlot({ id: "obs-1", content: "Ao vivo", show_on_obs: true });
+    const snapshot = serializeOverlayState(true, 42, [slot]);
+    const canonical = Broadcast.send(BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED, snapshot);
+    expect(canonical.remoteRelay).toBe("sent");
+    expect(transmission.broadcast).toHaveBeenCalledWith({
+      type: BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED,
+      payload: snapshot,
+    });
+
+    const replayed: unknown[] = [];
+    const stopLate = Broadcast.listen((message) => {
+      if (message.type === BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED) replayed.push(message.payload);
+    });
+    expect(replayed).toEqual([snapshot]);
+    stopLocal();
+    stopLate();
+  });
 });

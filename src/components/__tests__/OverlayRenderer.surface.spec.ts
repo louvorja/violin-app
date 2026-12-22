@@ -7,6 +7,9 @@ import { createI18n } from "vue-i18n";
 import $userdata from "@/helpers/UserData";
 import { KEYS } from "@/constants/UserDataKeys";
 import { createOverlaySlot, type OverlaySlot, type OverlaySurface } from "@/types/Overlay";
+import $broadcast from "@/helpers/Broadcast";
+import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
+import { serializeOverlayState } from "@/presentation/OverlayVisibilityState";
 import OverlayRenderer from "../OverlayRenderer.vue";
 
 const stored = vi.hoisted(() => ({ slots: [] as unknown[] }));
@@ -116,6 +119,101 @@ describe("OverlayRenderer: cada tela mostra só o que foi marcado para ela", () 
       "relogio",
       "logo",
     ]);
+    wrapper.unmount();
+  });
+});
+
+describe("OverlayRenderer: cliente remoto (OBS via servidor HTTP)", () => {
+  const remoteWin = window as unknown as {
+    LJ_REMOTE_CLIENT?: boolean;
+    LJ_REMOTE_TOKEN?: string;
+  };
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    $userdata.set(KEYS.MODULES.OVERLAY.ENABLED, false);
+    stored.slots = [];
+    remoteWin.LJ_REMOTE_CLIENT = true;
+    remoteWin.LJ_REMOTE_TOKEN = "OBS99";
+  });
+
+  afterEach(() => {
+    delete remoteWin.LJ_REMOTE_CLIENT;
+    delete remoteWin.LJ_REMOTE_TOKEN;
+  });
+
+  it("recebe slots pelo replay/evento SSE mesmo com IndexedDB vazio e serve imagem via HTTP", async () => {
+    const onlyProjection = createOverlaySlot({
+      id: "proj-only",
+      content: "Só telão",
+      show_on_projection: true,
+      show_on_return: false,
+      show_on_obs: false,
+      order: 0,
+    });
+    const obsText = createOverlaySlot({
+      id: "obs-text",
+      content: "AO VIVO NO OBS",
+      show_on_projection: false,
+      show_on_return: false,
+      show_on_obs: true,
+      order: 1,
+    });
+    const obsImage = createOverlaySlot({
+      id: "obs-img",
+      type: "image",
+      content: "",
+      file_id: "img-logo-1",
+      show_on_projection: false,
+      show_on_return: false,
+      show_on_obs: true,
+      order: 2,
+    });
+
+    // Chega antes do componente montar (ex.: buffer SSE drenado no boot).
+    $broadcast.send(
+      BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED,
+      serializeOverlayState(true, 10_000, [onlyProjection, obsText, obsImage])
+    );
+
+    const wrapper = mount(OverlayRenderer, {
+      props: { surface: "obs" },
+      global: { plugins: [i18n] },
+    });
+    await flushPromises();
+
+    expect(wrapper.findAll("[data-slot-id]").map((el) => el.attributes("data-slot-id"))).toEqual([
+      "obs-text",
+      "obs-img",
+    ]);
+    expect(wrapper.text()).toContain("AO VIVO NO OBS");
+    expect(wrapper.text()).not.toContain("Só telão");
+    expect(wrapper.find("img.overlay-slot__img").attributes("src")).toBe(
+      "/api/overlay/image?id=img-logo-1&token=OBS99"
+    );
+
+    // Atualização ao vivo desliga o slot do OBS.
+    $broadcast.send(
+      BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED,
+      serializeOverlayState(true, 10_001, [
+        onlyProjection,
+        { ...obsText, show_on_obs: false },
+        obsImage,
+      ])
+    );
+    await flushPromises();
+    expect(wrapper.findAll("[data-slot-id]").map((el) => el.attributes("data-slot-id"))).toEqual([
+      "obs-img",
+    ]);
+
+    // Chave geral desligada limpa o OBS.
+    $broadcast.send(
+      BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED,
+      serializeOverlayState(false, 10_002, [onlyProjection, obsText, obsImage])
+    );
+    await flushPromises();
+    expect(wrapper.findAll("[data-slot-id]")).toHaveLength(0);
+
     wrapper.unmount();
   });
 });

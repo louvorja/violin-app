@@ -1,6 +1,6 @@
 "use strict";
 
-const { isMediaState, isStopwatchState } = require("./payloadValidation");
+const { isMediaState, isStopwatchState, isOverlayConfigState } = require("./payloadValidation");
 
 /**
  * Bridge SSE para clients de transmissão (OBS, celular, navegador remoto).
@@ -43,6 +43,7 @@ const REMOTE_RELAY_TYPES = new Set([
   "bible_format_changed",
   "module_projection_value",
   "module_format_changed",
+  "overlay_config_changed",
   "message_board",
   "chat_message",
 ]);
@@ -412,6 +413,11 @@ function publish(msg) {
   if (msg.type === "music_presentation_snapshot" && !isValidMusicSnapshot(msg.payload)) return;
   if (msg.type === "media_state" && !isMediaState(msg.payload)) return;
   if (msg.type === "stopwatch_state" && !isStopwatchState(msg.payload)) return;
+  if (msg.type === "overlay_config_changed") {
+    if (!isOverlayConfigState(msg.payload)) return;
+    const prev = _lastByType.get("overlay_config_changed");
+    if (prev && prev.payload?.overlay_epoch > msg.payload.overlay_epoch) return;
+  }
 
   // `media_close` invalida o estado de slide/letra — qualquer client que
   // conectar DEPOIS do close não deve receber replay da música anterior.
