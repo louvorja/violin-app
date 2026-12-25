@@ -30,6 +30,8 @@ vi.mock("@/helpers/LiturgyFiles", () => ({
 vi.mock("@/helpers/Liturgy", () => ({
   default: {
     list: () => saved.value,
+    entries: () => saved.value,
+    get: (id: string) => (saved.value as any[]).find((e) => e.id === id) ?? null,
     set: (list: LiturgyItem[]) => {
       saved.value = list;
     },

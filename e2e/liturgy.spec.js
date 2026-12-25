@@ -179,13 +179,11 @@ test("recalcula horários automáticos depois de editar duração e mantém a ho
   page,
 }) => {
   await openLiturgy(page);
-  await page.getByTestId("ribbon-btn-add_item").click();
+  await page.getByTestId("liturgy-add-block").last().click();
   let dialog = page.getByRole("dialog");
-  await dialog.locator(".lif-field--type").getByRole("combobox").click();
-  await page.getByRole("option", { name: "Bloco", exact: true }).click();
-  await dialog.getByTestId("item-name").fill("8h Bloco com horário");
-  await expect(dialog.locator('input[type="time"]')).toHaveValue("08:00");
-  await dialog.getByTestId("item-save").click();
+  await dialog.getByTestId("worship-block-label").fill("8h Bloco com horário");
+  await dialog.getByTestId("worship-block-time").fill("08:00");
+  await dialog.getByTestId("worship-block-save").click();
 
   await page.getByTestId("ribbon-btn-add_item").click();
   dialog = page.getByRole("dialog");
@@ -201,7 +199,9 @@ test("recalcula horários automáticos depois de editar duração e mantém a ho
   dialog = page.getByRole("dialog");
   await dialog.getByTestId("item-name").fill("Continuação automática");
   await dialog.getByTestId("item-save").click();
-  const child = page.locator(".liturgy-page [data-item-id]").filter({ hasText: "Item do bloco" });
+  const child = page
+    .locator(".liturgy-page .tl-item--in-bloco[data-item-id]")
+    .filter({ hasText: "Item do bloco" });
   const continuation = page
     .locator(".liturgy-page [data-item-id]")
     .filter({ hasText: "Continuação automática" });
@@ -226,16 +226,32 @@ test("recalcula horários automáticos depois de editar duração e mantém a ho
       page.evaluate(() => {
         const days =
           JSON.parse(localStorage.getItem("user_data") || "{}")?.modules?.liturgy?.days || {};
-        return Object.values(days)
-          .flat()
-          .filter((item) => ["10h30 Item do bloco", "Continuação automática"].includes(item.item))
-          .map((item) => ({ time: item.time, mode: item.time_mode }));
+        const entries =
+          Object.values(days).find(
+            (list) =>
+              Array.isArray(list) &&
+              list.some((entry) => entry.kind === "block" && entry.label === "8h Bloco com horário")
+          ) || [];
+        const block = entries.find(
+          (entry) => entry.kind === "block" && entry.label === "8h Bloco com horário"
+        );
+        const child = block?.items?.find((item) => item.item === "10h30 Item do bloco");
+        const continuation = entries.find((entry) => entry.item === "Continuação automática");
+        return {
+          block: block && { time: block.time, mode: block.time_mode },
+          child: child && { time: child.time ?? null, mode: child.time_mode },
+          continuation: continuation && {
+            time: continuation.time,
+            mode: continuation.time_mode,
+          },
+        };
       })
     )
-    .toEqual([
-      { time: "", mode: "auto" },
-      { time: "", mode: "auto" },
-    ]);
+    .toEqual({
+      block: { time: "08:00", mode: "manual" },
+      child: { time: null, mode: "auto" },
+      continuation: { time: "", mode: "auto" },
+    });
   await page.reload();
   await page.getByTestId("modules-ready").waitFor({ state: "attached" });
   await expect(
@@ -564,7 +580,9 @@ test("trocar o bloco de um item na edição leva ele para o fim do bloco escolhi
   await page.getByRole("button", { name: "Editar liturgia" }).click();
   await expect(page.locator(".liturgy-page")).toBeVisible();
 
-  const card = page.locator(".liturgy-page [data-item-id]").filter({ hasText: "Item do Alfa" });
+  const card = page
+    .locator(".liturgy-page .tl-item--in-bloco[data-item-id]")
+    .filter({ hasText: "Item do Alfa" });
   await card.getByRole("button", { name: "Editar", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "Bloco" }).click();
@@ -572,13 +590,30 @@ test("trocar o bloco de um item na edição leva ele para o fim do bloco escolhi
   await dialog.getByTestId("item-save").click();
 
   const ordem = async () =>
-    (await page.locator(".liturgy-page [data-item-id]").allInnerTexts()).map((text) => {
-      const t = text.replace(/\s+/g, " ").toUpperCase();
-      if (t.includes("BLOCO ALFA")) return "blocoAlfa";
-      if (t.includes("BLOCO BETA")) return "blocoBeta";
-      if (t.includes("ITEM DO ALFA")) return "itemAlfa";
-      if (t.includes("ITEM DO BETA")) return "itemBeta";
-      return t;
+    page.evaluate(() => {
+      const map = (text) => {
+        const t = text.replace(/\s+/g, " ").trim().toUpperCase();
+        if (t.includes("BLOCO ALFA")) return "blocoAlfa";
+        if (t.includes("BLOCO BETA")) return "blocoBeta";
+        if (t.includes("ITEM DO ALFA")) return "itemAlfa";
+        if (t.includes("ITEM DO BETA")) return "itemBeta";
+        return t;
+      };
+      const out = [];
+      const roots = document.querySelectorAll(
+        ".liturgy-page .liturgy-tl-list > .tl-item[data-item-id]"
+      );
+      for (const root of roots) {
+        if (root.classList.contains("tl-item-bloco")) {
+          out.push(map(root.querySelector(".tl-bloco-name")?.textContent || ""));
+          for (const child of root.querySelectorAll(".tl-block-items > .tl-item[data-item-id]")) {
+            out.push(map(child.querySelector(".lit-card-title")?.textContent || ""));
+          }
+        } else {
+          out.push(map(root.querySelector(".lit-card-title")?.textContent || ""));
+        }
+      }
+      return out;
     });
 
   await expect.poll(ordem).toEqual(["blocoAlfa", "blocoBeta", "itemBeta", "itemAlfa"]);
@@ -606,7 +641,9 @@ test("item sem bloco que entra num bloco vai logo abaixo do cabeçalho, acima do
   await page.getByRole("button", { name: "Editar liturgia" }).click();
   await expect(page.locator(".liturgy-page")).toBeVisible();
 
-  const card = page.locator(".liturgy-page [data-item-id]").filter({ hasText: "Item sem bloco 4" });
+  const card = page
+    .locator(".liturgy-page .tl-item:not(.tl-item-bloco)[data-item-id]")
+    .filter({ hasText: "Item sem bloco 4" });
   await card.getByRole("button", { name: "Editar", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox", { name: "Bloco" }).click();
@@ -614,16 +651,33 @@ test("item sem bloco que entra num bloco vai logo abaixo do cabeçalho, acima do
   await dialog.getByTestId("item-save").click();
 
   const ordem = async () =>
-    (await page.locator(".liturgy-page [data-item-id]").allInnerTexts()).map((text) => {
-      const t = text.replace(/\s+/g, " ").toUpperCase();
-      if (t.includes("ITEM SEM BLOCO 2")) return "solto2";
-      if (t.includes("ITEM SEM BLOCO 3")) return "solto3";
-      if (t.includes("ITEM SEM BLOCO 4")) return "solto4";
-      if (t.includes("ITEM SEM BLOCO 5")) return "solto5";
-      if (t.includes("ITEM SEM BLOCO 6")) return "solto6";
-      if (t.includes("BLOCO 1")) return "bloco1";
-      if (t.includes("BLOCO 2")) return "bloco2";
-      return t;
+    page.evaluate(() => {
+      const map = (text) => {
+        const t = text.replace(/\s+/g, " ").trim().toUpperCase();
+        if (t.includes("ITEM SEM BLOCO 2")) return "solto2";
+        if (t.includes("ITEM SEM BLOCO 3")) return "solto3";
+        if (t.includes("ITEM SEM BLOCO 4")) return "solto4";
+        if (t.includes("ITEM SEM BLOCO 5")) return "solto5";
+        if (t.includes("ITEM SEM BLOCO 6")) return "solto6";
+        if (t.includes("BLOCO 1")) return "bloco1";
+        if (t.includes("BLOCO 2")) return "bloco2";
+        return t;
+      };
+      const out = [];
+      const roots = document.querySelectorAll(
+        ".liturgy-page .liturgy-tl-list > .tl-item[data-item-id]"
+      );
+      for (const root of roots) {
+        if (root.classList.contains("tl-item-bloco")) {
+          out.push(map(root.querySelector(".tl-bloco-name")?.textContent || ""));
+          for (const child of root.querySelectorAll(".tl-block-items > .tl-item[data-item-id]")) {
+            out.push(map(child.querySelector(".lit-card-title")?.textContent || ""));
+          }
+        } else {
+          out.push(map(root.querySelector(".lit-card-title")?.textContent || ""));
+        }
+      }
+      return out;
     });
 
   await expect

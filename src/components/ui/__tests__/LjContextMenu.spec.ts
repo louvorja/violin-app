@@ -24,10 +24,10 @@ const flush = async () => {
   await nextTick();
 };
 
-function mountMenu(items: LjMenuItem[]) {
+function mountMenu(items: LjMenuItem[], quick: LjMenuItem[] = []) {
   const wrapper = mountUi(LjContextMenu, {
     attachTo: document.body,
-    props: { items },
+    props: { items, quick },
     slots: {
       default: () =>
         h("div", { class: "alvo", tabindex: "0" }, [
@@ -125,6 +125,26 @@ describe("LjContextMenu", () => {
     await flush();
 
     expect(byText("Exportar vídeo")?.textContent).toContain("Baixe o vídeo primeiro");
+  });
+
+  it("as ações rápidas ficam no topo e também chamam a ação", async () => {
+    const play = vi.fn();
+    const target = mountMenu([{ label: "Detalhes", action: () => {} }], [
+      { label: "Reproduzir", action: play },
+    ]);
+
+    rightClick(target);
+    await flush();
+
+    const quick = document.querySelector(".lj-menu__quick");
+    expect(quick).not.toBeNull();
+    const button = Array.from(quick!.querySelectorAll('[role="menuitem"]')).find((el) =>
+      el.textContent?.includes("Reproduzir")
+    ) as HTMLElement;
+    button.click();
+    await flush();
+
+    expect(play).toHaveBeenCalledOnce();
   });
 
   it("submenu também funciona no menu de contexto", async () => {

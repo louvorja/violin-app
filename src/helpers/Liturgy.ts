@@ -6,11 +6,23 @@ import DateTime from "@/helpers/DateTime";
 import ScheduledStore from "@/helpers/ScheduledStore";
 import { KEYS } from "@/constants/UserDataKeys";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem, ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
+import { isCultoBloco } from "@/types/Worship";
+import type {
+  LiturgyBlock,
+  LiturgyEntry,
+  LiturgyItem,
+  ScheduledCategory,
+  ScheduledItem,
+} from "@/types/Liturgy";
 import { ICONS } from "@/config/Icons";
 import { utilitySpec } from "@/modules/liturgy/utility";
-
-const DEFAULT_COLOR = "#00004F";
+import { DEFAULT_COLOR, KIND_ICONS, kindOf } from "@/modules/liturgy/item";
+import {
+  findLiturgyItem,
+  flattenLiturgyItems,
+  legacyFlatLiturgyEntries,
+  normalizeLiturgyEntries,
+} from "@/modules/liturgy/entries";
 
 /** Formata Date → "YYYY-MM-DD" no fuso local (evita o bug do toISOString em UTC). */
 export function toLocalDate(d: Date): string {
@@ -69,38 +81,23 @@ function _dayKey(day: number): string {
   return `${KEYS.MODULES.LITURGY.DAYS}.${clampDay(day)}`;
 }
 
-function _isYoutube(url: string | undefined | null): boolean {
-  if (!url) return false;
-  return /youtu\.?be/i.test(url);
-}
-
 function iconForItem(item: LiturgyItem): string {
-  const map: Record<string, string> = {
-    [LiturgyItemTypeEnum.ANOTACAO]: ICONS.UI.NOTE_TEXT_OUTLINE,
-    [LiturgyItemTypeEnum.ARQUIVO]:
-      item.subtipo === "dir" ? ICONS.UI.FOLDER : ICONS.UI.FILE,
-    [LiturgyItemTypeEnum.SITE]: _isYoutube(item.url || item.subitem) ? ICONS.MEDIA.YOUTUBE : ICONS.UI.WEB,
-    [LiturgyItemTypeEnum.MUSICA]: ICONS.MUSIC.MUSIC,
-    [LiturgyItemTypeEnum.VIDEO_ONLINE]: ICONS.MEDIA.YOUTUBE,
-    [LiturgyItemTypeEnum.BG_PROJECTION]: ICONS.MODULES.BACKGROUND_PROJECTION,
-    [LiturgyItemTypeEnum.MEDIA_LIBRARY]:
-      item.subtipo === "image"
-        ? ICONS.MEDIA.IMAGE
-        : item.subtipo === "video"
-          ? ICONS.MEDIA.VIDEO_FILE
-          : item.subtipo === "audio"
-            ? ICONS.MEDIA.AUDIO
-            : item.subtipo === "pdf"
-              ? ICONS.UI.FILE_PDF
-              : ICONS.MEDIA.LIBRARY,
-    [LiturgyItemTypeEnum.BG_SOUND]: ICONS.MUSIC.PLAYBACK,
-    [LiturgyItemTypeEnum.ANUNCIOS]: ICONS.MODULES.ANNOUNCEMENTS,
-    [LiturgyItemTypeEnum.ITENS_AGENDADOS]: ICONS.CALENDAR.MULTISELECT,
-    [LiturgyItemTypeEnum.BLOCO]: ICONS.UI.DASHBOARD,
-    [LiturgyItemTypeEnum.OVERLAY]: ICONS.UI.LAYERS,
-    [LiturgyItemTypeEnum.UTILITY]: utilitySpec(item.util_module)?.icon || ICONS.MODULES.TIMER,
-  };
-  return map[item.tipo] || ICONS.UI.DOT;
+  if (item.tipo === LiturgyItemTypeEnum.UTILITY) {
+    return utilitySpec(item.util_module)?.icon || ICONS.MODULES.TIMER;
+  }
+  if (item.tipo === LiturgyItemTypeEnum.ARQUIVO && item.subtipo === "dir") {
+    return KIND_ICONS.folder;
+  }
+  if (item.tipo === LiturgyItemTypeEnum.BG_PROJECTION) {
+    return ICONS.MODULES.BACKGROUND_PROJECTION;
+  }
+  if (item.tipo === LiturgyItemTypeEnum.MEDIA_LIBRARY) {
+    if (item.subtipo === "pdf") return ICONS.UI.FILE_PDF;
+    if (item.subtipo === "audio") return ICONS.MEDIA.AUDIO;
+    if (item.subtipo !== "image" && item.subtipo !== "video") return ICONS.MEDIA.LIBRARY;
+  }
+  if (item.tipo === LiturgyItemTypeEnum.BLOCO) return ICONS.UI.DASHBOARD;
+  return KIND_ICONS[kindOf(item)] || ICONS.UI.DOT;
 }
 
 export default {
@@ -142,19 +139,27 @@ export default {
       migrated = true;
     }
 
-    const weeks = $userdata.get<Record<string, LiturgyItem[]> | null>(KEYS.MODULES.LITURGY.LEGACY_WEEKS, null);
+    const weeks = $userdata.get<Record<string, LiturgyItem[]> | null>(
+      KEYS.MODULES.LITURGY.LEGACY_WEEKS,
+      null
+    );
     if (weeks && typeof weeks === "object") {
       const keys = Object.keys(weeks);
       if (keys.length > 0) {
         await new Promise((r) => setTimeout(r, 0));
-        const activeWeek = $userdata.get<string | null>(KEYS.MODULES.LITURGY.LEGACY_ACTIVE_WEEK, null) || keys[0];
+        const activeWeek =
+          $userdata.get<string | null>(KEYS.MODULES.LITURGY.LEGACY_ACTIVE_WEEK, null) || keys[0];
         const items = weeks[activeWeek];
         if (Array.isArray(items) && items.length > 0) {
           const today = todayDayIndex();
           const existing = $userdata.get<LiturgyItem[] | null>(_dayKey(today), null);
           if (!existing || existing.length === 0) {
             $userdata.set(_dayKey(today), items);
-            $dev.write(`liturgy:migrate week ${activeWeek} → day`, today, `(${items.length} itens)`);
+            $dev.write(
+              `liturgy:migrate week ${activeWeek} → day`,
+              today,
+              `(${items.length} itens)`
+            );
           }
         }
         $userdata.set(KEYS.MODULES.LITURGY.LEGACY_WEEKS, {});
@@ -165,37 +170,31 @@ export default {
     }
 
     for (let d = 0; d <= 6; d++) {
-      const dayItems = $userdata.get<LiturgyItem[] | null>(_dayKey(d), null);
-      if (!Array.isArray(dayItems) || dayItems.length === 0) continue;
+      const raw = $userdata.get<unknown>(_dayKey(d), null);
+      if (!Array.isArray(raw) || raw.length === 0) continue;
+      const entries = normalizeLiturgyEntries(raw);
       let dirty = false;
-      const repaired = dayItems.map((it) => {
-        if (it && (it.id == null || it.id === "")) {
-          dirty = true;
-          return { ...it, id: uid() };
+      const repairItems = (items: LiturgyItem[]) =>
+        items.map((it) => {
+          if (it && (it.id == null || it.id === "")) {
+            dirty = true;
+            return { ...it, id: uid() };
+          }
+          return it;
+        });
+      const repairedEntries: LiturgyEntry[] = entries.map((entry) => {
+        if (isCultoBloco<LiturgyItem>(entry)) {
+          if (!entry.id) {
+            dirty = true;
+            return { ...entry, id: uid() };
+          }
+          return { ...entry, items: repairItems(entry.items) };
         }
-        return it;
+        return repairItems([entry])[0];
       });
-      if (dirty) {
-        $userdata.set(_dayKey(d), repaired);
-        $dev.write(`liturgy:repair-ids day ${d}`, repaired.length);
-        migrated = true;
-      }
-    }
-
-    for (let d = 0; d <= 6; d++) {
-      const dayItems = $userdata.get<LiturgyItem[] | null>(_dayKey(d), null);
-      if (!Array.isArray(dayItems) || dayItems.length === 0) continue;
-      let dirty = false;
-      const converted = dayItems.map((it) => {
-        if (it && (it.tipo as string) === "categoria") {
-          dirty = true;
-          return { ...it, tipo: LiturgyItemTypeEnum.BLOCO };
-        }
-        return it;
-      });
-      if (dirty) {
-        $userdata.set(_dayKey(d), converted);
-        $dev.write(`liturgy:migrate categoria→bloco day ${d}`, converted.length);
+      if (dirty || JSON.stringify(repairedEntries) !== JSON.stringify(raw)) {
+        $userdata.set(_dayKey(d), repairedEntries);
+        if (dirty) $dev.write(`liturgy:repair-ids day ${d}`, repairedEntries.length);
         migrated = true;
       }
     }
@@ -203,18 +202,41 @@ export default {
     return migrated;
   },
 
-  list(day?: number): LiturgyItem[] {
+  /** Array misto normalizado: blocos (objetos) e itens soltos. */
+  entries(day?: number): LiturgyEntry[] {
     const d = day == null ? this.getActiveDay() : clampDay(day);
-    return $userdata.get<LiturgyItem[]>(_dayKey(d), []) as LiturgyItem[];
+    return normalizeLiturgyEntries($userdata.get<unknown>(_dayKey(d), []));
   },
 
-  set(items: LiturgyItem[], day?: number): void {
+  /**
+   * Projeção plana legada (`BLOCO` + `blocoId`) para quem ainda lê a lista
+   * como antes (testes, integrações). O armazenamento e o módulo usam `entries`.
+   */
+  list(day?: number): LiturgyItem[] {
+    return legacyFlatLiturgyEntries(this.entries(day));
+  },
+
+  set(entries: LiturgyEntry[] | LiturgyItem[], day?: number): void {
     const d = day == null ? this.getActiveDay() : clampDay(day);
-    $userdata.set(_dayKey(d), items);
+    $userdata.set(_dayKey(d), normalizeLiturgyEntries(entries));
+  },
+
+  setEntries(entries: LiturgyEntry[], day?: number): void {
+    this.set(entries, day);
   },
 
   get(id: string, day?: number): LiturgyItem | null {
-    return this.list(day).find((i) => i.id === id) || null;
+    const d = day == null ? this.getActiveDay() : clampDay(day);
+    return findLiturgyItem(this.entries(d), id);
+  },
+
+  getBlock(id: string, day?: number): LiturgyBlock | null {
+    const d = day == null ? this.getActiveDay() : clampDay(day);
+    return (
+      this.entries(d).find(
+        (entry): entry is LiturgyBlock => isCultoBloco(entry) && entry.id === id
+      ) ?? null
+    );
   },
 
   /**
@@ -237,7 +259,7 @@ export default {
   },
 
   add(item: Partial<LiturgyItem>, day?: number): LiturgyItem {
-    const items = [...this.list(day)];
+    const entries = [...this.entries(day)];
     const merged: LiturgyItem = {
       id: uid(),
       tipo: LiturgyItemTypeEnum.ANOTACAO,
@@ -256,14 +278,14 @@ export default {
       ...item,
     };
     if (!merged.id) merged.id = uid();
-    items.push(merged);
-    this.set(items, day);
+    entries.push(merged);
+    this.set(entries, day);
     $dev.write("liturgy:add", merged.item || merged.tipo);
     return merged;
   },
 
   insert(item: Partial<LiturgyItem>, day: number, index: number): LiturgyItem {
-    const items = [...this.list(day)];
+    const entries = [...this.entries(day)];
 
     const merged: LiturgyItem = {
       id: uid(),
@@ -284,9 +306,9 @@ export default {
     };
     if (!merged.id) merged.id = uid();
 
-    const targetIndex = Math.max(0, Math.min(index, items.length));
-    items.splice(targetIndex, 0, merged);
-    this.set(items, day);
+    const targetIndex = Math.max(0, Math.min(index, entries.length));
+    entries.splice(targetIndex, 0, merged);
+    this.set(entries, day);
 
     $dev.write("liturgy:insert", merged.item || merged.tipo, `index=${targetIndex}`);
 
@@ -295,20 +317,52 @@ export default {
 
   update(id: string, patch: Partial<LiturgyItem>, day?: number): void {
     this.set(
-      this.list(day).map((i) => (i.id === id ? { ...i, ...patch } : i)),
+      this.entries(day).map((entry) => {
+        if (isCultoBloco<LiturgyItem>(entry)) {
+          return {
+            ...entry,
+            items: entry.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+          };
+        }
+        return entry.id === id ? { ...entry, ...patch } : entry;
+      }),
+      day
+    );
+  },
+
+  updateBlock(
+    id: string,
+    patch: Partial<Omit<LiturgyBlock, "kind" | "id" | "items">>,
+    day?: number
+  ): void {
+    this.set(
+      this.entries(day).map((entry) =>
+        isCultoBloco<LiturgyBlock>(entry) && entry.id === id ? { ...entry, ...patch } : entry
+      ),
       day
     );
   },
 
   remove(id: string, day?: number): void {
     this.set(
-      this.list(day).filter((i) => i.id !== id),
+      this.entries(day)
+        .filter((entry) => !(isCultoBloco(entry) && entry.id === id))
+        .map((entry) => {
+          if (!isCultoBloco<LiturgyItem>(entry)) {
+            return entry.id === id ? null : entry;
+          }
+          return {
+            ...entry,
+            items: entry.items.filter((item) => item.id !== id),
+          };
+        })
+        .filter((entry): entry is LiturgyEntry => entry !== null),
       day
     );
   },
 
-  reorder(items: LiturgyItem[], day?: number): void {
-    this.set([...items], day);
+  reorder(entries: LiturgyEntry[], day?: number): void {
+    this.set([...entries], day);
   },
 
   clear(day?: number): void {
@@ -327,7 +381,10 @@ export default {
   },
 
   getDayNote(day: number): string {
-    return $userdata.get<string>(`${KEYS.MODULES.LITURGY.DAY_NOTES}.${clampDay(day)}`, "") as string;
+    return $userdata.get<string>(
+      `${KEYS.MODULES.LITURGY.DAY_NOTES}.${clampDay(day)}`,
+      ""
+    ) as string;
   },
 
   setDayNote(day: number, html: string): void {
@@ -335,14 +392,40 @@ export default {
   },
 
   addAnnotation(title: string, text: string, cor = DEFAULT_COLOR, day?: number): LiturgyItem {
-    return this.add({ tipo: LiturgyItemTypeEnum.ANOTACAO, item: title, subitem: text || "", cor }, day);
+    return this.add(
+      { tipo: LiturgyItemTypeEnum.ANOTACAO, item: title, subitem: text || "", cor },
+      day
+    );
   },
 
-  addBloco(name: string, cor = DEFAULT_COLOR, day?: number): LiturgyItem {
-    return this.add({ tipo: LiturgyItemTypeEnum.BLOCO, item: name, cor }, day);
+  addBloco(name: string, cor = DEFAULT_COLOR, day?: number): LiturgyBlock {
+    const entries = [...this.entries(day)];
+    const block: LiturgyBlock = {
+      kind: "block",
+      id: uid("bloco_"),
+      label: name,
+      cor,
+      time_mode: "auto",
+      items: [],
+    };
+    entries.push(block);
+    this.set(entries, day);
+    $dev.write("liturgy:add-bloco", name);
+    return block;
   },
 
-  addFile(title: string, dir: string, dirInfo = "E", cor = DEFAULT_COLOR, day?: number): LiturgyItem {
+  /** Itens na ordem visual, sem os contêineres de bloco. */
+  flatItems(day?: number): LiturgyItem[] {
+    return flattenLiturgyItems(this.entries(day));
+  },
+
+  addFile(
+    title: string,
+    dir: string,
+    dirInfo = "E",
+    cor = DEFAULT_COLOR,
+    day?: number
+  ): LiturgyItem {
     const isFolder = dir.endsWith("/") || dir.endsWith("\\");
     return this.add(
       {
@@ -361,7 +444,13 @@ export default {
   addSite(title: string, url: string, cor = DEFAULT_COLOR, day?: number): LiturgyItem {
     const validUrl = this.validateUrl(url);
     return this.add(
-      { tipo: LiturgyItemTypeEnum.SITE, item: title, subitem: "Site " + validUrl, url: validUrl, cor },
+      {
+        tipo: LiturgyItemTypeEnum.SITE,
+        item: title,
+        subitem: "Site " + validUrl,
+        url: validUrl,
+        cor,
+      },
       day
     );
   },
@@ -409,7 +498,12 @@ export default {
     );
   },
 
-  addScheduledItem(categoriaId: string, categoriaNome: string, cor = DEFAULT_COLOR, day?: number): LiturgyItem {
+  addScheduledItem(
+    categoriaId: string,
+    categoriaNome: string,
+    cor = DEFAULT_COLOR,
+    day?: number
+  ): LiturgyItem {
     return this.add(
       {
         tipo: LiturgyItemTypeEnum.ITENS_AGENDADOS,
@@ -453,9 +547,7 @@ export default {
   },
 
   updateScheduledCategory(id: string | number, patch: Partial<ScheduledCategory>): void {
-    const cat = this.scheduledCategories().find(
-      (c) => String(c.id) === String(id)
-    );
+    const cat = this.scheduledCategories().find((c) => String(c.id) === String(id));
     if (cat) void ScheduledStore.saveCategory({ ...cat, ...patch });
   },
 
@@ -513,7 +605,10 @@ export default {
     void ScheduledStore.deleteItem(id);
   },
 
-  findScheduledForToday(categoriaId: string | number, date = new Date()): ScheduledItem | undefined {
+  findScheduledForToday(
+    categoriaId: string | number,
+    date = new Date()
+  ): ScheduledItem | undefined {
     const iso = toLocalDate(date);
     const catStr = String(categoriaId);
     const all = this.scheduledItems().filter((i) => String(i.categoria) === catStr);
@@ -529,7 +624,10 @@ export default {
   },
 
   getDayLiturgyId(day: number): string | null {
-    const map = $userdata.get<Record<number, string>>(KEYS.MODULES.LITURGY.DAY_LITURGIES, {}) as Record<number, string>;
+    const map = $userdata.get<Record<number, string>>(
+      KEYS.MODULES.LITURGY.DAY_LITURGIES,
+      {}
+    ) as Record<number, string>;
     return map[clampDay(day)] ?? null;
   },
 
@@ -576,4 +674,4 @@ export default {
   },
 
   iconForItem,
-}
+};

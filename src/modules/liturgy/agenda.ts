@@ -1,5 +1,6 @@
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+import { isCultoBloco } from "@/types/Worship";
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
 
 /**
  * Preparo da lista para exibição: agrupar os itens sob o bloco a que pertencem
@@ -213,4 +214,112 @@ export function agendaParaPersistir(lista: LiturgyItem[]): LiturgyItem[] {
     ...item,
     time: item.time_mode === "manual" ? item.time : "",
   }));
+}
+
+/* ==========================================================================
+ * Agenda no modelo novo: array misto de blocos (com itens aninhados) e itens
+ * soltos. A ordem do array é a ordem visual e a agenda anda nessa ordem.
+ * ========================================================================== */
+
+function advanceEnd(start: string, duration: number): string {
+  return start && duration > 0 ? somarMinutos(start, duration) : "";
+}
+
+function scheduleItem(
+  item: LiturgyItem,
+  prevEnd: string,
+  managedByBlock: boolean
+): { prepared: LiturgyItem; nextEnd: string } {
+  const hora = lerHorario(item.time);
+  const modo: "manual" | "auto" = managedByBlock
+    ? "auto"
+    : item.time_mode === "auto" || !hora
+      ? "auto"
+      : item.time_mode === "manual" || hora !== prevEnd
+        ? "manual"
+        : "auto";
+  const inicio = modo === "manual" ? hora : prevEnd;
+  const rawDur = Number(item.duration);
+  const dur = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(rawDur) : 0;
+  return {
+    prepared: { ...item, time: inicio, time_mode: modo },
+    nextEnd: advanceEnd(inicio, dur),
+  };
+}
+
+/**
+ * Calcula os horários de exibição das entradas: âncora do bloco, itens do
+ * bloco em continuação automática, e itens soltos com a mesma regra de antes.
+ */
+export function prepararAgendaEntries(entries: readonly LiturgyEntry[]): LiturgyEntry[] {
+  const result: LiturgyEntry[] = [];
+  let prevEnd = "";
+
+  for (const entry of entries) {
+    if (isCultoBloco<LiturgyItem>(entry)) {
+      const hora = lerHorario(entry.time);
+      const modo: "manual" | "auto" = entry.time_mode === "auto" || !hora ? "auto" : "manual";
+      const inicio = modo === "manual" ? hora : prevEnd;
+      const items: LiturgyItem[] = [];
+      let childEnd = inicio;
+      for (const item of entry.items) {
+        const scheduled = scheduleItem(item, childEnd, true);
+        items.push(scheduled.prepared);
+        childEnd = scheduled.nextEnd;
+      }
+      result.push({ ...entry, time: inicio, time_mode: modo, items });
+      prevEnd = childEnd;
+      continue;
+    }
+
+    const scheduled = scheduleItem(entry, prevEnd, false);
+    result.push(scheduled.prepared);
+    prevEnd = scheduled.nextEnd;
+  }
+
+  return result;
+}
+
+/** Guarda só as âncoras: bloco manual guarda a hora; item em bloco não guarda hora. */
+export function agendaEntriesParaPersistir(entries: readonly LiturgyEntry[]): LiturgyEntry[] {
+  return prepararAgendaEntries(entries).map((entry) => {
+    if (isCultoBloco<LiturgyItem>(entry)) {
+      return {
+        ...entry,
+        time: entry.time_mode === "manual" ? entry.time : "",
+        time_mode: entry.time_mode,
+        items: entry.items.map((item) => {
+          const clean = { ...item, time_mode: "auto" as const };
+          delete clean.time;
+          return clean;
+        }),
+      };
+    }
+    return {
+      ...entry,
+      time: entry.time_mode === "manual" ? entry.time : "",
+      time_mode: entry.time_mode,
+    };
+  });
+}
+
+/** Último horário de término da agenda (itens e blocos na ordem das entradas). */
+export function calcularHorarioFimEntries(entries: readonly LiturgyEntry[]): string {
+  let end = "";
+  const applyItem = (item: LiturgyItem) => {
+    const hora = lerHorario(item.time);
+    if (!hora) return;
+    const dur = Number(item.duration) || 0;
+    end = dur > 0 ? somarMinutos(hora, dur) : hora;
+  };
+  for (const entry of prepararAgendaEntries(entries)) {
+    if (isCultoBloco<LiturgyItem>(entry)) {
+      const hora = lerHorario(entry.time);
+      if (hora) end = hora;
+      for (const item of entry.items) applyItem(item);
+    } else {
+      applyItem(entry);
+    }
+  }
+  return end;
 }

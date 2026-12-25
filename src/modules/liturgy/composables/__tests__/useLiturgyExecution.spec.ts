@@ -637,6 +637,37 @@ describe("liturgia — vínculo de sobreposição", () => {
     expect(mocks.writeOverlaySlot).not.toHaveBeenCalled();
   });
 
+  it("anúncios respeitam a ordem de anuncios_ids e o índice inicial", async () => {
+    const { executeAnnouncements } = useLiturgyExecution();
+    mocks.idbGetAll.mockResolvedValue([
+      { id: "a", nome: "A", ordem: 1 },
+      { id: "b", nome: "B", ordem: 2 },
+    ]);
+    mocks.broadcastGetLastPayload.mockImplementation(() => {
+      const intent = mocks.broadcastSend.mock.calls.find(
+        ([type]) => type === BROADCAST_TYPE.ANNOUNCEMENTS_INTENT
+      );
+      return intent?.[1] ?? null;
+    });
+
+    await executeAnnouncements(
+      {
+        id: "n",
+        tipo: LiturgyItemTypeEnum.ANUNCIOS,
+        item: "Anúncios",
+        anuncios_ids: ["b", "a"],
+      } as unknown as LiturgyItem,
+      1
+    );
+
+    const call = mocks.broadcastSend.mock.calls.find(
+      ([type]) => type === BROADCAST_TYPE.ANNOUNCEMENTS_INTENT
+    );
+    const payload = call?.[1] as { slides: { id: string }[]; index: number };
+    expect(payload.slides.map((s) => s.id)).toEqual(["b", "a"]);
+    expect(payload.index).toBe(1);
+  });
+
   it("só liga o slot de anúncios se a janela de projeção realmente abrir", async () => {
     const { executeItem } = useLiturgyExecution();
     const announcement = linked({

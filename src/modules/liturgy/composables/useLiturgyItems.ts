@@ -1,16 +1,20 @@
 import { useLiturgyI18n, chaveLiturgia } from "../i18n";
 import { requestLiturgyImport } from "../openRequests";
-import { cleanUtilityConfig, utilitySpec, utilitySummary } from "../utility";
+import { agendaEntriesParaPersistir, lerHorario, prepararAgendaEntries } from "../agenda";
 import {
-  agendaParaPersistir,
-  agruparPorBloco,
-  blocoDaSecao,
-  indiceFimDoBloco,
-  lerHorario,
-  prepararAgenda,
-  reposicionarParaBloco,
-} from "../agenda";
+  findLiturgyItem,
+  flattenLiturgyItems,
+  newLiturgyBlock,
+  normalizeLiturgyEntries,
+  removeLiturgyItem,
+  updateLiturgyItem,
+} from "../entries";
+import { isCultoBloco } from "@/types/Worship";
 import { useLiturgyExecution } from "./useLiturgyExecution";
+import { useWorshipItemForm } from "./useWorshipItemForm";
+import { loadWorshipMusics } from "../musics";
+import { COLORS, DEFAULT_COLOR, DEFAULT_FORM } from "../itemForm";
+export { COLORS, DEFAULT_COLOR, DEFAULT_FORM, DEFAULT_FORM_ERRORS } from "../itemForm";
 import { ref, shallowRef, computed, watch, type Ref, type WritableComputedRef } from "vue";
 import $liturgy from "@/helpers/Liturgy";
 import $database from "@/helpers/Database";
@@ -20,19 +24,20 @@ import $idb from "@/helpers/IndexedDB";
 import { DB_TABLE } from "@/constants/DbTables";
 import Platform from "@/helpers/Platform";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { MusicActionEnum } from "@/enums/MusicActionEnum";
 import { readAllSlots as readAllOverlaySlots } from "@/helpers/Overlay";
 import type { OverlaySlot } from "@/types/Overlay";
 import { useBroadcastListener } from "@/composables/useBroadcastListener";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
-import type { LiturgyItem, ScheduledCategory, LiturgyMusicItem } from "@/types/Liturgy";
-import { hasPlayback, listSongs as listCustomSongs } from "@/helpers/CustomSongs";
-import { AUDIO_EXT, VIDEO_EXT } from "@constants/FileTypes";
+import type {
+  LiturgyBlock,
+  LiturgyEntry,
+  LiturgyItem,
+  ScheduledCategory,
+  LiturgyMusicItem,
+} from "@/types/Liturgy";
 import { localPathOf } from "@/helpers/FilePath";
 import { useMusicCatalog } from "@/composables/useMusicCatalog";
 import { musicTitle } from "@root/config/musicCatalog.mjs";
-import { canLinkOverlay } from "../overlayLink";
-import { horarioDoTitulo } from "../titleTime";
 import {
   importLiturgyFile,
   LITURGY_FILE_ACCEPT,
@@ -84,46 +89,6 @@ interface OnlineApiData {
   videos?: OnlineApiVideo[];
 }
 
-export const COLORS = [
-  "#00004F",
-  "#1e40af",
-  "#0891b2",
-  "#059669",
-  "#65a30d",
-  "#d97706",
-  "#dc2626",
-  "#7c3aed",
-  "#db2777",
-  "#475569",
-  "#000000",
-  "#ffffff",
-];
-export const DEFAULT_COLOR = "#00004F";
-
-export const DEFAULT_FORM_ERRORS = (): Record<string, string> => ({});
-
-export const DEFAULT_FORM = (): LiturgyItem => ({
-  id: "",
-  tipo: LiturgyItemTypeEnum.ANOTACAO,
-  item: "",
-  subitem: "",
-  cor: DEFAULT_COLOR,
-  duration: 0,
-  time: "",
-  time_mode: "auto",
-  dir: "",
-  dir_info: "E",
-  url: "",
-  musica: -1,
-  escolha: false,
-  has_instrumental_music: false,
-  subtipo: "",
-  blocoId: "",
-  overlay_id: "",
-  overlay_action: "activate",
-  linked_overlay_id: "",
-});
-
 export function useLiturgyItems(
   activeDay: Ref<number>,
   scheduledCategories: Ref<ScheduledCategory[]>
@@ -134,8 +99,6 @@ export function useLiturgyItems(
 
   const dialog = ref(false);
   const editIndex = ref(-1);
-  const form = ref<LiturgyItem>(DEFAULT_FORM());
-  const formErrors = ref<Record<string, string>>(DEFAULT_FORM_ERRORS());
   const fileImporting = ref(false);
   let selectedFile: File | null = null;
   let fileSaveToken = 0;
@@ -157,7 +120,6 @@ export function useLiturgyItems(
   const menuOpen = ref(false);
   const overlaySlots = ref<OverlaySlot[]>([]);
   const overlaySlotsLoaded = ref(false);
-  let titleTimeEnabled = false;
 
   const { executeItem, playMusic, openLyric, openUrl, openFile, isYoutube } = useLiturgyExecution();
 
@@ -172,14 +134,26 @@ export function useLiturgyItems(
     overlaySlots.value = [];
   });
 
-  const items: WritableComputedRef<LiturgyItem[]> = computed({
+  const entries: WritableComputedRef<LiturgyEntry[]> = computed({
     get() {
-      return prepararAgenda($liturgy.list(activeDay.value));
+      return prepararAgendaEntries($liturgy.entries(activeDay.value));
     },
-    set(val: LiturgyItem[]) {
-      $liturgy.set(agendaParaPersistir(val), activeDay.value);
+    set(val: LiturgyEntry[]) {
+      $liturgy.set(agendaEntriesParaPersistir(val), activeDay.value);
     },
   });
+
+  /** Itens na ordem visual (sem os contêineres de bloco). */
+  const items: WritableComputedRef<LiturgyItem[]> = computed({
+    get: () => flattenLiturgyItems(entries.value),
+    set: () => {
+      /* a gravação passa por `entries` */
+    },
+  });
+
+  const blocks = computed(
+    (): LiturgyBlock[] => entries.value.filter(isCultoBloco) as LiturgyBlock[]
+  );
 
   const totalDuration = computed(() =>
     items.value.reduce((s, i) => s + (Number(i.duration) || 0), 0)
@@ -189,6 +163,44 @@ export function useLiturgyItems(
   // Cada item exibido procurava sua música no catálogo inteiro (≈1.900 entradas).
   const musicById = computed(() => new Map(musicsList.value.map((m) => [Number(m.id_music), m])));
 
+  const itemForm = useWorshipItemForm({
+    t,
+    scheduledCategories,
+    getMusicById: (id) => musicById.value.get(id),
+    overlaySlots,
+    inferTimeFromTitle: true,
+    isEditing: () => editIndex.value >= 0,
+    normalizeUrl: (url) => $liturgy.validateUrl?.(url) ?? url,
+    scheduledCategoryName: (id) =>
+      scheduledCategories.value.find((category) => String(category.id) === String(id))?.nome,
+    scheduledForToday: (catId) => {
+      const activeDate = $liturgy.getActiveDate?.();
+      const find = $liturgy.findScheduledForToday;
+      return typeof find === "function"
+        ? (find(catId, activeDate) as Record<string, unknown> | undefined)
+        : undefined;
+    },
+    onFileDirChange: () => {
+      selectedFile = null;
+    },
+    onFileSelectionReset: () => {
+      selectedFile = null;
+    },
+  });
+  const {
+    form,
+    formErrors,
+    isAutoItemTitle,
+    resetForm,
+    setFormField,
+    onTypeChange,
+    setMusicChoice,
+    onMusicChange,
+    onScheduledCategoryChange,
+    validate: validateItemForm,
+    buildItem,
+  } = itemForm;
+
   /* ============== Listing ============== */
   function isChecked(item: LiturgyItem): boolean {
     return $liturgy.isCheckedToday(item);
@@ -196,84 +208,85 @@ export function useLiturgyItems(
 
   function toggleChecked(item: LiturgyItem): void {
     $liturgy.toggleChecked(item.id, activeDay.value);
-    items.value = [...items.value];
+    entries.value = [...entries.value];
   }
 
-  function onReorder(value: LiturgyItem[]): void {
-    const oldMap = new Map(items.value.map((item, i) => [item.id, i]));
-
-    const movedBlocoIds = new Set<string>();
-    for (let i = 0; i < value.length; i++) {
-      const item = value[i];
-      if (item.tipo === LiturgyItemTypeEnum.BLOCO) {
-        const oldIdx = oldMap.get(item.id);
-        if (oldIdx !== undefined && oldIdx !== i) {
-          movedBlocoIds.add(item.id);
-        }
-      }
-    }
-
-    const childrenByBloco = new Map<string, LiturgyItem[]>();
-    const childIds = new Set<string>();
-    for (const item of value) {
-      if (
-        item.tipo !== LiturgyItemTypeEnum.BLOCO &&
-        item.blocoId &&
-        movedBlocoIds.has(item.blocoId)
-      ) {
-        childIds.add(item.id);
-        if (!childrenByBloco.has(item.blocoId)) childrenByBloco.set(item.blocoId, []);
-        childrenByBloco.get(item.blocoId)!.push(item);
-      }
-    }
-
-    const withoutChildren = value.filter((x) => !childIds.has(x.id));
-    const repositioned: LiturgyItem[] = [];
-    for (const item of withoutChildren) {
-      repositioned.push(item);
-      if (childrenByBloco.has(item.id)) {
-        repositioned.push(...childrenByBloco.get(item.id)!);
-      }
-    }
-
-    items.value = agruparPorBloco(repositioned);
+  function onReorder(value: LiturgyEntry[]): void {
+    entries.value = normalizeLiturgyEntries(value);
   }
 
-  function adjustBlocoAssignment(itemId: string): void {
-    const list = items.value;
-    const idx = list.findIndex((i) => i.id === itemId);
-    if (idx < 0) return;
+  /** Obsoleto no modelo de blocos aninhados; mantido como no-op para a timeline antiga. */
+  function adjustBlocoAssignment(_itemId: string): void {}
 
-    const item = list[idx];
+  /* ============== Blocos ============== */
+  const blockDialog = ref(false);
+  const editingBlockId = ref<string | null>(null);
+  const blockForm = ref({ label: "", time: "", cor: DEFAULT_COLOR });
 
-    let nearestBloco: LiturgyItem | null = null;
-    for (let i = idx - 1; i >= 0; i--) {
-      if (list[i].tipo === LiturgyItemTypeEnum.BLOCO) {
-        nearestBloco = list[i];
-        break;
+  function openBlockDialog(block?: LiturgyBlock | string | null): void {
+    const id = typeof block === "string" ? block : (block?.id ?? null);
+    const rawEntries = $liturgy.entries(activeDay.value);
+    const target =
+      id !== null
+        ? (rawEntries.find(
+            (entry): entry is LiturgyBlock => isCultoBloco(entry) && entry.id === id
+          ) ?? null)
+        : null;
+    editingBlockId.value = target?.id ?? null;
+    blockForm.value = {
+      label: target?.label ?? "",
+      time: target?.time ?? "",
+      cor: target?.cor ?? DEFAULT_COLOR,
+    };
+    blockDialog.value = true;
+  }
+
+  function saveBlock(): void {
+    const label = blockForm.value.label.trim();
+    if (!label) return;
+    const time = lerHorario(blockForm.value.time);
+    const nextEntries = [...$liturgy.entries(activeDay.value)];
+    if (editingBlockId.value) {
+      const idx = nextEntries.findIndex(
+        (entry) => isCultoBloco(entry) && entry.id === editingBlockId.value
+      );
+      if (idx >= 0) {
+        const current = nextEntries[idx] as LiturgyBlock;
+        nextEntries[idx] = {
+          ...current,
+          label,
+          time: time || "",
+          time_mode: time ? "manual" : "auto",
+          cor: blockForm.value.cor || DEFAULT_COLOR,
+        };
       }
+    } else {
+      nextEntries.push(
+        newLiturgyBlock(label, {
+          time: time || undefined,
+          time_mode: time ? "manual" : "auto",
+          cor: blockForm.value.cor || DEFAULT_COLOR,
+        })
+      );
     }
-    const currBlocoId = nearestBloco?.id;
+    entries.value = normalizeLiturgyEntries(nextEntries);
+    blockDialog.value = false;
+  }
 
-    const prev = list[idx - 1];
-    const next = list[idx + 1];
-    const prevInBloco =
-      (prev?.tipo === LiturgyItemTypeEnum.BLOCO && prev.id === currBlocoId) ||
-      prev?.blocoId === currBlocoId;
-    const nextInBloco = next?.blocoId === currBlocoId;
-
-    if (item.blocoId && item.blocoId === currBlocoId) {
-      if (!prevInBloco && !nextInBloco) {
-        $liturgy.update(itemId, { blocoId: undefined }, activeDay.value);
-        items.value = [...items.value];
+  function confirmRemoveBlock(blockId: string): void {
+    const block = blocks.value.find((b) => b.id === blockId);
+    if (!block) return;
+    $alert.yesno({ text: chaveLiturgia("dialog.remove_block_confirm") }, (btn?: string) => {
+      if (btn !== "yes") return;
+      const nextEntries = [...$liturgy.entries(activeDay.value)];
+      const idx = nextEntries.findIndex((entry) => isCultoBloco(entry) && entry.id === blockId);
+      if (idx >= 0) {
+        // Os itens do bloco não somem junto: viram soltos no mesmo ponto do array.
+        nextEntries.splice(idx, 1, ...block.items);
+        entries.value = normalizeLiturgyEntries(nextEntries);
       }
-      return;
-    }
-
-    if (currBlocoId && prevInBloco && nextInBloco) {
-      $liturgy.update(itemId, { blocoId: currBlocoId }, activeDay.value);
-      items.value = [...items.value];
-    }
+      blockDialog.value = false;
+    });
   }
 
   const ICON_MAP: Record<string, string> = {
@@ -326,81 +339,73 @@ export function useLiturgyItems(
   }
 
   /* ============== Color ============== */
-  function changeColor(index: number): void {
-    const current = items.value[index]?.cor || DEFAULT_COLOR;
+  function changeColor(target: LiturgyItem | number): void {
+    const item = typeof target === "number" ? items.value[target] : target;
+    if (!item) return;
+    const current = item.cor || DEFAULT_COLOR;
     const idx = COLORS.findIndex((c) => c.toLowerCase() === current.toLowerCase());
     const next = COLORS[(idx + 1) % COLORS.length];
-    $liturgy.update(items.value[index].id, { cor: next }, activeDay.value);
-    items.value = [...items.value];
+    entries.value = updateLiturgyItem($liturgy.entries(activeDay.value), item.id, { cor: next });
   }
 
   /* ============== Bulk actions ============== */
   function markAll(checked: boolean): void {
     menuOpen.value = false;
     items.value.forEach((item) => {
-      if (item.tipo === LiturgyItemTypeEnum.BLOCO) return;
       const isCheckedNow = $liturgy.isCheckedToday(item);
       if (checked !== isCheckedNow) {
         $liturgy.toggleChecked(item.id, activeDay.value);
       }
     });
-    items.value = [...items.value];
+    entries.value = [...entries.value];
   }
 
   function invertSelection(): void {
     menuOpen.value = false;
     items.value.forEach((item) => {
-      if (item.tipo === LiturgyItemTypeEnum.BLOCO) return;
       $liturgy.toggleChecked(item.id, activeDay.value);
     });
-    items.value = [...items.value];
+    entries.value = [...entries.value];
   }
 
   function removeDone(): void {
     menuOpen.value = false;
     $alert.yesno({ text: chaveLiturgia("dialog.remove_done_confirm") }, (btn?: string) => {
       if (btn !== "yes") return;
-      const toRemove = items.value
-        .filter((i) => i.tipo !== LiturgyItemTypeEnum.BLOCO && $liturgy.isCheckedToday(i))
-        .map((i) => i.id);
-      $liturgy.set(agendaParaPersistir(items.value), activeDay.value);
-      toRemove.forEach((id) => $liturgy.remove(id, activeDay.value));
-      items.value = [...items.value];
+      let next = $liturgy.entries(activeDay.value);
+      for (const item of flattenLiturgyItems(next)) {
+        if ($liturgy.isCheckedToday(item)) next = removeLiturgyItem(next, item.id);
+      }
+      entries.value = normalizeLiturgyEntries(next);
     });
   }
 
   /* ============== Dialog ============== */
-  function fillTimeFromTitle(): void {
-    if (!titleTimeEnabled || form.value.blocoId) return;
-    form.value.time = horarioDoTitulo(form.value.item);
-    form.value.time_mode = form.value.time ? "manual" : "auto";
-  }
-
-  function openItemDialog(index = -1): void {
+  function openItemDialog(target?: LiturgyItem | number): void {
+    const flat = items.value;
+    const index =
+      typeof target === "number"
+        ? target
+        : target
+          ? flat.findIndex((item) => item.id === target.id)
+          : -1;
+    const item = index >= 0 ? flat[index] : null;
     selectedFile = null;
     fileSaveToken++;
     fileImporting.value = false;
     editIndex.value = index;
-    form.value = index >= 0 ? { ...DEFAULT_FORM(), ...items.value[index] } : DEFAULT_FORM();
-    // Compatibilidade com itens agendados legados que guardavam a categoria em `id`.
-    if (
-      form.value.tipo === LiturgyItemTypeEnum.ITENS_AGENDADOS &&
-      !form.value.ref_id &&
-      form.value.id
-    ) {
-      form.value.ref_id = form.value.id;
-    }
-    if (!form.value.blocoId && form.value.time_mode === "auto") form.value.time = "";
-    const original = $liturgy.list(activeDay.value).find((entry) => entry.id === form.value.id);
-    // Abrir preserva também a escolha de deixar Hora vazia. Editar o título
-    // pode sugerir uma nova hora, até o operador tocar no campo Hora.
-    // A inferência é efêmera: abrir um legado nunca modifica os dados.
-    titleTimeEnabled = index < 0 || form.value.time_mode !== "manual";
-    if (original?.time_mode !== "auto") fillTimeFromTitle();
-    formErrors.value = DEFAULT_FORM_ERRORS();
-    if (form.value.subtipo === "ja" || form.value.subtipo === "div") {
-      form.value.subtipo = "sung";
-    }
+    const initial = item ? { ...DEFAULT_FORM(), ...item } : null;
+    const owner = item
+      ? entries.value.find(
+          (entry) => isCultoBloco(entry) && entry.items.some((child) => child.id === item.id)
+        )
+      : null;
+    const original = item ? $liturgy.get(item.id, activeDay.value) : null;
+    resetForm(initial, {
+      blockId: owner && isCultoBloco(owner) ? owner.id : "",
+      isNew: index < 0,
+      original: original ?? null,
+    });
     dialog.value = true;
     void loadOverlaySlots();
   }
@@ -408,117 +413,24 @@ export function useLiturgyItems(
   function quickAdd(tipo: LiturgyItemTypeEnum): void {
     openItemDialog();
     form.value.tipo = tipo;
+    onTypeChange();
   }
 
-  function onTypeChange(): void {
-    selectedFile = null;
-    if (editIndex.value < 0) form.value.id = "";
-    if (form.value.tipo !== LiturgyItemTypeEnum.MUSICA) {
-      form.value.musica = -1;
-      form.value.escolha = false;
-    }
-    if (form.value.tipo !== LiturgyItemTypeEnum.VIDEO_ONLINE) {
-      form.value.url = "";
-      form.value.subitem = "";
-    }
-    if (form.value.tipo !== LiturgyItemTypeEnum.OVERLAY) {
-      form.value.overlay_id = "";
-      form.value.overlay_action = "activate";
-    }
-    // Arquivo selecionado pertence ao tipo anterior — limpa ao trocar.
-    form.value.dir = "";
-    form.value.ref_id = undefined;
-    form.value.subtipo = "";
-    if (form.value.tipo === LiturgyItemTypeEnum.MUSICA && form.value.musica === -1) {
-      form.value.escolha = true;
-    }
-    if (form.value.tipo === LiturgyItemTypeEnum.BLOCO) {
-      form.value.blocoId = undefined;
-    }
-    // O vínculo pertence ao tipo anterior, não à nova ação da liturgia.
-    form.value.linked_overlay_id = "";
-    if (form.value.tipo !== LiturgyItemTypeEnum.UTILITY) {
-      form.value.util_module = undefined;
-      form.value.util_config = undefined;
-      form.value.util_autostart = undefined;
-    }
-  }
-
-  function setMusicChoice(later: boolean | string): void {
-    form.value.escolha = !!later;
-    if (later) form.value.musica = -1;
-    if (!canLinkOverlay(form.value)) form.value.linked_overlay_id = "";
-  }
-
-  function onMusicChange(): void {
-    const m = musicById.value.get(Number(form.value.musica));
-    if (m) {
-      form.value.has_instrumental_music = !!m.has_instrumental_music;
-      form.value.escolha = false;
-    }
-  }
-
-  function onScheduledCategoryChange(): void {
-    const catId = form.value.ref_id || "";
-    const c = scheduledCategories.value.find((x) => String(x.id) === String(catId));
-    if (c) setFormField("item", c.nome);
-    // Atualiza a duração com base no item agendado do dia ativo.
-    const activeDate = $liturgy.getActiveDate();
-    const sched = catId ? $liturgy.findScheduledForToday(catId, activeDate) : undefined;
-    const arquivo = sched ? String((sched as Record<string, unknown>).arquivo || "") : "";
-    const ext = arquivo.split(".").pop()?.toLowerCase() || "";
-    const isMedia = [...VIDEO_EXT, ...AUDIO_EXT].includes(ext);
-    if (isMedia) {
-      const dur = (sched as Record<string, unknown>).duracao;
-      form.value.duration = typeof dur === "number" && dur > 0 ? Math.round(dur / 60) : 0;
-    } else {
-      form.value.duration = 0;
-    }
-  }
-
-  /**
-   * Gravar o item não muda a posição dele, então quem trocou o bloco vai para
-   * depois do último item vinculado ao bloco novo — é assim que a linha do
-   * item volta a entrar no bloco que o operador escolheu. Saiu do bloco: para
-   * depois do último filho do bloco de onde ele saiu, fora do `blocoId`, sem
-   * viajar até o fim da liturgia. Campo intocado não move nada: editar nome
-   * ou duração não embaralha a ordem da liturgia.
-   */
-  function reposicionarAposSalvar(
-    original: LiturgyItem,
-    built: Partial<LiturgyItem>
-  ): LiturgyItem[] | null {
-    const antes = original.blocoId || "";
-    const depois = built.blocoId || "";
-    if (antes === depois) return null;
-
-    const vista = [...items.value];
-    const indice = vista.findIndex((i) => i.id === original.id);
-    if (indice < 0) return null;
-
-    const destino = depois || blocoDaSecao(vista, indice);
-    if (!destino) return null;
-    return reposicionarParaBloco(vista, original.id, destino);
+  function appendToBlock(entries: LiturgyEntry[], blockId: string, item: LiturgyItem): void {
+    const block = entries.find(
+      (entry): entry is LiturgyBlock => isCultoBloco(entry) && entry.id === blockId
+    );
+    if (block) block.items.push(item);
+    else entries.push(item);
   }
 
   async function saveItem(): Promise<void> {
     if (fileImporting.value) return;
     const f = form.value;
 
-    if (!f.tipo) {
-      formErrors.value = { tipo: t("dialog.choose_type") };
-      return;
-    }
-    if (f.tipo !== LiturgyItemTypeEnum.ITENS_AGENDADOS && !String(f.item || "").trim()) {
-      formErrors.value = { item: t("dialog.set_name") };
-      return;
-    }
-    if (f.tipo === LiturgyItemTypeEnum.ITENS_AGENDADOS && !(f.ref_id || f.id)) {
-      formErrors.value = { ref_id: t("dialog.choose_scheduled") };
-      return;
-    }
-    if (f.tipo === LiturgyItemTypeEnum.UTILITY && !utilitySpec(f.util_module)) {
-      formErrors.value = { util_module: t("utility.choose_module") };
+    const errors = validateItemForm();
+    if (Object.keys(errors).length) {
+      formErrors.value = errors;
       return;
     }
 
@@ -546,214 +458,104 @@ export function useLiturgyItems(
       }
     }
 
-    const hora = lerHorario(f.time);
-    const rawDuration = Number(f.duration);
-    const duration = Number.isFinite(rawDuration) && rawDuration > 0 ? Math.round(rawDuration) : 0;
-    const built: Partial<LiturgyItem> = {
-      ...f,
-      duration,
-      time: f.blocoId ? "" : hora,
-      time_mode: !f.blocoId && hora ? "manual" : "auto",
-    };
-    switch (f.tipo) {
-      case LiturgyItemTypeEnum.ANOTACAO:
-        built.subitem = f.subitem || "";
-        break;
-      case LiturgyItemTypeEnum.SITE:
-        built.url = $liturgy.validateUrl(f.url);
-        built.subitem = `${t("inputs.site_prefix")} ${built.url}`;
-        break;
-      case LiturgyItemTypeEnum.ARQUIVO: {
-        const isDir = f.dir.endsWith("/") || f.dir.endsWith("\\");
-        built.subtipo = isDir ? "dir" : "arq";
-        built.subitem = `${isDir ? t("inputs.folder_prefix") : t("inputs.file_prefix")} ${f.dir}`;
-        break;
-      }
-      case LiturgyItemTypeEnum.MUSICA: {
-        if (f.escolha || Number(f.musica) === -1) {
-          built.escolha = true;
-          built.musica = -1;
-          built.subtipo = "escolha";
-          built.subitem = t("placeholders.music_choose");
-        } else {
-          const m = musicById.value.get(Number(f.musica));
-          built.escolha = false;
-          built.subtipo = f.subtipo || MusicActionEnum.SUNG;
-          built.subitem = m
-            ? musicTitle(m, t("data.music_prefix"))
-            : `${t("data.music_prefix")} #${f.musica}`;
-          built.id_music = Number(f.musica);
-          // Música personalizada → salva UUID em ref_id
-          if (m?.custom_song_id) {
-            built.ref_id = m.custom_song_id;
+    const targetBlockId = f.blocoId || null;
+    const isEditing = editIndex.value >= 0;
+    const finalItem = buildItem();
+    const itemId = finalItem.id;
+
+    let next = normalizeLiturgyEntries($liturgy.entries(activeDay.value));
+    let origBlockId: string | null = null;
+    let origEntryIndex = -1;
+    let origItemIndex = -1;
+    if (isEditing) {
+      for (let i = 0; i < next.length; i++) {
+        const entry = next[i];
+        if (isCultoBloco<LiturgyItem>(entry)) {
+          const itemIndex = entry.items.findIndex((item) => item.id === itemId);
+          if (itemIndex >= 0) {
+            origBlockId = entry.id;
+            origEntryIndex = i;
+            origItemIndex = itemIndex;
+            break;
           }
+        } else if (entry.id === itemId) {
+          origEntryIndex = i;
+          break;
         }
-        break;
       }
-      case LiturgyItemTypeEnum.ITENS_AGENDADOS: {
-        const catId = f.ref_id || f.id;
-        const c = scheduledCategories.value.find((x) => String(x.id) === String(catId));
-        built.ref_id = String(catId || "");
-        built.item = c?.nome || f.item || "";
-        // Resolve o item agendado do dia ativo para extrair ícone + nome do arquivo.
-        const activeDate = $liturgy.getActiveDate();
-        const sched = catId ? $liturgy.findScheduledForToday(catId, activeDate) : undefined;
-        const arquivo = sched ? String((sched as Record<string, unknown>).arquivo || "") : "";
-        if (arquivo) {
-          const ext = arquivo.split(".").pop()?.toLowerCase() || "";
-          const icon = ICON_MAP[ext] || ICONS.UI.FILE;
-          const filename = arquivo.split(/[\\/]/).pop() || arquivo;
-          built.subitem = `${icon}|||${filename}`;
-        } else {
-          built.subitem = "";
-        }
-        break;
-      }
-      case LiturgyItemTypeEnum.VIDEO_ONLINE:
-        built.url = f.url || "";
-        /*
-         * A segunda linha da lista é o NOME do vídeo (o título do YouTube,
-         * resolvido no formulário). A URL fica no item e é o que a execução
-         * usa; mostrá-la na lista escondia o nome que o operador escolheu.
-         */
-        built.subitem = f.subitem || built.url;
-        break;
-      case LiturgyItemTypeEnum.MEDIA_LIBRARY:
-        built.ref_id = f.ref_id;
-        built.dir = f.dir || "";
-        built.subtipo = f.subtipo || "";
-        built.item = f.item || f.subitem || "";
-        built.subitem = f.subitem || "";
-        break;
-      case LiturgyItemTypeEnum.BG_PROJECTION:
-        built.ref_id = f.ref_id;
-        built.dir = f.dir || "";
-        built.subtipo = f.subtipo || "";
-        built.item = f.item || f.subitem || "";
-        built.subitem = f.subitem || "";
-        break;
-      case LiturgyItemTypeEnum.BG_SOUND:
-        built.ref_id = f.ref_id;
-        built.dir = f.dir || "";
-        built.subtipo = "audio";
-        built.item = f.item || f.subitem || "";
-        built.subitem = f.subitem || "";
-        break;
-      case LiturgyItemTypeEnum.ANUNCIOS: {
-        const ids = Array.isArray(f.anuncios_ids) ? f.anuncios_ids : [];
-        built.anuncios_ids = ids;
-        built.item = f.item || t("types.anuncios");
-        built.subitem =
-          ids.length === 1
-            ? t("anuncios.count_one")
-            : ids.length > 1
-              ? t("anuncios.count_many", { count: ids.length })
-              : "";
-        break;
-      }
-      case LiturgyItemTypeEnum.OVERLAY: {
-        const slot = overlaySlots.value.find((s) => s.id === f.overlay_id);
-        built.overlay_id = f.overlay_id || "";
-        built.overlay_action = f.overlay_action || "activate";
-        const defaultLabel =
-          (built.overlay_action === "activate" ? t("overlay.activate") : t("overlay.deactivate")) +
-          ": " +
-          (slot?.name || built.overlay_id);
-        // Preserva o nome que o operador escolheu; gera o padrão só quando vazio.
-        built.item = String(f.item || "").trim() || defaultLabel;
-        built.subitem = slot?.name || built.overlay_id;
-        break;
-      }
-      case LiturgyItemTypeEnum.BLOCO:
-        built.subitem = "";
-        built.blocoId = undefined;
-        break;
-      case LiturgyItemTypeEnum.UTILITY: {
-        const config = cleanUtilityConfig(f.util_module, f.util_config || {});
-        const autoStart = !!f.util_autostart && !!utilitySpec(f.util_module)?.canAutoStart;
-        built.util_module = f.util_module;
-        built.util_config = config;
-        built.util_autostart = autoStart;
-        built.subitem = utilitySummary(f.util_module, config, autoStart, t);
-        break;
-      }
-    }
-    // Os campos do utilitário só existem no item utilitário.
-    if (f.tipo !== LiturgyItemTypeEnum.UTILITY) {
-      delete built.util_module;
-      delete built.util_config;
-      delete built.util_autostart;
     }
 
-    // Fixar o modo legado antes de alterar duração evita que uma continuação
-    // antiga pareça uma nova hora manual depois de recalcular a agenda.
-    const persisted = agendaParaPersistir(items.value);
-    $liturgy.set(persisted, activeDay.value);
-    let reposicionada: LiturgyItem[] | null = null;
-    if (editIndex.value >= 0) {
-      const original = items.value[editIndex.value];
-      $liturgy.update(original.id, built, activeDay.value);
-      reposicionada = reposicionarAposSalvar(original, built);
-    } else {
-      const destino = indiceFimDoBloco(persisted, built.blocoId);
-      if (destino < persisted.length) {
-        $liturgy.insert(built, activeDay.value, destino);
+    const samePlace =
+      isEditing && origEntryIndex >= 0 && (origBlockId ?? "") === (targetBlockId ?? "");
+    if (samePlace) {
+      if (origBlockId) {
+        const block = next[origEntryIndex] as LiturgyBlock;
+        next[origEntryIndex] = {
+          ...block,
+          items: block.items.map((item, idx) => (idx === origItemIndex ? finalItem : item)),
+        };
       } else {
-        $liturgy.add(built, activeDay.value);
+        next[origEntryIndex] = finalItem;
       }
+    } else {
+      if (isEditing) next = removeLiturgyItem(next, itemId);
+      if (targetBlockId) appendToBlock(next, targetBlockId, finalItem);
+      else next.push(finalItem);
     }
-    items.value = reposicionada ?? [...items.value];
+    entries.value = next;
     dialog.value = false;
   }
 
-  function confirmRemove(index?: number, fromDialog = false): void {
-    if (index === undefined || index < 0 || index >= items.value.length) return;
-    const item = items.value[index];
+  function confirmRemove(target?: LiturgyItem | number, fromDialog = false): void {
+    const item =
+      typeof target === "number"
+        ? items.value[target]
+        : target && typeof target === "object"
+          ? target
+          : undefined;
+    if (!item) return;
     const id = item.id;
 
     $alert.yesno({ text: chaveLiturgia("dialog.remove_confirm") }, (btn?: string) => {
       if (btn !== "yes") return;
-
-      $liturgy.set(agendaParaPersistir(items.value), activeDay.value);
-      if (item.tipo === LiturgyItemTypeEnum.BLOCO) {
-        const list = $liturgy.list(activeDay.value);
-        for (const child of list) {
-          if (child.blocoId === id) {
-            $liturgy.update(child.id, { blocoId: undefined }, activeDay.value);
-          }
-        }
-      }
-
-      $liturgy.remove(id, activeDay.value);
-      items.value = [...items.value];
+      entries.value = removeLiturgyItem($liturgy.entries(activeDay.value), id);
       if (fromDialog) dialog.value = false;
     });
   }
 
-  function cloneItem(index: number): void {
-    if (index < 0 || index >= items.value.length) return;
-
-    const persisted = agendaParaPersistir(items.value);
-    const itemToClone = persisted[index];
-    $liturgy.set(persisted, activeDay.value);
-
-    const {
-      id,
-      checked_days: _,
-      ...cloned
-    } = itemToClone as LiturgyItem & { checked_days?: string };
-
-    $liturgy.insert(cloned, activeDay.value, index + 1);
-
-    items.value = $liturgy.list(activeDay.value);
+  function cloneItem(target: LiturgyItem | number): void {
+    const item = typeof target === "number" ? items.value[target] : target;
+    if (!item) return;
+    const clone: LiturgyItem & { checked_days?: string } = {
+      ...item,
+      id: crypto.randomUUID?.() ?? `item_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+      checked: "",
+    };
+    delete clone.checked_days;
+    let next = normalizeLiturgyEntries($liturgy.entries(activeDay.value));
+    let placed = false;
+    next = next.map((entry) => {
+      if (!isCultoBloco<LiturgyItem>(entry)) return entry;
+      const idx = entry.items.findIndex((child) => child.id === item.id);
+      if (idx < 0) return entry;
+      placed = true;
+      const items = [...entry.items];
+      items.splice(idx + 1, 0, clone);
+      return { ...entry, items };
+    });
+    if (!placed) {
+      const idx = next.findIndex((entry) => !isCultoBloco(entry) && entry.id === item.id);
+      if (idx >= 0) next.splice(idx + 1, 0, clone);
+      else next.push(clone);
+    }
+    entries.value = next;
   }
 
   function confirmClear(stopTimer?: () => void): void {
-    if (!items.value.length) return;
+    if (!entries.value.length) return;
     $alert.yesno({ text: chaveLiturgia("dialog.clear_confirm") }, (btn?: string) => {
       if (btn !== "yes") return;
-      $liturgy.clear(activeDay.value);
-      items.value = [];
+      entries.value = [];
       if (stopTimer) stopTimer();
     });
   }
@@ -839,7 +641,7 @@ export function useLiturgyItems(
       }
       await _addDroppedFile(file, e);
     }
-    items.value = [...items.value];
+    entries.value = normalizeLiturgyEntries($liturgy.entries(activeDay.value));
   }
 
   async function _addDroppedFile(file: File, e: DragEvent): Promise<void> {
@@ -925,26 +727,7 @@ export function useLiturgyItems(
 
   /* ============== Music list ============== */
   async function loadMusicsList(): Promise<void> {
-    try {
-      const data = await $database.get<LiturgyMusicItem[] | { data: LiturgyMusicItem[] }>(
-        `${idioma()}_musics`
-      );
-      const catalog = Array.isArray(data) ? data : data?.data || [];
-
-      // Músicas personalizadas (custom_collections) — IDs virtuais negativos
-      // Começam em -2 para evitar conflito com o placeholder -1 do select.
-      const customSongs = await listCustomSongs();
-      const customItems: LiturgyMusicItem[] = customSongs.map((s, i) => ({
-        id_music: -(i + 2),
-        name: s.nome,
-        custom_song_id: s.id,
-        has_instrumental_music: hasPlayback(s),
-      }));
-
-      musicsCache.value = [...catalog, ...customItems];
-    } catch {
-      musicsCache.value = [];
-    }
+    musicsCache.value = await loadWorshipMusics(idioma());
   }
 
   const videosCache = shallowRef<VideoItem[]>([]);
@@ -1051,23 +834,6 @@ export function useLiturgyItems(
     videosCache.value = all;
   }
 
-  function setFormField(field: string, value: unknown): void {
-    (form.value as Record<string, unknown>)[field] = value;
-    if (field === "time") titleTimeEnabled = false;
-    if (field === "dir" && form.value.tipo === LiturgyItemTypeEnum.ARQUIVO) {
-      form.value.ref_id = undefined;
-      selectedFile = null;
-    }
-    if (field === "blocoId") {
-      form.value.time = "";
-      form.value.time_mode = "auto";
-    }
-    if (field === "item" || field === "blocoId") fillTimeFromTitle();
-    if (formErrors.value[field]) {
-      delete formErrors.value[field];
-    }
-  }
-
   function toggleMenuOpen(): void {
     menuOpen.value = !menuOpen.value;
   }
@@ -1081,13 +847,22 @@ export function useLiturgyItems(
     editIndex,
     form,
     formErrors,
+    isAutoItemTitle,
     fileImporting,
     musicsCache,
     videosCache,
     isDraggingOver,
     menuOpen,
     overlaySlots,
+    entries,
     items,
+    blocks,
+    blockDialog,
+    blockForm,
+    editingBlockId,
+    openBlockDialog,
+    saveBlock,
+    confirmRemoveBlock,
     totalDuration,
     musicsList,
     isChecked,

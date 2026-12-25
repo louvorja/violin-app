@@ -5,13 +5,16 @@ import $docs from "@/helpers/DocStore";
 import $liturgy, { toLocalDate } from "@/helpers/Liturgy";
 import { DB_TABLE } from "@/constants/DbTables";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import type { BiblePassage } from "@/types/Bible";
 import type { LiturgyLibraryItem } from "@/types/LiturgyLibrary";
-import { agendaParaPersistir, lerHorario } from "../agenda";
+import { agendaEntriesParaPersistir, lerHorario } from "../agenda";
 import { horarioDoTitulo } from "../titleTime";
+import { isCultoBloco } from "@/types/Worship";
+import { normalizeLiturgyEntries } from "../entries";
+import { DEFAULT_COLOR } from "../item";
 
 const TABLE = DB_TABLE.LITURGY_LIBRARY;
-const DEFAULT_COLOR = "#00004F";
 const JA_GROUP_KEY = /^\d+$/;
 const HEX_COLOR = /^#[\da-f]{6}$/i;
 
@@ -32,6 +35,50 @@ export const WEEKDAY_KEYS = [
   "saturday",
 ] as const;
 
+/** Limites do contrato de projeção: o JSON externo não decide o tamanho da tela. */
+const MAX_BIBLE_TEXT = 100_000;
+const MAX_BIBLE_REFERENCE = 4_096;
+const MAX_BIBLE_VERSES = 200;
+
+/** Trecho bíblico vindo de arquivo: só entra se der para projetar sem surpresa. */
+function _normalizeBiblePassage(raw: unknown): BiblePassage | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (Array.isArray(r.verses) && r.verses.length > MAX_BIBLE_VERSES) return undefined;
+  const bookId = Number(r.book_id);
+  const chapter = Number(r.chapter);
+  const versionId = Number(r.version_id);
+  const verses = Array.isArray(r.verses)
+    ? [...new Set(r.verses.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))].sort(
+        (a, b) => a - b
+      )
+    : [];
+  if (
+    !Number.isSafeInteger(bookId) ||
+    bookId <= 0 ||
+    !Number.isSafeInteger(chapter) ||
+    chapter <= 0 ||
+    !verses.length ||
+    typeof r.reference !== "string" ||
+    r.reference.length > MAX_BIBLE_REFERENCE ||
+    !r.reference.trim() ||
+    typeof r.text !== "string" ||
+    r.text.length > MAX_BIBLE_TEXT ||
+    !r.text.trim() ||
+    verses.length > MAX_BIBLE_VERSES
+  ) {
+    return undefined;
+  }
+  return {
+    reference: r.reference,
+    text: r.text,
+    book_id: bookId,
+    chapter,
+    verses,
+    ...(Number.isSafeInteger(versionId) && versionId > 0 ? { version_id: versionId } : {}),
+  };
+}
+
 /**
  * Normaliza um item de liturgia importado (JSON externo) para um `LiturgyItem`
  * válido. Itens não-objeto são rejeitados (retorna null); itens com campos
@@ -43,7 +90,7 @@ function _normalizeLiturgyItem(raw: unknown): LiturgyItem | null {
   const r = raw as Record<string, unknown>;
 
   const tipoRaw = typeof r.tipo === "string" ? r.tipo : "";
-  const tipo = LiturgyItemTypeEnum.fromString(tipoRaw) ?? LiturgyItemTypeEnum.ANOTACAO;
+  const declarado = LiturgyItemTypeEnum.fromString(tipoRaw) ?? LiturgyItemTypeEnum.ANOTACAO;
 
   const id =
     typeof r.id === "string" && r.id !== ""
@@ -61,11 +108,20 @@ function _normalizeLiturgyItem(raw: unknown): LiturgyItem | null {
   const time = rawTime || inferredTime;
   const timeMode = rawTimeMode ?? (inferredTime ? "manual" : undefined);
 
+  const passage = _normalizeBiblePassage(r.bible);
+  // Um item "biblia" sem trecho projetável não é Bíblia: vira anotação, em vez
+  // de falhar na hora de ir ao ar. O contrário também vale: `bible` só fica no
+  // tipo Bíblia.
+  const tipo =
+    declarado === LiturgyItemTypeEnum.BIBLIA && !passage ? LiturgyItemTypeEnum.ANOTACAO : declarado;
+  const bible = tipo === LiturgyItemTypeEnum.BIBLIA ? passage : undefined;
+  const item = itemText.trim() !== "" || !bible ? itemText : bible.reference;
+
   return {
     id,
     tipo,
     subtipo: typeof r.subtipo === "string" ? r.subtipo : "",
-    item: itemText,
+    item,
     subitem: typeof r.subitem === "string" ? r.subitem : "",
     cor: typeof r.cor === "string" && r.cor !== "" ? r.cor : DEFAULT_COLOR,
     duration: Number(r.duration) || 0,
@@ -96,6 +152,7 @@ function _normalizeLiturgyItem(raw: unknown): LiturgyItem | null {
       ? { overlay_action: r.overlay_action }
       : {}),
     ...(typeof r.linked_overlay_id === "string" ? { linked_overlay_id: r.linked_overlay_id } : {}),
+    ...(bible ? { bible } : {}),
     // Utilitário: só módulo conhecido, e a configuração passa pelo mesmo filtro do formulário.
     ...(typeof r.util_module === "string" && utilitySpec(r.util_module)
       ? {
@@ -141,7 +198,7 @@ function _parseIniSections(text: string): Record<string, Record<string, string>>
 /**
  * Converte uma cor `TColor` do Delphi (`$00BBGGRR`, hex invertido, sem canal
  * alfa real) para `#RRGGBB`. Ex.: `$004F0000` (a cor padrão do LouvorJA
- * clássico) vira `#00004F` — mesmo valor já usado como `DEFAULT_COLOR` aqui.
+ * clássico) vira `#00004F` — o mesmo `DEFAULT_COLOR` compartilhado.
  */
 function _delphiColorToHex(value: string | undefined): string {
   if (!value || !value.startsWith("$")) return DEFAULT_COLOR;
@@ -199,7 +256,7 @@ function _jaFallbackName(firstItem: LiturgyItem | undefined, index: number): str
  * nome: `useLiturgyImport` renomeia pela posição (1ª = sábado, 2ª = domingo).
  * Este nome aqui serve para inspecionar o formato.
  */
-export function parseJaImport(text: string): { name: string; items: LiturgyItem[] }[] | null {
+export function parseJaImport(text: string): { name: string; items: LiturgyEntry[] }[] | null {
   const sections = _parseIniSections(text);
   const geral = sections["Geral"];
   if (!geral) return null;
@@ -209,7 +266,7 @@ export function parseJaImport(text: string): { name: string; items: LiturgyItem[
     .sort((a, b) => Number(a) - Number(b));
   if (groupKeys.length === 0) return null;
 
-  const liturgies: { name: string; items: LiturgyItem[] }[] = [];
+  const liturgies: { name: string; items: LiturgyEntry[] }[] = [];
   groupKeys.forEach((key, index) => {
     const ids = geral[key]
       .split(";")
@@ -218,15 +275,73 @@ export function parseJaImport(text: string): { name: string; items: LiturgyItem[
     const rawItems = ids
       .map((id) => (sections[id] ? _mapJaItemFields(id, sections[id]) : null))
       .filter((i): i is Record<string, unknown> => i !== null);
-    const items = rawItems.map(_normalizeLiturgyItem).filter((i): i is LiturgyItem => i !== null);
-    if (items.length === 0) return;
+    const flatItems = rawItems
+      .map(_normalizeLiturgyItem)
+      .filter((i): i is LiturgyItem => i !== null);
+    if (flatItems.length === 0) return;
+    // No `.ja` a categoria abre uma seção e os itens seguintes (sem `blocoId`
+    // no arquivo) pertencem a ela até a próxima categoria.
+    const entries: LiturgyEntry[] = [];
+    let currentBlock: LiturgyEntry | null = null;
+    for (const item of flatItems) {
+      if (item.tipo === LiturgyItemTypeEnum.BLOCO) {
+        const normalized = normalizeLiturgyEntries([item])[0];
+        currentBlock = normalized;
+        if (isCultoBloco(normalized)) normalized.items = [];
+        entries.push(currentBlock);
+      } else if (currentBlock && isCultoBloco<LiturgyItem>(currentBlock)) {
+        const { blocoId: _ignored, ...rest } = item;
+        currentBlock.items.push(rest as LiturgyItem);
+      } else {
+        entries.push(item);
+      }
+    }
 
-    const firstBloco = items.find((i) => i.tipo === LiturgyItemTypeEnum.BLOCO);
-    const name = firstBloco?.item.trim() || _jaFallbackName(items[0], index);
-    liturgies.push({ name, items });
+    const firstBlock = entries.find((entry) => isCultoBloco(entry));
+    const rawFirstBlock = flatItems.find((i) => i.tipo === LiturgyItemTypeEnum.BLOCO);
+    const name =
+      (isCultoBloco(firstBlock) ? firstBlock.label.trim() : "") ||
+      rawFirstBlock?.item.trim() ||
+      _jaFallbackName(flatItems[0], index);
+    liturgies.push({ name, items: entries });
   });
 
   return liturgies.length > 0 ? liturgies : null;
+}
+
+function normalizeLibraryItem(item: LiturgyLibraryItem): LiturgyLibraryItem {
+  return { ...item, items: normalizeLiturgyEntries(item.items) };
+}
+
+/** Normaliza um array importado (itens novos/legados) validando cada item. */
+function normalizeImportedEntries(raw: unknown[]): LiturgyEntry[] {
+  const rawEntries: unknown[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    if (isCultoBloco(entry)) {
+      const block = entry as {
+        kind: "block";
+        id?: unknown;
+        label?: unknown;
+        time?: unknown;
+        time_mode?: unknown;
+        cor?: unknown;
+        items?: unknown;
+      };
+      const normalizedItems = (Array.isArray(block.items) ? block.items : [])
+        .map(_normalizeLiturgyItem)
+        .filter((item): item is LiturgyItem => item !== null);
+      rawEntries.push({
+        ...(entry as object),
+        kind: "block",
+        items: normalizedItems,
+      });
+    } else {
+      const item = _normalizeLiturgyItem(entry);
+      if (item) rawEntries.push(item);
+    }
+  }
+  return normalizeLiturgyEntries(rawEntries);
 }
 
 export function useLiturgyLibrary() {
@@ -235,7 +350,7 @@ export function useLiturgyLibrary() {
   async function list(filter?: string): Promise<LiturgyLibraryItem[]> {
     loading.value = true;
     try {
-      const all = await $docs.getAll<LiturgyLibraryItem>(TABLE);
+      const all = (await $docs.getAll<LiturgyLibraryItem>(TABLE)).map(normalizeLibraryItem);
       if (filter) {
         const q = filter.toLowerCase();
         return all.filter((i) => i.name.toLowerCase().includes(q));
@@ -247,11 +362,12 @@ export function useLiturgyLibrary() {
   }
 
   async function get(id: string): Promise<LiturgyLibraryItem | undefined> {
-    return $docs.get<LiturgyLibraryItem>(TABLE, id);
+    const item = await $docs.get<LiturgyLibraryItem>(TABLE, id);
+    return item ? normalizeLibraryItem(item) : undefined;
   }
 
   async function getByName(name: string): Promise<LiturgyLibraryItem | undefined> {
-    const all = await $docs.getAll<LiturgyLibraryItem>(TABLE);
+    const all = (await $docs.getAll<LiturgyLibraryItem>(TABLE)).map(normalizeLibraryItem);
     return all.find((i) => i.name.toLowerCase() === name.toLowerCase());
   }
 
@@ -261,7 +377,7 @@ export function useLiturgyLibrary() {
     const cleanData = JSON.parse(
       JSON.stringify({
         ...data,
-        items: agendaParaPersistir(data.items),
+        items: agendaEntriesParaPersistir(normalizeLiturgyEntries(data.items)),
       })
     ) as typeof data;
     const now = new Date().toISOString();
@@ -301,14 +417,12 @@ export function useLiturgyLibrary() {
 
   function parseImport(
     json: string
-  ): { name: string; color?: string; items: LiturgyItem[] } | null {
+  ): { name: string; color?: string; items: LiturgyEntry[] } | null {
     try {
       const data = JSON.parse(json);
       if (data && typeof data.name === "string" && Array.isArray(data.items)) {
         const rawItems = data.items as unknown[];
-        const items = rawItems
-          .map(_normalizeLiturgyItem)
-          .filter((i): i is LiturgyItem => i !== null);
+        const items = normalizeImportedEntries(rawItems);
         // Se o arquivo tinha itens mas nenhum foi válido, rejeita o import inteiro.
         if (rawItems.length > 0 && items.length === 0) return null;
         const color =

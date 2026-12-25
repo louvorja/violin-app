@@ -1,13 +1,7 @@
-/**
- * Recolher/expandir um bloco da timeline.
- *
- * O botão fica no canto direito do cabeçalho e é sempre visível (no toque não
- * existe hover). O recolhimento esconde apenas os itens VINCULADOS ao bloco
- * (`blocoId`), não os soltos que aparecem na mesma seção — é o modelo de dados,
- * e é o que a tela tem de respeitar.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 
 vi.mock("vuedraggable", () => ({
   default: {
@@ -32,41 +26,37 @@ vi.mock("@/helpers/ScrollMemory", () => ({
 import LiturgyTimeline from "../LiturgyTimeline.vue";
 import { resetCollapsedBlocos } from "../../composables/useCollapsedBlocos";
 
-type Item = {
-  id: string;
-  tipo: string;
-  item: string;
-  duration?: number;
-  cor?: string;
-  blocoId?: string;
-};
-
-const bloco = (id: string, nome: string): Item => ({
+const bloco = (id: string, label: string, items: LiturgyItem[]): LiturgyBlock => ({
+  kind: "block",
   id,
-  tipo: "bloco",
-  item: nome,
+  label,
   cor: "#00004F",
-  duration: 0,
+  items,
 });
-const filho = (id: string, blocoId?: string): Item => ({
+const filho = (id: string): LiturgyItem => ({
   id,
-  tipo: "anotacao",
+  tipo: LiturgyItemTypeEnum.ANOTACAO,
+  subtipo: "",
+  musica: -1,
   item: `Item ${id}`,
+  subitem: "",
+  cor: "#00004F",
   duration: 1,
-  ...(blocoId ? { blocoId } : {}),
+  dir: "",
+  dir_info: "E",
+  url: "",
+  escolha: false,
+  has_instrumental_music: false,
 });
 
-const ITENS: Item[] = [
-  bloco("b1", "Bloco Um"),
-  filho("i1", "b1"),
-  filho("i2", "b1"),
-  /* Solto: aparece sob o cabeçalho, mas não pertence ao bloco. */
+const ENTRIES: LiturgyEntry[] = [
+  bloco("b1", "Bloco Um", [filho("i1"), filho("i2")]),
+  /* Solto: diretamente no array, fora de qualquer bloco. */
   filho("solto"),
-  bloco("b2", "Bloco Dois"),
-  filho("i3", "b2"),
+  bloco("b2", "Bloco Dois", [filho("i3")]),
 ];
 
-function montar() {
+function montar(isChecked: (item: LiturgyItem) => boolean = () => false) {
   return mount(LiturgyTimeline, {
     global: {
       stubs: {
@@ -74,11 +64,12 @@ function montar() {
       },
     },
     props: {
-      items: ITENS as never,
-      isChecked: () => false,
+      entries: ENTRIES,
+      isChecked,
       subtitleFor: () => "",
       onReorder: vi.fn(),
       openItemDialog: vi.fn(),
+      openBlockDialog: vi.fn(),
       cloneItem: vi.fn(),
       confirmRemove: vi.fn(),
       executeItem: vi.fn(),
@@ -90,7 +81,6 @@ function montar() {
   });
 }
 
-/** O invólucro animado: é ele que recolhe (classe), não o cartão. */
 const colapso = (wrapper: ReturnType<typeof montar>, id: string) =>
   wrapper.find(`[data-item-id="${id}"] .tl-collapse`);
 
@@ -110,22 +100,21 @@ describe("bloco: recolher e expandir", () => {
     expect(botoesRecolher(wrapper)[0].attributes("aria-expanded")).toBe("true");
   });
 
-  it("recolher esconde os itens vinculados do bloco", async () => {
+  it("recolher esconde os itens do bloco e mantém o item solto fora dele", async () => {
     const wrapper = montar();
 
     await botoesRecolher(wrapper)[0].trigger("click");
 
-    expect(colapso(wrapper, "i1").classes()).toContain("tl-collapse--closed");
-    expect(colapso(wrapper, "i2").classes()).toContain("tl-collapse--closed");
+    expect(colapso(wrapper, "b1").classes()).toContain("tl-collapse--closed");
+    expect(wrapper.find(`[data-item-id="b1"] [data-item-id="i1"]`).exists()).toBe(true);
+    expect(wrapper.find(`[data-item-id="b1"] [data-item-id="solto"]`).exists()).toBe(false);
   });
 
-  it("item solto na mesma seção NÃO é escondido", async () => {
-    const wrapper = montar();
-
-    await botoesRecolher(wrapper)[0].trigger("click");
-
-    /* Ele não tem `blocoId`: está sob o cabeçalho, mas não é do bloco. */
-    expect(colapso(wrapper, "solto").classes()).not.toContain("tl-collapse--closed");
+  it("marca item concluído no wrapper, inclusive dentro de bloco", () => {
+    const wrapper = montar((item) => item.id === "i1" || item.id === "solto");
+    expect(wrapper.find('[data-item-id="i1"]').classes()).toContain("tl-item--checked");
+    expect(wrapper.find('[data-item-id="solto"]').classes()).toContain("tl-item--checked");
+    expect(wrapper.find('[data-item-id="i2"]').classes()).not.toContain("tl-item--checked");
   });
 
   it("os blocos recolhem de forma independente", async () => {
@@ -133,17 +122,18 @@ describe("bloco: recolher e expandir", () => {
 
     await botoesRecolher(wrapper)[0].trigger("click");
 
-    expect(colapso(wrapper, "i3").classes()).not.toContain("tl-collapse--closed");
+    expect(colapso(wrapper, "b1").classes()).toContain("tl-collapse--closed");
+    expect(colapso(wrapper, "b2").classes()).not.toContain("tl-collapse--closed");
   });
 
   it("mantém o bloco recolhido ao desmontar e voltar para a timeline", async () => {
     const first = montar();
     await botoesRecolher(first)[0].trigger("click");
-    expect(colapso(first, "i1").classes()).toContain("tl-collapse--closed");
+    expect(colapso(first, "b1").classes()).toContain("tl-collapse--closed");
     first.unmount();
 
     const reopened = montar();
-    expect(colapso(reopened, "i1").classes()).toContain("tl-collapse--closed");
+    expect(colapso(reopened, "b1").classes()).toContain("tl-collapse--closed");
     expect(botoesRecolher(reopened)[0].attributes("aria-expanded")).toBe("false");
   });
 
@@ -156,6 +146,6 @@ describe("bloco: recolher e expandir", () => {
 
     await botao.trigger("click");
     expect(botao.attributes("aria-expanded")).toBe("true");
-    expect(colapso(wrapper, "i1").classes()).not.toContain("tl-collapse--closed");
+    expect(colapso(wrapper, "b1").classes()).not.toContain("tl-collapse--closed");
   });
 });

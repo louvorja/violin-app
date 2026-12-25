@@ -20,7 +20,8 @@ import Telemetry from "@/helpers/Telemetry";
 import { assertWebQuota, maxPackageBytes, usesLargeFileLimit } from "@/helpers/StorageLimits";
 import { libraryFileInfo, openOpfsLibraryFile } from "@/helpers/LibraryFiles";
 import { createExportSink } from "@/helpers/ExportSink";
-import type { LiturgyItem } from "@/types/Liturgy";
+import type { LiturgyEntry } from "@/types/Liturgy";
+import { flattenLiturgyItems } from "../entries";
 
 type Report = (_error: unknown, _operation: string, _properties?: Record<string, unknown>) => void;
 
@@ -55,8 +56,8 @@ const collectDeps: CollectDeps = {
 };
 
 /** Quantos arquivos cada opção da janela de exportação leva. */
-export function countExportFiles(items: LiturgyItem[]): ExportCounts {
-  return countExport(items);
+export function countExportFiles(entries: LiturgyEntry[]): ExportCounts {
+  return countExport(flattenLiturgyItems(entries));
 }
 
 /** Até três nomes, e "+N" — a lista inteira não cabe num aviso. Já escapado. */
@@ -75,18 +76,19 @@ export function useLiturgyExport(report: Report) {
   const { busy, run } = useBusy();
 
   async function exportLiturgy(
-    input: { name: string; color?: string; items: LiturgyItem[] },
+    input: { name: string; color?: string; items: LiturgyEntry[] },
     options: ExportOptions
   ): Promise<void> {
     if (busy.value) return;
-    if (!input.items.length) {
+    const flatItems = flattenLiturgyItems(input.items);
+    if (!flatItems.length) {
       $snackbar.warning(t("library.export_empty"));
       Telemetry.track("liturgy_operation_blocked", { operation: "export", reason: "empty" });
       return;
     }
     const result = await run(async () => {
       try {
-        const collected = await collectFiles(input.items, options, collectDeps);
+        const collected = await collectFiles(flatItems, options, collectDeps);
         if (collected.files.length > MAX_PACKAGE_FILES) return { tooMany: true as const };
         const size = collected.files.reduce((total, f) => total + f.size, 0);
         if (size > maxPackageBytes()) return { tooLarge: true as const };
@@ -142,7 +144,7 @@ export function useLiturgyExport(report: Report) {
     }
     Telemetry.track("liturgy_export_completed", {
       format: PACKAGE_EXT,
-      item_count: input.items.length,
+      item_count: flatItems.length,
       file_count: result.files.length,
       missing_files: result.missing.length,
       local_only: result.localOnly.length,
