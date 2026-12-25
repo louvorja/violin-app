@@ -41,7 +41,7 @@
 
     <div v-if="!effectiveCollapsed" class="liturgy-panel-body">
       <LjEmpty
-        v-if="items.length === 0"
+        v-if="rows.length === 0"
         :icon="ICONS.CALENDAR.BLANK"
         :title="$t('shell.liturgy_empty')"
       >
@@ -51,54 +51,50 @@
       </LjEmpty>
 
       <ul v-else class="liturgy-items">
-        <template v-for="item in items" :key="item.id">
-          <!-- Bloco é rótulo de trecho do culto, não item executável. -->
-          <li
-            v-if="item.tipo === LiturgyItemTypeEnum.BLOCO"
-            class="liturgy-bloco"
-            :style="corDoItem(item)"
-          >
-            <span class="liturgy-bloco-name lj-u-truncate">{{ item.item }}</span>
-            <span v-if="item.time" class="liturgy-bloco-time">{{ item.time }}</span>
+        <template v-for="row in rows" :key="row.id">
+          <!-- Bloco é objeto próprio; seus itens aparecem logo abaixo dele. -->
+          <li v-if="row.kind === 'block'" class="liturgy-bloco" :style="corDoItem(row.block)">
+            <span class="liturgy-bloco-name lj-u-truncate">{{ row.block.label }}</span>
+            <span v-if="row.block.time" class="liturgy-bloco-time">{{ row.block.time }}</span>
           </li>
 
           <li
             v-else
             class="liturgy-item-wrap"
-            :class="{ 'liturgy-item-wrap--nested': item.blocoId }"
-            :style="corDoBloco(item)"
+            :class="{ 'liturgy-item-wrap--nested': row.bloco }"
+            :style="corDoBloco(row.bloco)"
           >
             <button
               type="button"
               class="liturgy-item"
-              :class="{ 'liturgy-item--checked': isChecked(item) }"
-              :style="corDoItem(item)"
-              :title="tooltipDoItem(item)"
-              @click="executar(item)"
+              :class="{ 'liturgy-item--checked': isChecked(row.item) }"
+              :style="corDoItem(row.item)"
+              :title="tooltipDoItem(row.item)"
+              @click="executar(row.item)"
             >
               <span class="liturgy-item-badge" aria-hidden="true">
-                <LjIcon :icon="$liturgy.iconForItem(item)" size="14" />
+                <LjIcon :icon="$liturgy.iconForItem(row.item)" size="14" />
               </span>
               <span class="liturgy-item-content">
                 <span class="liturgy-item-title lj-u-truncate">
-                  {{ item.item || subitemText(item) || "—" }}
+                  {{ row.item.item || subitemText(row.item) || "—" }}
                 </span>
                 <span
-                  v-if="subitemText(item) && subitemText(item) !== item.item"
+                  v-if="subitemText(row.item) && subitemText(row.item) !== row.item.item"
                   class="liturgy-item-sub"
                 >
                   <LjIcon
-                    v-if="subitemParsed(item).icon"
-                    :icon="subitemParsed(item).icon"
+                    v-if="subitemParsed(row.item).icon"
+                    :icon="subitemParsed(row.item).icon"
                     size="11"
                     class="liturgy-item-sub-icon"
                   />
-                  <span class="lj-u-truncate">{{ subitemText(item) }}</span>
+                  <span class="lj-u-truncate">{{ subitemText(row.item) }}</span>
                 </span>
               </span>
-              <span v-if="item.time" class="liturgy-item-meta">{{ item.time }}</span>
-              <span v-else-if="Number(item.duration) > 0" class="liturgy-item-meta">
-                {{ item.duration }}min
+              <span v-if="row.item.time" class="liturgy-item-meta">{{ row.item.time }}</span>
+              <span v-else-if="Number(row.item.duration) > 0" class="liturgy-item-meta">
+                {{ row.item.duration }}min
               </span>
             </button>
           </li>
@@ -122,7 +118,9 @@ import $modules from "@/helpers/Modules";
 import { KEYS } from "@/constants/UserDataKeys";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { useLiturgyExecution } from "@/modules/liturgy/composables/useLiturgyExecution";
-import { formatarDuracao, parseSubitem, prepararAgenda } from "@/modules/liturgy/agenda";
+import { formatarDuracao, parseSubitem, prepararAgendaEntries } from "@/modules/liturgy/agenda";
+import { isCultoBloco } from "@/types/Worship";
+import { flattenLiturgyItems } from "@/modules/liturgy/entries";
 import { useViewport } from "@/composables/useViewport";
 import Platform from "@/helpers/Platform";
 import { getModule } from "@/config/modules";
@@ -156,13 +154,25 @@ watch(isCompact, () => {
 });
 const seletorDeMusica = ref(null);
 
-// Mesma preparação da tela cheia: os itens agrupados sob o bloco e com a
-// hora calculada. Sem ela o painel mostrava outra ordem e nenhum horário.
-const items = computed(() => prepararAgenda($liturgy.list()));
+// Mesma preparação da tela cheia: blocos e soltos na ordem do array, com os
+// horários calculados.
+const prepared = computed(() => prepararAgendaEntries($liturgy.entries()));
+const rows = computed(() => {
+  const out = [];
+  for (const entry of prepared.value) {
+    if (isCultoBloco(entry)) {
+      out.push({ kind: "block", id: entry.id, block: entry });
+      for (const item of entry.items) out.push({ kind: "item", id: item.id, item, bloco: entry });
+    } else {
+      out.push({ kind: "item", id: entry.id, item: entry, bloco: null });
+    }
+  }
+  return out;
+});
 
 const totals = computed(() => {
-  const arr = items.value;
-  const count = arr.filter((i) => i.tipo !== LiturgyItemTypeEnum.BLOCO).length;
+  const arr = flattenLiturgyItems(prepared.value);
+  const count = arr.length;
   const totalMin = arr.reduce((s, i) => s + (Number(i.duration) || 0), 0);
   const duration = totalMin > 0 ? formatarDuracao(totalMin) : "—";
   return { count, duration };
@@ -187,11 +197,7 @@ function corDoItem(item) {
 }
 
 /** Cor do bloco a que o item pertence, para a faixa tonal de fundo. */
-function corDoBloco(item) {
-  if (!item.blocoId) return {};
-  const bloco = items.value.find(
-    (i) => i.tipo === LiturgyItemTypeEnum.BLOCO && i.id === item.blocoId
-  );
+function corDoBloco(bloco) {
   return bloco?.cor ? { "--bloco-color": bloco.cor } : {};
 }
 

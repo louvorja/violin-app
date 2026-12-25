@@ -62,7 +62,7 @@ vi.mock("../useFileLibrary", () => ({ readFolder: vi.fn(async () => []) }));
 
 const { useReadiness } = await import("../useReadiness");
 
-const program = { sessions: [] } as unknown as Program;
+const program = { entries: [] } as unknown as Program;
 const song = (
   url: string,
   mode: "sung" | "pb" = "sung"

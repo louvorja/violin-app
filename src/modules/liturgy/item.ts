@@ -1,5 +1,6 @@
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { AUDIO_EXT, IMAGE_EXT, VIDEO_EXT } from "@/constants/FileTypes";
+import { ICONS } from "@/config/Icons";
 import type { LiturgyItem, LiturgyItemKind } from "@/types/Liturgy";
 
 /**
@@ -11,7 +12,31 @@ import type { LiturgyItem, LiturgyItemKind } from "@/types/Liturgy";
 
 const PRESENTATION_EXT = ["ppt", "pptx", "odp", "key", "pdf", "slja"];
 
-const DEFAULT_COLOR = "#4F0000";
+/** Cor padrão do item e do bloco em liturgia e programa. */
+export const DEFAULT_COLOR = "#00004F";
+
+/**
+ * Ícone de cada tipo do item do culto. É a tabela única para a liturgia e
+ * para o programa (`program/kinds.ts` só reexporta).
+ */
+export const KIND_ICONS: Readonly<Record<LiturgyItemKind | "moment" | "folder", string>> =
+  Object.freeze({
+    music: ICONS.MUSIC.MUSIC,
+    video: ICONS.MEDIA.VIDEO_FILE,
+    online_video: ICONS.MEDIA.YOUTUBE,
+    image: ICONS.MEDIA.IMAGE,
+    audio: ICONS.MUSIC.PLAYBACK,
+    file: ICONS.UI.FILE,
+    presentation: ICONS.PROJECTION.PRESENTATION,
+    bible: ICONS.MODULES.BIBLE,
+    announcements: ICONS.MODULES.ANNOUNCEMENTS,
+    note: ICONS.UI.NOTE_TEXT_OUTLINE,
+    site: ICONS.UI.WEB,
+    overlay: ICONS.UI.LAYERS,
+    scheduled: ICONS.CALENDAR.MULTISELECT,
+    moment: ICONS.MEDIA.PLAYLIST,
+    folder: ICONS.UI.FOLDER,
+  });
 
 function extensionOf(path: string): string {
   const clean = path.split(/[?#]/)[0];
@@ -50,6 +75,7 @@ export function kindOf(item: LiturgyItem): LiturgyItemKind {
     case LiturgyItemTypeEnum.MEDIA_LIBRARY:
       if (item.subtipo === "image") return "image";
       if (item.subtipo === "video") return "video";
+      if (item.subtipo === "audio") return "audio";
       if (item.subtipo === "pdf") return "presentation";
       return "file";
     case LiturgyItemTypeEnum.BG_SOUND:

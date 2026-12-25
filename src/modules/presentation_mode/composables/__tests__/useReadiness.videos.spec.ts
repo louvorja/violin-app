@@ -69,7 +69,7 @@ const videoItem = (id: string, url: string, item = "Vídeo do culto"): ProgramIt
   }) as unknown as ProgramItem;
 
 function programWith(...items: ProgramItem[]): Program {
-  return { sessions: [{ id: "s1", items }] } as unknown as Program;
+  return { entries: [{ kind: "block", id: "s1", label: "Culto", items }] } as unknown as Program;
 }
 
 describe("useReadiness — vídeos online", () => {

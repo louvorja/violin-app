@@ -24,7 +24,8 @@ import { blobFromStream } from "@/helpers/Bytes";
 import { hashStream } from "@/helpers/Hash";
 import type { StoredFile } from "@/helpers/LibraryFiles";
 import { isHeic, ensureRenderableImage } from "@/helpers/ImageConvert";
-import type { LiturgyItem } from "@/types/Liturgy";
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isCultoBloco } from "@/types/Worship";
 import type { FileSource, PackageEntry } from "./format";
 import { pointsIntoPackage } from "./classic";
 import {
@@ -75,7 +76,7 @@ export interface InstallDeps {
 }
 
 export interface InstallResult {
-  items: LiturgyItem[];
+  items: LiturgyEntry[];
   /** Arquivos gravados nas bibliotecas. */
   stored: number;
   /** Itens que ficaram sem o arquivo (não veio no pacote ou não deu para guardar). */
@@ -114,7 +115,7 @@ function displayName(item: LiturgyItem): string {
 }
 
 export async function installPackage(
-  items: LiturgyItem[],
+  items: LiturgyEntry[],
   files: PackageEntry[],
   deps: InstallDeps
 ): Promise<InstallResult> {
@@ -314,8 +315,7 @@ export async function installPackage(
       }
     }
 
-    const out: LiturgyItem[] = [];
-    for (const original of items) {
+    async function processItem(original: LiturgyItem): Promise<LiturgyItem> {
       let item: LiturgyItem = { ...original };
       switch (item.tipo) {
         case LiturgyItemTypeEnum.ARQUIVO: {
@@ -430,11 +430,29 @@ export async function installPackage(
           break;
         }
       }
-      out.push(item);
+      return item;
+    }
+
+    const out: LiturgyEntry[] = [];
+    const processedItems: LiturgyItem[] = [];
+    for (const entry of items) {
+      if (isCultoBloco<LiturgyItem>(entry)) {
+        const blockItems: LiturgyItem[] = [];
+        for (const original of entry.items) {
+          const processed = await processItem(original);
+          blockItems.push(processed);
+          processedItems.push(processed);
+        }
+        out.push({ ...entry, items: blockItems });
+      } else {
+        const processed = await processItem(entry);
+        out.push(processed);
+        processedItems.push(processed);
+      }
     }
 
     // YouTube: entra na lista de Vídeos Online, sem duplicar o que já existe.
-    const videoLinks = out.filter(
+    const videoLinks = processedItems.filter(
       (i) =>
         (i.tipo === LiturgyItemTypeEnum.VIDEO_ONLINE || i.tipo === LiturgyItemTypeEnum.SITE) &&
         videoIdFromUrl(i.url)

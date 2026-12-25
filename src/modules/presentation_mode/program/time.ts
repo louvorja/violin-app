@@ -1,4 +1,5 @@
-import type { Program, ProgramItem } from "@/types/Presentation";
+import { isCultoBloco, type CultoEntry } from "@/types/Worship";
+import type { Program, ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
 
 /**
  * Relógio do programa. Tudo em minutos desde a meia-noite, com fração: o
@@ -40,8 +41,13 @@ export function minutesOfDate(date: Date): number {
   return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
 }
 
-export function flattenItems(program: Program): ProgramItem[] {
-  return program.sessions.flatMap((s) => s.items);
+export function flattenItems(program: { entries: CultoEntry<ProgramItem>[] }): ProgramItem[] {
+  const out: ProgramItem[] = [];
+  for (const entry of program.entries ?? []) {
+    if (isCultoBloco<ProgramItem>(entry)) out.push(...entry.items);
+    else out.push(entry);
+  }
+  return out;
 }
 
 function itemMinutes(item: ProgramItem): number {
@@ -52,9 +58,11 @@ export function totalMinutes(program: Program): number {
   return flattenItems(program).reduce((sum, item) => sum + itemMinutes(item), 0);
 }
 
-export function sessionMinutes(program: Program, sessionId: string): number {
-  const session = program.sessions.find((s) => s.id === sessionId);
-  return session ? session.items.reduce((sum, item) => sum + itemMinutes(item), 0) : 0;
+export function blockMinutes(program: Program, blockId: string): number {
+  const entry = (program.entries ?? []).find(
+    (e) => isCultoBloco<ProgramItem>(e) && e.id === blockId
+  ) as ProgramBlock | undefined;
+  return entry ? entry.items.reduce((sum, item) => sum + itemMinutes(item), 0) : 0;
 }
 
 interface AgendaAnchor {
@@ -87,25 +95,36 @@ function futureCursor(cursor: number, value: AgendaAnchor | null | undefined): n
 export function plannedStarts(program: Program): Map<string, number> {
   const starts = new Map<string, number>();
   let cursor = parseHHMM(program.plannedStart) ?? 0;
-  for (const session of program.sessions) {
-    cursor = anchoredCursor(cursor, session);
-    for (const item of session.items) {
-      cursor = anchoredCursor(cursor, item);
-      starts.set(item.id, cursor);
-      cursor += itemMinutes(item);
+  for (const entry of program.entries ?? []) {
+    if (isCultoBloco<ProgramItem>(entry)) {
+      cursor = anchoredCursor(cursor, entry);
+      for (const item of entry.items) {
+        cursor = anchoredCursor(cursor, item);
+        starts.set(item.id, cursor);
+        cursor += itemMinutes(item);
+      }
+    } else {
+      cursor = anchoredCursor(cursor, entry);
+      starts.set(entry.id, cursor);
+      cursor += itemMinutes(entry);
     }
   }
   return starts;
 }
 
-/** Início de cada sessão — âncora manual, ou onde a anterior terminou. */
-export function sessionStarts(program: Program): Map<string, number> {
+/** Início de cada bloco — âncora manual, ou onde o anterior terminou. */
+export function blockStarts(program: Program): Map<string, number> {
   const starts = new Map<string, number>();
   let cursor = parseHHMM(program.plannedStart) ?? 0;
-  for (const session of program.sessions) {
-    cursor = anchoredCursor(cursor, session);
-    starts.set(session.id, cursor);
-    cursor += session.items.reduce((sum, item) => sum + itemMinutes(item), 0);
+  for (const entry of program.entries ?? []) {
+    if (isCultoBloco<ProgramItem>(entry)) {
+      cursor = anchoredCursor(cursor, entry);
+      starts.set(entry.id, cursor);
+      cursor += entry.items.reduce((sum, item) => sum + itemMinutes(item), 0);
+    } else {
+      cursor = anchoredCursor(cursor, entry);
+      cursor += itemMinutes(entry);
+    }
   }
   return starts;
 }
@@ -113,11 +132,16 @@ export function sessionStarts(program: Program): Map<string, number> {
 /** Fim planejado do programa, levando em conta as âncoras manuais. */
 function plannedEndOf(program: Program): number {
   let cursor = parseHHMM(program.plannedStart) ?? 0;
-  for (const session of program.sessions) {
-    cursor = anchoredCursor(cursor, session);
-    for (const item of session.items) {
-      cursor = anchoredCursor(cursor, item);
-      cursor += itemMinutes(item);
+  for (const entry of program.entries ?? []) {
+    if (isCultoBloco<ProgramItem>(entry)) {
+      cursor = anchoredCursor(cursor, entry);
+      for (const item of entry.items) {
+        cursor = anchoredCursor(cursor, item);
+        cursor += itemMinutes(item);
+      }
+    } else {
+      cursor = anchoredCursor(cursor, entry);
+      cursor += itemMinutes(entry);
     }
   }
   return cursor;
@@ -145,14 +169,30 @@ export interface ForecastInput {
   doneIds: ReadonlySet<string>;
 }
 
+function walkEntries(
+  program: Program,
+  visit: (
+    _entry: CultoEntry<ProgramItem>,
+    _bloco: ProgramBlock | null
+  ) => void
+): void {
+  for (const entry of program.entries ?? []) {
+    if (isCultoBloco<ProgramItem>(entry)) {
+      visit(entry, entry);
+      for (const item of entry.items) visit(item, entry);
+    } else {
+      visit(entry, null);
+    }
+  }
+}
+
 /**
  * Término previsto = agora + o que falta do item ao vivo + tudo que vem depois.
  *
  * Sem item ao vivo, o programa ainda não começou (ou está entre itens): o que
  * resta é o que não foi concluído, a partir de agora ou do início planejado,
- * o que vier depois. Um item que estourou a duração conta como zero restante —
- * o atraso já está no relógio. Âncoras futuras seguram o início do próximo
- * trecho; âncoras já vencidas não puxam o relógio para trás.
+ * o que vier depois. Âncoras futuras seguram o início do próximo trecho;
+ * âncoras já vencidas não puxam o relógio para trás.
  */
 export function forecast(program: Program, input: ForecastInput): ProgramForecast {
   const items = flattenItems(program);
@@ -162,32 +202,47 @@ export function forecast(program: Program, input: ForecastInput): ProgramForecas
   }
 
   const start = parseHHMM(program.plannedStart) ?? 0;
-  const liveIndex = input.liveItemId ? items.findIndex((i) => i.id === input.liveItemId) : -1;
+  const live = input.liveItemId
+    ? items.find((item) => item.id === input.liveItemId) ?? null
+    : null;
 
   let cursor: number;
-  if (liveIndex >= 0) {
-    const live = items[liveIndex];
+  if (live) {
     const elapsed = input.liveStartedAt === null ? 0 : input.now - input.liveStartedAt;
     cursor = input.now + Math.max(0, itemMinutes(live) - Math.max(0, elapsed));
     let passedLive = false;
-    for (const session of program.sessions) {
-      if (passedLive) cursor = futureCursor(cursor, session);
-      for (const item of session.items) {
+    for (const entry of program.entries ?? []) {
+      if (isCultoBloco<ProgramItem>(entry)) {
+        if (passedLive) cursor = futureCursor(cursor, entry);
+        for (const item of entry.items) {
+          if (!passedLive) {
+            if (item.id === live.id) passedLive = true;
+            continue;
+          }
+          cursor = futureCursor(cursor, item);
+          cursor += itemMinutes(item);
+        }
+      } else {
         if (!passedLive) {
-          if (item.id === live.id) passedLive = true;
+          if (entry.id === live.id) passedLive = true;
           continue;
         }
-        cursor = futureCursor(cursor, item);
-        cursor += itemMinutes(item);
+        cursor = futureCursor(cursor, entry);
+        cursor += itemMinutes(entry);
       }
     }
   } else {
     cursor = Math.max(input.now, start);
-    for (const session of program.sessions) {
-      cursor = futureCursor(cursor, session);
-      for (const item of session.items) {
-        cursor = futureCursor(cursor, item);
-        if (!input.doneIds.has(item.id)) cursor += itemMinutes(item);
+    for (const entry of program.entries ?? []) {
+      if (isCultoBloco<ProgramItem>(entry)) {
+        cursor = futureCursor(cursor, entry);
+        for (const item of entry.items) {
+          cursor = futureCursor(cursor, item);
+          if (!input.doneIds.has(item.id)) cursor += itemMinutes(item);
+        }
+      } else {
+        cursor = futureCursor(cursor, entry);
+        if (!input.doneIds.has(entry.id)) cursor += itemMinutes(entry);
       }
     }
   }
@@ -197,3 +252,5 @@ export function forecast(program: Program, input: ForecastInput): ProgramForecas
     Math.abs(deltaMinutes) < 1 ? "on_time" : deltaMinutes > 0 ? "late" : "early";
   return { plannedEnd, forecastEnd, deltaMinutes, status };
 }
+
+export { walkEntries };

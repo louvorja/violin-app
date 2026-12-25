@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { newItem } from "@/modules/liturgy/item";
-import type { Program, ProgramItem } from "@/types/Presentation";
+import type { Program, ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
+import { isCultoBloco } from "@/types/Worship";
 import { normalizeProgram, normalizeProgramItem } from "../normalize";
 import { mapPaths } from "../portable";
 
@@ -21,11 +22,19 @@ const item = (extra: Record<string, unknown> = {}): ProgramItem =>
     ...extra,
   }) as ProgramItem;
 
-const program = (items: ProgramItem[]): Program => ({
+const block = (items: ProgramItem[], extra: Partial<ProgramBlock> = {}): ProgramBlock => ({
+  kind: "block",
+  id: "s1",
+  label: "Culto",
+  items,
+  ...extra,
+});
+
+const program = (entries: ProgramEntry[]): Program => ({
   id: "2026-12-09",
   date: "2026-12-09",
   plannedStart: "09:00",
-  sessions: [{ id: "s1", label: "Culto", items }],
+  entries,
   createdAt: "",
   updatedAt: "",
 });
@@ -49,9 +58,56 @@ describe("normalizeProgram", () => {
     expect(normalized).not.toHaveProperty("source");
   });
 
-  it("percorre as sessões sem alterar o documento quando já está migrado", () => {
-    const doc = program([item({ liturgyItem })]);
-    expect(normalizeProgram(doc)).toBe(doc);
+  it("normaliza itens dentro de blocos e itens soltos", () => {
+    const doc = program([
+      block([item({ source: liturgyItem })]),
+      item({ id: "solto", source: liturgyItem }),
+    ]);
+    const normalized = normalizeProgram(doc);
+    const first = normalized.entries[0] as ProgramBlock;
+    expect(isCultoBloco(first)).toBe(true);
+    expect(first.items[0].liturgyItem).toEqual(liturgyItem);
+    expect(first.items[0]).not.toHaveProperty("source");
+    expect((normalized.entries[1] as ProgramItem).liturgyItem).toEqual(liturgyItem);
+  });
+
+  it("aceita o formato legado com `sessions` e converte para `entries`", () => {
+    const legacy = {
+      id: "2026-12-09",
+      date: "2026-12-09",
+      plannedStart: "09:00",
+      sessions: [
+        {
+          id: "s1",
+          label: "Culto",
+          time: "09:10",
+          time_mode: "manual",
+          items: [item({ source: liturgyItem })],
+        },
+      ],
+      createdAt: "",
+      updatedAt: "",
+    } as unknown as Program;
+    const normalized = normalizeProgram(legacy);
+    expect(normalized).not.toHaveProperty("sessions");
+    expect(normalized.entries).toEqual([
+      {
+        kind: "block",
+        id: "s1",
+        label: "Culto",
+        time: "09:10",
+        time_mode: "manual",
+        items: [expect.objectContaining({ id: "i1", liturgyItem })],
+      },
+    ]);
+  });
+
+  it("trata bloco sem `items` como bloco vazio", () => {
+    const normalized = normalizeProgram({
+      ...program([]),
+      entries: [{ kind: "block", id: "b1", label: "Vazio" }],
+    } as unknown as Program);
+    expect(normalized.entries).toEqual([{ kind: "block", id: "b1", label: "Vazio", items: [] }]);
   });
 
   it("mapPaths normaliza `source` legado e converte o caminho da igreja", () => {
@@ -60,26 +116,28 @@ describe("normalizeProgram", () => {
       dir: "igreja:Sábado/video.mp4",
       item: "Vídeo",
     });
-    const mapped = mapPaths(program([item({ source: file })]), (p) =>
+    const mapped = mapPaths(program([block([item({ source: file })])]), (p) =>
       p.replace("igreja:", "/acervo/")
     );
-    const mappedItem = mapped.sessions[0].items[0];
+    const mappedBlock = mapped.entries[0] as ProgramBlock;
+    const mappedItem = mappedBlock.items[0];
 
     expect(mappedItem.liturgyItem?.dir).toBe("/acervo/Sábado/video.mp4");
     expect(mappedItem).not.toHaveProperty("source");
   });
 
-  it("não quebra com documento sem sessões válidas", () => {
+  it("não quebra com documento sem entradas/sessões válidas", () => {
     const broken = { sessions: null } as unknown as Program;
-    expect(normalizeProgram(broken)).toBe(broken);
+    expect(normalizeProgram(broken).entries).toEqual([]);
   });
 
-  it("migra os itens de todas as sessões", () => {
-    const legacy = program([item({ source: liturgyItem })]);
+  it("migra os itens de todas as entradas", () => {
+    const legacy = program([block([item({ source: liturgyItem })])]);
     const normalized = normalizeProgram(legacy);
 
     expect(normalized).not.toBe(legacy);
-    expect(normalized.sessions[0].items[0].liturgyItem).toEqual(liturgyItem);
-    expect(normalized.sessions[0].items[0]).not.toHaveProperty("source");
+    const first = normalized.entries[0] as ProgramBlock;
+    expect(first.items[0].liturgyItem).toEqual(liturgyItem);
+    expect(first.items[0]).not.toHaveProperty("source");
   });
 });

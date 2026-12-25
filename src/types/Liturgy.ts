@@ -3,6 +3,7 @@ import type { AlbumItem } from "@/types/Album";
 import type { ModuleLaunchConfig } from "@/helpers/ModuleLaunch";
 
 import type { BiblePassage } from "./Bible";
+import type { CultoBloco, CultoEntry } from "./Worship";
 
 export interface LiturgyItem {
   id: string;
@@ -63,6 +64,9 @@ export type LiturgyItemKind =
   | "overlay"
   | "scheduled"
   | "bible";
+
+export type LiturgyBlock = CultoBloco<LiturgyItem>;
+export type LiturgyEntry = CultoEntry<LiturgyItem>;
 
 export interface LiturgyMusicItem {
   id_music: number | string;

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { parseJaImport, useLiturgyLibrary } from "../useLiturgyLibrary";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { agendaParaPersistir, prepararAgenda } from "../../agenda";
+import { agendaEntriesParaPersistir, prepararAgendaEntries } from "../../agenda";
+import { flattenLiturgyItems } from "../../entries";
+import type { LiturgyBlock, LiturgyEntry } from "@/types/Liturgy";
 import DocStore from "@/helpers/DocStore";
 import type { LiturgyLibraryItem } from "@/types/LiturgyLibrary";
 import Liturgy from "@/helpers/Liturgy";
@@ -35,7 +37,7 @@ describe("exclusão de uma liturgia salva", () => {
     expect(Liturgy.getDayLiturgyId(0)).toBeNull();
     expect(Liturgy.getDayLiturgyId(6)).toBeNull();
     expect(Liturgy.getDayLiturgyId(3)).toBe("outra");
-    expect(Liturgy.list(0)).toEqual(items);
+    expect(Liturgy.entries(0)).toEqual(items);
   });
 
   it("preserva a seleção de outra liturgia ao excluir um registro inativo", async () => {
@@ -115,7 +117,8 @@ describe("parseJaImport", () => {
     const result = parseJaImport(JA_SAMPLE)!;
     const escolaSabatina = result.find((l) => l.name === "Escola Sabatina");
     expect(escolaSabatina).toBeDefined();
-    expect(escolaSabatina!.items[0].tipo).toBe(LiturgyItemTypeEnum.BLOCO);
+    expect(escolaSabatina!.items[0]).toMatchObject({ kind: "block", label: "Escola Sabatina" });
+    expect((escolaSabatina!.items[0] as LiturgyBlock).items[0].item).toContain("Cron");
   });
 
   it("usa o horário do primeiro item como nome, quando não há categoria", () => {
@@ -129,13 +132,14 @@ describe("parseJaImport", () => {
     const result = parseJaImport(JA_SAMPLE)!;
     const culto = result.find((l) => l.name.includes("18h55"))!;
     // $000099FF → BB=00 GG=99 RR=FF → #FF9900
-    expect(culto.items[0].cor).toBe("#FF9900");
+    const first = flattenLiturgyItems(culto.items)[0];
+    expect(first.cor).toBe("#FF9900");
   });
 
   it("converte escolha e musica para os tipos esperados pelo schema Vue", () => {
     const result = parseJaImport(JA_SAMPLE)!;
     const culto = result.find((l) => l.name.includes("18h55"))!;
-    const musicaItem = culto.items.find((i) => i.tipo === LiturgyItemTypeEnum.MUSICA)!;
+    const musicaItem = flattenLiturgyItems(culto.items).find((i) => i.tipo === LiturgyItemTypeEnum.MUSICA)!;
     expect(musicaItem.escolha).toBe(true);
     expect(musicaItem.musica).toBe(-1);
   });
@@ -144,20 +148,20 @@ describe("parseJaImport", () => {
     const result = parseJaImport(
       `[Geral]\n1=item_music\n[item_music]\ntipo=musica\nmusica=42\nsubtipo=ja\nitem=Louvor\n`
     )!;
-    expect(result[0].items[0].id_music).toBe(42);
-    expect(result[0].items[0].musica).toBe(42);
+    const music = flattenLiturgyItems(result[0].items)[0];
+    expect(music.id_music).toBe(42);
+    expect(music.musica).toBe(42);
   });
 
   it("preserva acentos (o chamador decodifica o arquivo como windows-1252)", () => {
     const result = parseJaImport(JA_SAMPLE)!;
-    const musicaItem = result
-      .find((l) => l.name.includes("18h55"))!
-      .items.find((i) => i.tipo === LiturgyItemTypeEnum.MUSICA)!;
+    const musicaItem = flattenLiturgyItems(result.find((l) => l.name.includes("18h55"))!.items).find(
+      (i) => i.tipo === LiturgyItemTypeEnum.MUSICA
+    )!;
     expect(musicaItem.subitem).toBe("Clique para escolher a música");
 
-    const cronometro = result
-      .find((l) => l.name === "Escola Sabatina")!
-      .items.find((i) => i.item.includes("Cronômetro"));
+    const escola = result.find((l) => l.name === "Escola Sabatina")!;
+    const cronometro = flattenLiturgyItems(escola.items).find((i) => i.item.includes("Cronômetro"));
     expect(cronometro).toBeDefined();
   });
 
@@ -179,7 +183,7 @@ describe("parseJaImport", () => {
         ],
       })
     );
-    expect(parsed?.items[0]).toMatchObject({
+    expect(flattenLiturgyItems(parsed!.items)[0]).toMatchObject({
       ref_id: "media-42",
       anuncios_ids: ["a1", "a2"],
       linked_overlay_id: "overlay-1",
@@ -205,14 +209,15 @@ describe("parseJaImport", () => {
         ],
       })
     )!;
-    const persisted = agendaParaPersistir(parsed.items);
+    const persisted = agendaEntriesParaPersistir(parsed.items);
     const reimported = library.parseImport(
       JSON.stringify({ name: parsed.name, items: persisted })
     )!;
-    expect(reimported.items[0]).toMatchObject({ time: "09:00", time_mode: "manual" });
-    expect(reimported.items[1]).toMatchObject({ time: "", time_mode: "auto" });
-    reimported.items[0].duration = 15;
-    expect(prepararAgenda(reimported.items)[1].time).toBe("09:15");
+    const flatReimported = flattenLiturgyItems(reimported.items);
+    expect(flatReimported[0]).toMatchObject({ time: "09:00", time_mode: "manual" });
+    expect(flatReimported[1]).toMatchObject({ time: "", time_mode: "auto" });
+    flatReimported[0].duration = 15;
+    expect(prepararAgendaEntries(reimported.items)[1].time).toBe("09:15");
   });
 
   it("salva na biblioteca somente a hora manual e recupera os modos", async () => {
@@ -227,16 +232,20 @@ describe("parseJaImport", () => {
       })
     )!;
     const put = vi.spyOn(DocStore, "put").mockResolvedValue(undefined);
-    const document = await library.save({ name: parsed.name, items: prepararAgenda(parsed.items) });
+    const document = await library.save({
+      name: parsed.name,
+      items: prepararAgendaEntries(parsed.items),
+    });
     expect(put).toHaveBeenCalledOnce();
-    expect(document.items[0]).toMatchObject({ time: "09:00", time_mode: "manual" });
-    expect(document.items[1]).toMatchObject({ time: "", time_mode: "auto" });
+    const docItems = flattenLiturgyItems(document.items);
+    expect(docItems[0]).toMatchObject({ time: "09:00", time_mode: "manual" });
+    expect(docItems[1]).toMatchObject({ time: "", time_mode: "auto" });
     vi.spyOn(DocStore, "get").mockResolvedValue(
       JSON.parse(JSON.stringify(document)) as LiturgyLibraryItem
     );
     const loaded = (await library.get(document.id))!;
-    loaded.items[0].duration = 10;
-    expect(prepararAgenda(loaded.items)[1].time).toBe("09:10");
+    flattenLiturgyItems(loaded.items)[0].duration = 10;
+    expect(prepararAgendaEntries(loaded.items)[1].time).toBe("09:10");
   });
 
   it("valida modo e hora externos sem apagar uma âncora legada válida", () => {
@@ -250,30 +259,32 @@ describe("parseJaImport", () => {
         ],
       })
     )!;
-    expect(parsed.items[0].time).toBe("19:00");
-    expect(parsed.items[0].time_mode).toBeUndefined();
-    expect(parsed.items[1].time).toBe("");
-    expect(parsed.items[1].time_mode).toBeUndefined();
-    expect(prepararAgenda(parsed.items)[0]).toMatchObject({ time: "19:00", time_mode: "manual" });
+    const flat = flattenLiturgyItems(parsed.items);
+    expect(flat[0].time).toBe("19:00");
+    expect(flat[0].time_mode).toBeUndefined();
+    expect(flat[1].time).toBe("");
+    expect(flat[1].time_mode).toBeUndefined();
+    expect(prepararAgendaEntries(parsed.items)[0]).toMatchObject({ time: "19:00", time_mode: "manual" });
   });
 
   it("extrai o horário do título ao importar .ja e JSON sem hora explícita, sem alterar o título", () => {
     const ja = parseJaImport(JA_SAMPLE)!;
     const culto = ja.find((l) => l.name.includes("18h55"))!;
-    expect(culto.items[0]).toMatchObject({
+    const cultoFlat = flattenLiturgyItems(culto.items);
+    expect(cultoFlat[0]).toMatchObject({
       item: "18h55: Cronometro",
       time: "18:55",
       time_mode: "manual",
     });
-    expect(culto.items[1]).toMatchObject({
+    expect(cultoFlat[1]).toMatchObject({
       item: "19h00: Louvor",
       time: "19:00",
       time_mode: "manual",
     });
 
     const escola = ja.find((l) => l.name === "Escola Sabatina")!;
-    expect(escola.items[0].time).toBeUndefined();
-    expect(escola.items[1]).toMatchObject({
+    const escolaFlat = flattenLiturgyItems(escola.items);
+    expect(escolaFlat.find((i) => i.item.includes("Cronômetro"))).toMatchObject({
       item: "08h50: Cronômetro E.S.",
       time: "08:50",
       time_mode: "manual",
@@ -290,9 +301,10 @@ describe("parseJaImport", () => {
         ],
       })
     )!;
-    expect(classicJson.items[0]).toMatchObject({ time: "09:00", time_mode: "manual" });
-    expect(classicJson.items[1]).toMatchObject({ time: "", time_mode: "auto" });
-    expect(classicJson.items[2].time).toBeUndefined();
+    const classicFlat = flattenLiturgyItems(classicJson.items);
+    expect(classicFlat[0]).toMatchObject({ time: "09:00", time_mode: "manual" });
+    expect(classicFlat[1]).toMatchObject({ time: "", time_mode: "auto" });
+    expect(classicFlat[2].time).toBeUndefined();
   });
 });
 
@@ -326,11 +338,11 @@ describe("Bíblia no import JSON", () => {
       })
     )!;
 
-    expect(parsed.items[0].tipo).toBe(LiturgyItemTypeEnum.BIBLIA);
-    expect(parsed.items[0].bible).toMatchObject({ book_id: 43, chapter: 3, verses: [16] });
+    expect(flattenLiturgyItems(parsed.items)[0].tipo).toBe(LiturgyItemTypeEnum.BIBLIA);
+    expect(flattenLiturgyItems(parsed.items)[0].bible).toMatchObject({ book_id: 43, chapter: 3, verses: [16] });
     // Sem trecho projetável, o item deixa de ser Bíblia em vez de falhar no ar.
-    expect(parsed.items[1].tipo).toBe(LiturgyItemTypeEnum.ANOTACAO);
-    expect(parsed.items[1].bible).toBeUndefined();
+    expect(flattenLiturgyItems(parsed.items)[1].tipo).toBe(LiturgyItemTypeEnum.ANOTACAO);
+    expect(flattenLiturgyItems(parsed.items)[1].bible).toBeUndefined();
   });
 
   it("usa a referência como nome e só mantém bible no tipo Bíblia", () => {
@@ -353,9 +365,9 @@ describe("Bíblia no import JSON", () => {
       })
     )!;
 
-    expect(parsed.items[0].item).toBe("João 3:16 (NVI)");
-    expect(parsed.items[0].bible).toMatchObject({ book_id: 43 });
-    expect(parsed.items[1].bible).toBeUndefined();
+    expect(flattenLiturgyItems(parsed.items)[0].item).toBe("João 3:16 (NVI)");
+    expect(flattenLiturgyItems(parsed.items)[0].bible).toMatchObject({ book_id: 43 });
+    expect(flattenLiturgyItems(parsed.items)[1].bible).toBeUndefined();
   });
 
   it("rejeita texto acima do limite e rebaixa o item para anotação", () => {
@@ -379,8 +391,8 @@ describe("Bíblia no import JSON", () => {
       })
     )!;
 
-    expect(parsed.items[0].tipo).toBe(LiturgyItemTypeEnum.ANOTACAO);
-    expect(parsed.items[0].bible).toBeUndefined();
+    expect(flattenLiturgyItems(parsed.items)[0].tipo).toBe(LiturgyItemTypeEnum.ANOTACAO);
+    expect(flattenLiturgyItems(parsed.items)[0].bible).toBeUndefined();
   });
 });
 
@@ -402,7 +414,7 @@ describe("item Utilitário ao importar", () => {
         ],
       })
     );
-    expect(parsed?.items[0]).toMatchObject({
+    expect(flattenLiturgyItems(parsed!.items)[0]).toMatchObject({
       tipo: LiturgyItemTypeEnum.UTILITY,
       util_module: "timer_worship",
       util_config: { mode: "down", define_by: "end", target: "10:45" },
@@ -417,7 +429,7 @@ describe("item Utilitário ao importar", () => {
         items: [{ tipo: "utilitario", item: "X", util_module: "rm -rf", util_config: { a: 1 } }],
       })
     );
-    expect(parsed?.items[0].util_module).toBeUndefined();
-    expect(parsed?.items[0].util_config).toBeUndefined();
+    expect(flattenLiturgyItems(parsed!.items)[0].util_module).toBeUndefined();
+    expect(flattenLiturgyItems(parsed!.items)[0].util_config).toBeUndefined();
   });
 });

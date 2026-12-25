@@ -89,6 +89,8 @@ function item(id: string): LiturgyItem {
 }
 
 const PROPS_TIMELINE = {
+  entries: [],
+  openBlockDialog: () => {},
   isChecked: () => false,
   subtitleFor: () => "",
   onReorder: () => {},
@@ -102,8 +104,8 @@ const PROPS_TIMELINE = {
   toggleChecked: () => {},
 };
 
-function montarTimeline(items: LiturgyItem[]): VueWrapper {
-  return montar(LiturgyTimeline, { shallow: true, props: { items, ...PROPS_TIMELINE } });
+function montarTimeline(entries: unknown[]): VueWrapper {
+  return montar(LiturgyTimeline, { shallow: true, props: { ...PROPS_TIMELINE, entries } });
 }
 
 describe("LiturgyTimeline — memória de rolagem", () => {

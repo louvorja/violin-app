@@ -1,6 +1,6 @@
 <template>
   <div class="liturgy-tl-area" :class="{ 'liturgy-tl-area--locked': locked }">
-    <div v-if="items.length === 0" class="liturgy-tl-empty">
+    <div v-if="entries.length === 0" class="liturgy-tl-empty">
       <LjEmpty
         :icon="ICONS.LITURGY.SCRIPT"
         :title="t('data.empty')"
@@ -15,12 +15,21 @@
         >
           {{ t("actions.add") }}
         </LjButton>
+        <LjButton
+          v-if="!locked"
+          variant="default"
+          :icon="ICONS.ACTIONS.ADD_BOX"
+          data-testid="liturgy-add-block"
+          @click="openBlockDialog()"
+        >
+          {{ t("placeholders.bloco") }}
+        </LjButton>
       </LjEmpty>
     </div>
     <div v-else ref="scroller" class="liturgy-tl-scroll" @scroll.passive="rememberScroll">
       <draggable
-        :model-value="items"
-        :item-key="(item: LiturgyItem) => item.id"
+        :model-value="entries"
+        :item-key="(entry: LiturgyEntry) => entry.id"
         :disabled="locked"
         handle="[data-handle='true']"
         :delay="300"
@@ -28,128 +37,175 @@
         :touch-start-threshold="10"
         tag="div"
         class="liturgy-tl-list"
+        :group="rootGroup"
         :animation="150"
         ghost-class="tl-card--ghost"
-        @start="onDragStart"
-        @end="onDragEnd"
-        @move="onDragMove"
-        @update:model-value="onReorder"
-        @change="onDragChange"
+        @update:model-value="onRootItems"
       >
-        <template #item="{ element, index }">
+        <template #item="{ element }">
           <div
-            :class="[
-              element.tipo === LiturgyItemTypeEnum.BLOCO ? 'tl-item-bloco' : 'tl-item',
-              {
-                'tl-item--checked':
-                  element.tipo !== LiturgyItemTypeEnum.BLOCO && isChecked(element),
-                'tl-item--in-bloco': element.blocoId,
-                'tl-item--bloco-collapsed': element.blocoId && collapsedBlocos.has(element.blocoId),
-                'tl-item--dragging-with-bloco':
-                  draggingBlocoId && element.blocoId === draggingBlocoId,
-              },
-            ]"
+            class="tl-item"
+            :class="{
+              'tl-item-bloco': isCultoBloco(element),
+              'tl-item--checked': !isCultoBloco(element) && isChecked(element),
+            }"
             :data-item-id="element.id"
-            :style="element.blocoId ? { '--bloco-color': getBlocoColor(element.blocoId) } : {}"
+            :data-liturgy-block="isCultoBloco(element) ? 'true' : undefined"
+            :style="
+              isCultoBloco(element) ? { '--cat-color': element.cor || defaultColor } : undefined
+            "
           >
-            <!--            // Item BLoco-->
-            <div
-              v-if="element.tipo === LiturgyItemTypeEnum.BLOCO"
-              class="tl-bloco"
-              :class="{ 'tl-bloco--collapsed': collapsedBlocos.has(element.id) }"
-              :style="{ '--cat-color': element.cor || defaultColor }"
-              data-handle="true"
-            >
-              <span class="tl-bloco-line" />
-              <span class="tl-bloco-text">
-                <span v-if="element.time" class="tl-bloco-time">{{ element.time }}</span>
-                <span class="tl-bloco-name">{{ element.item || t("placeholders.bloco") }}</span>
+            <!-- Bloco: objeto próprio no array, com seus itens aninhados -->
+            <template v-if="isCultoBloco(element)">
+              <div
+                class="tl-bloco"
+                :class="{ 'tl-bloco--collapsed': collapsedBlocos.has(element.id) }"
+                data-handle="true"
+              >
+                <span class="tl-bloco-line" />
+                <span class="tl-bloco-text">
+                  <span v-if="element.time" class="tl-bloco-time">{{ element.time }}</span>
+                  <span class="tl-bloco-name">{{ element.label || t("placeholders.bloco") }}</span>
+                  <LjButton
+                    v-if="!locked"
+                    size="sm"
+                    variant="ghost"
+                    icon-only
+                    class="tl-bloco-action"
+                    :icon="ICONS.ACTIONS.EDIT"
+                    :title="t('actions.edit')"
+                    :aria-label="t('actions.edit')"
+                    @click.stop="openBlock(element)"
+                  />
+                </span>
+                <span class="tl-bloco-line" />
                 <LjButton
-                  v-if="!locked"
                   size="sm"
                   variant="ghost"
                   icon-only
-                  class="tl-bloco-action"
-                  :icon="ICONS.ACTIONS.EDIT"
-                  :title="t('actions.edit')"
-                  :aria-label="t('actions.edit')"
-                  @click.stop="openItemDialog(index)"
+                  class="tl-bloco-action tl-bloco-collapse"
+                  :icon="
+                    collapsedBlocos.has(element.id) ? ICONS.UI.CHEVRON_DOWN : ICONS.UI.CHEVRON_UP
+                  "
+                  :aria-expanded="!collapsedBlocos.has(element.id)"
+                  :aria-label="
+                    collapsedBlocos.has(element.id) ? t('actions.expand') : t('actions.collapse')
+                  "
+                  :title="
+                    collapsedBlocos.has(element.id) ? t('actions.expand') : t('actions.collapse')
+                  "
+                  @click.stop="toggleBlocoCollapse(element.id)"
                 />
-              </span>
-              <span class="tl-bloco-line" />
-              <!--
-                Recolher/expandir no CANTO direito da faixa, e sempre visível:
-                dentro do texto ele ficava escondido atrás do hover, e no toque
-                (sem hover) não existia. O `click.stop` protege o arraste, já
-                que a faixa inteira é o punho.
-              -->
-              <LjButton
-                size="sm"
-                variant="ghost"
-                icon-only
-                class="tl-bloco-action tl-bloco-collapse"
-                :icon="
-                  collapsedBlocos.has(element.id) ? ICONS.UI.CHEVRON_DOWN : ICONS.UI.CHEVRON_UP
-                "
-                :aria-expanded="!collapsedBlocos.has(element.id)"
-                :aria-label="
-                  collapsedBlocos.has(element.id) ? t('actions.expand') : t('actions.collapse')
-                "
-                :title="
-                  collapsedBlocos.has(element.id) ? t('actions.expand') : t('actions.collapse')
-                "
-                @click.stop="toggleBlocoCollapse(element.id)"
-              />
-            </div>
-
-            <template v-else>
-              <!--
-                Tempo e cartão recolhem JUNTOS: `grid-template-rows` vai de `1fr`
-                para `0fr`, o que anima a altura real sem ninguém medi-la. Antes o
-                cartão só ganhava `height: 0` por classe e sumia de um quadro para
-                o outro, enquanto o tempo já tinha a sua própria transição.
-                `inert` tira itens ocultos da ordem de Tab e da árvore de acessibilidade.
-              -->
+              </div>
               <div
                 class="tl-collapse"
-                :class="{
-                  'tl-collapse--closed': element.blocoId && collapsedBlocos.has(element.blocoId),
-                }"
-                :inert="Boolean(element.blocoId && collapsedBlocos.has(element.blocoId))"
+                :class="{ 'tl-collapse--closed': collapsedBlocos.has(element.id) }"
+                :inert="collapsedBlocos.has(element.id)"
               >
                 <div class="tl-collapse-inner">
-                  <div v-if="hasAnyTime" class="tl-meta-collapse">
-                    <div class="tl-item-meta">
-                      <span v-if="hasTopConnector(index)" class="tl-line tl-line--top" />
-                      <div v-if="element.time" class="tl-time">{{ element.time }}</div>
-                      <span v-if="hasBottomConnector(index)" class="tl-line tl-line--bottom" />
-                    </div>
-                  </div>
-                  <div class="tl-card">
-                    <LiturgyItemComponent
-                      :element="element"
-                      :index="index"
-                      :locked="locked"
-                      :default-color="defaultColor"
-                      :checked="isChecked(element)"
-                      :subtitle-for="subtitleFor"
-                      :overlay-slots="overlaySlots"
-                      @edit="openItemDialog"
-                      @clone="cloneItem"
-                      @confirm-remove="confirmRemove"
-                      @execute="executeItem"
-                      @play-music="playMusic"
-                      @open-lyric="openLyric"
-                      @change-color="changeColor"
-                      @toggle-checked="toggleChecked"
-                    />
-                  </div>
+                  <draggable
+                    :model-value="element.items"
+                    :item-key="(item: LiturgyItem) => item.id"
+                    :disabled="locked || collapsedBlocos.has(element.id)"
+                    handle="[data-handle='true']"
+                    :delay="300"
+                    :delay-on-touch-only="true"
+                    :touch-start-threshold="10"
+                    tag="div"
+                    class="tl-block-items"
+                    :group="blockGroup"
+                    :animation="150"
+                    ghost-class="tl-card--ghost"
+                    @update:model-value="(list: LiturgyItem[]) => onBlockItems(element.id, list)"
+                  >
+                    <template #item="{ element: child }">
+                      <div
+                        class="tl-item tl-item--in-bloco"
+                        :class="{ 'tl-item--checked': isChecked(child) }"
+                        :data-item-id="child.id"
+                        :style="{ '--bloco-color': element.cor || defaultColor }"
+                      >
+                        <div v-if="hasAnyTime" class="tl-meta-collapse">
+                          <div class="tl-item-meta">
+                            <div v-if="child.time" class="tl-time">{{ child.time }}</div>
+                          </div>
+                        </div>
+                        <div class="tl-card">
+                          <LiturgyItemComponent
+                            :element="child"
+                            :index="flatIndex(child)"
+                            :locked="locked"
+                            :default-color="defaultColor"
+                            :checked="isChecked(child)"
+                            :subtitle-for="subtitleFor"
+                            :overlay-slots="overlaySlots"
+                            @edit="openItemDialog"
+                            @clone="cloneItem"
+                            @confirm-remove="confirmRemove"
+                            @execute="executeItem"
+                            @play-music="playMusic"
+                            @open-lyric="openLyric"
+                            @change-color="changeColor"
+                            @toggle-checked="toggleChecked"
+                          />
+                        </div>
+                      </div>
+                    </template>
+                  </draggable>
                 </div>
+              </div>
+            </template>
+
+            <!-- Item solto: direto no array, fora de qualquer bloco -->
+            <template v-else>
+              <div v-if="hasAnyTime" class="tl-meta-collapse">
+                <div class="tl-item-meta">
+                  <div v-if="element.time" class="tl-time">{{ element.time }}</div>
+                </div>
+              </div>
+              <div class="tl-card">
+                <LiturgyItemComponent
+                  :element="element"
+                  :index="flatIndex(element)"
+                  :locked="locked"
+                  :default-color="defaultColor"
+                  :checked="isChecked(element)"
+                  :subtitle-for="subtitleFor"
+                  :overlay-slots="overlaySlots"
+                  @edit="openItemDialog"
+                  @clone="cloneItem"
+                  @confirm-remove="confirmRemove"
+                  @execute="executeItem"
+                  @play-music="playMusic"
+                  @open-lyric="openLyric"
+                  @change-color="changeColor"
+                  @toggle-checked="toggleChecked"
+                />
               </div>
             </template>
           </div>
         </template>
       </draggable>
+      <div v-if="!locked" class="tl-actions">
+        <LjButton
+          size="sm"
+          variant="ghost"
+          :icon="ICONS.ACTIONS.ADD"
+          data-testid="liturgy-add-item-bottom"
+          @click="openItemDialog()"
+        >
+          {{ t("actions.add") }}
+        </LjButton>
+        <LjButton
+          size="sm"
+          variant="ghost"
+          :icon="ICONS.ACTIONS.ADD_BOX"
+          data-testid="liturgy-add-block"
+          @click="openBlockDialog()"
+        >
+          {{ t("placeholders.bloco") }}
+        </LjButton>
+      </div>
     </div>
   </div>
 </template>
@@ -160,25 +216,28 @@ import { useCollapsedBlocos } from "../composables/useCollapsedBlocos";
 import { setScrollPosition, restoreScrollPosition } from "@/helpers/ScrollMemory";
 import { LjButton, LjEmpty } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
-import { computed, nextTick, onActivated, onMounted, ref } from "vue";
+import { computed, nextTick, onActivated, onMounted, ref, watch } from "vue";
 import draggable from "vuedraggable";
 import LiturgyItemComponent from "./LiturgyItem.vue";
-import type { LiturgyItem } from "@/types/Liturgy";
+import { isCultoBloco } from "@/types/Worship";
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
 import type { OverlaySlot } from "@/types/Overlay";
-import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { flattenLiturgyItems } from "../entries";
+import { DEFAULT_COLOR } from "../item";
+import { applyLiturgyBlockDrag, applyLiturgyRootDrag } from "../reorder";
 
 const props = withDefaults(
   defineProps<{
-    items: LiturgyItem[];
+    entries: LiturgyEntry[];
     locked?: boolean;
     defaultColor?: string;
     totalDuration?: number;
     isChecked: (item: LiturgyItem) => boolean;
     subtitleFor: (item: LiturgyItem) => string;
     overlaySlots?: OverlaySlot[];
-    onReorder: (items: LiturgyItem[]) => void;
-    onBlocoAssign?: (itemId: string) => void;
+    onReorder: (entries: LiturgyEntry[]) => void;
     openItemDialog: (index?: number) => void;
+    openBlockDialog: (block?: LiturgyBlock) => void;
     cloneItem: (index: number) => void;
     confirmRemove: (index?: number) => void;
     executeItem: (item: LiturgyItem) => void;
@@ -189,106 +248,73 @@ const props = withDefaults(
   }>(),
   {
     locked: false,
-    defaultColor: "#00004F",
+    defaultColor: DEFAULT_COLOR,
     totalDuration: 0,
     overlaySlots: () => [],
   }
 );
 
 const { t } = useLiturgyI18n();
-
-const draggingBlocoId = ref<string | null>(null);
 const { collapsedBlocos, toggleBlocoCollapse } = useCollapsedBlocos();
-
 const scroller = ref<HTMLElement | null>(null);
 
 function rememberScroll() {
   if (scroller.value) setScrollPosition("liturgy:timeline", scroller.value.scrollTop);
 }
-
 function restoreScroll() {
   void nextTick(() => {
-    // Na reativação o `mounted` roda com a subárvore ainda destacada; o
-    // `onActivated` dispara depois da reinserção e é o que faz grudar.
     restoreScrollPosition(scroller.value, "liturgy:timeline");
   });
 }
-
 onMounted(restoreScroll);
 onActivated(restoreScroll);
 
-function getBlocoColor(blocoId: string): string {
-  const bloco = props.items.find((i) => i.tipo === LiturgyItemTypeEnum.BLOCO && i.id === blocoId);
-  return bloco?.cor || props.defaultColor;
+const flatList = computed(() => flattenLiturgyItems(props.entries));
+const flatIndexById = computed(
+  () => new Map(flatList.value.map((item, index) => [item.id, index]))
+);
+function flatIndex(item: LiturgyItem): number {
+  return flatIndexById.value.get(item.id) ?? -1;
 }
 
-const hasAnyTime = computed(() =>
-  props.items.some((i) => i.tipo !== LiturgyItemTypeEnum.BLOCO && Boolean(i.time))
+const hasAnyTime = computed(() => flatList.value.some((i) => Boolean(i.time)));
+
+/** Blocos e itens da raiz e dos blocos compartilham o grupo; bloco não entra em bloco. */
+const rootGroup = { name: "liturgy-items" };
+const blockGroup = {
+  name: "liturgy-items",
+  put: (_to: unknown, _from: unknown, dragEl: HTMLElement | null) =>
+    dragEl?.dataset?.liturgyBlock !== "true",
+};
+
+/**
+ * O vuedraggable emite raiz e bloco no mesmo tick, antes de o pai repropsar a
+ * lista. Mantém aqui a versão já reconciliada para o segundo evento não
+ * trabalhar em cima do snapshot antigo (que perderia o item movido).
+ */
+let currentEntries: LiturgyEntry[] = props.entries;
+watch(
+  () => props.entries,
+  (next) => {
+    currentEntries = next;
+  }
 );
 
-function sameTimelineSection(a: LiturgyItem | undefined, b: LiturgyItem | undefined): boolean {
-  if (!a || !b) return false;
-  if (a.tipo === LiturgyItemTypeEnum.BLOCO || b.tipo === LiturgyItemTypeEnum.BLOCO) return false;
-  if ((a.blocoId || "") !== (b.blocoId || "")) return false;
-  return true;
+function applyReorder(next: LiturgyEntry[]): void {
+  currentEntries = next;
+  props.onReorder(next);
 }
 
-function hasBottomConnector(index: number): boolean {
-  const current = props.items[index];
-  const next = props.items[index + 1];
-  if (!sameTimelineSection(current, next)) return false;
-
-  let hasAtOrBefore = Boolean(current.time);
-  for (let i = index - 1; !hasAtOrBefore && i >= 0; i--) {
-    if (!sameTimelineSection(current, props.items[i])) break;
-    if (props.items[i].time) hasAtOrBefore = true;
-  }
-  if (!hasAtOrBefore) return false;
-
-  for (let i = index + 1; i < props.items.length; i++) {
-    if (!sameTimelineSection(current, props.items[i])) break;
-    if (props.items[i].time) return true;
-  }
-  return false;
+function onRootItems(list: LiturgyEntry[]): void {
+  applyReorder(applyLiturgyRootDrag(currentEntries, list));
 }
 
-function hasTopConnector(index: number): boolean {
-  return index > 0 && hasBottomConnector(index - 1);
+function openBlock(entry: unknown): void {
+  if (isCultoBloco<LiturgyItem>(entry)) props.openBlockDialog(entry as LiturgyBlock);
 }
 
-function onDragStart(evt: { item: HTMLElement; oldIndex: number }) {
-  const element = props.items[evt.oldIndex];
-  if (!element || element.tipo !== LiturgyItemTypeEnum.BLOCO) return;
-  draggingBlocoId.value = element.id;
-}
-
-function onDragEnd() {
-  draggingBlocoId.value = null;
-}
-
-function onDragChange(evt: {
-  moved?: { element: LiturgyItem; oldIndex: number; newIndex: number };
-}) {
-  const item = evt.moved?.element;
-  if (item?.id) props.onBlocoAssign?.(item.id);
-}
-
-function onDragMove(evt: Record<string, unknown>): boolean | void {
-  const el: HTMLElement | null = (evt.dragged || evt.item) as HTMLElement | null;
-  const rel: HTMLElement | null = evt.related as HTMLElement | null;
-  if (!el || !rel) return;
-
-  const draggedId = el.getAttribute("data-item-id") || el.dataset?.itemId;
-  const relatedId = rel.getAttribute("data-item-id") || rel.dataset?.itemId;
-  if (!draggedId || !relatedId) return;
-
-  const dragged = props.items.find((i) => i.id === draggedId);
-  const related = props.items.find((i) => i.id === relatedId);
-  if (!dragged || !related) return;
-
-  if (dragged.tipo === LiturgyItemTypeEnum.BLOCO && related.blocoId) {
-    return false;
-  }
+function onBlockItems(blockId: string, items: LiturgyItem[]): void {
+  applyReorder(applyLiturgyBlockDrag(currentEntries, blockId, items));
 }
 </script>
 
@@ -336,6 +362,26 @@ function onDragMove(evt: Record<string, unknown>): boolean | void {
 }
 .tl-item-bloco {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.tl-block-items {
+  display: flex;
+  flex-direction: column;
+  min-height: 6px;
+}
+
+.tl-block-items:empty {
+  min-height: 24px;
+}
+
+.tl-actions {
+  display: flex;
+  justify-content: center;
+  gap: var(--lj-space-3);
+  padding: var(--lj-space-4) var(--lj-space-4) 0;
 }
 
 /* ── Item nested inside a Bloco ──

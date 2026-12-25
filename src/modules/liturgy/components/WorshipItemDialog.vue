@@ -21,6 +21,10 @@
         />
       </LjField>
     </div>
+
+    <!-- Campos extras do host (Modo apresentação: fill, subtítulo, momento/pasta). -->
+    <slot name="program-fields" :form="form" />
+
     <div class="lif-row">
       <LjField
         class="lif-field lif-field--type"
@@ -38,24 +42,12 @@
       </LjField>
 
       <LjField class="lif-field lif-field--color" :label="t('inputs.color')">
-        <LjPopover :title="t('inputs.color')">
-          <template #trigger>
-            <LjButton
-              size="md"
-              class="lif-color-trigger"
-              :icon-end="ICONS.UI.MENU_DOWN"
-              :aria-label="t('inputs.color')"
-            >
-              <span class="lif-color-trigger__dot" :style="{ background: form.cor }" />
-            </LjButton>
-          </template>
-          <LjColorPicker
-            :model-value="form.cor"
-            :presets="colors"
-            :label="t('inputs.color')"
-            @update:model-value="setFormField('cor', $event)"
-          />
-        </LjPopover>
+        <WorshipColorInput
+          :model-value="form.cor"
+          :colors="colors"
+          :label="t('inputs.color')"
+          @update:model-value="setFormField('cor', $event)"
+        />
       </LjField>
     </div>
     <div class="lif-row">
@@ -85,10 +77,7 @@
       </LjField>
     </div>
 
-    <div
-      v-if="form.tipo !== LiturgyItemTypeEnum.BLOCO && blocoItems && blocoItems.length > 0"
-      class="lif-row"
-    >
+    <div v-if="blocoItems && blocoItems.length > 0" class="lif-row">
       <LjField class="lif-field lif-field--grow" :label="t('inputs.bloco_select')">
         <LjSelect
           :model-value="form.blocoId || ''"
@@ -309,7 +298,7 @@
         outros. Antes a resolução morava num botão à parte, e quem clicasse em
         Salvar sem passar por ele gravava o item sem URL nenhuma.
       -->
-      <LjField layout="column" :label="t('inputs.video_url_or_select')">
+      <LjField layout="column" :label="t('inputs.video_url_or_select')" :error="formErrors?.url">
         <!--
           Campo sozinho na linha: ele ocupa a largura toda. Nas outras linhas
           (`--half`) a metade da esquerda é do campo e a da direita é do botão
@@ -739,12 +728,6 @@
       </div>
     </section>
 
-    <!-- ─── BLOCO ─── -->
-    <section v-if="form.tipo === LiturgyItemTypeEnum.BLOCO" class="lif-panel">
-      <h3 class="lif-panel__title">{{ t("types.bloco") }}</h3>
-      <p class="lif-hint">{{ t("inputs.bloco_hint") }}</p>
-    </section>
-
     <template #footer>
       <LjButton
         v-if="isEditing"
@@ -789,18 +772,17 @@ import {
   LjButton,
   LjCheckbox,
   LjChip,
-  LjColorPicker,
   LjCombobox,
   LjDialog,
   LjDivider,
   LjField,
   LjInput,
-  LjPopover,
   LjSelect,
   LjTextarea,
   LjTooltip,
 } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
+import WorshipColorInput from "@/components/WorshipColorInput.vue";
 import Liturgy, { musicDurationMinutes } from "@/helpers/Liturgy";
 import DateTime from "@/helpers/DateTime";
 import Path from "@/helpers/Path";
@@ -851,8 +833,10 @@ const props = withDefaults(
     colors?: string[];
     musicsList?: LiturgyMusicItem[];
     scheduledCategories?: ScheduledCategory[];
-    blocoItems?: LiturgyItem[];
+    blocoItems?: Array<{ id: string; label: string; time?: string }>;
     videosList?: VideoSearchItem[];
+    /** Tipos adicionais do host (ex.: momento/pasta do Modo apresentação). */
+    extraTypeOptions?: Array<{ value: string; label: string }>;
     overlaySlots?: OverlaySlot[];
     setFormField: (key: string, value: unknown) => void;
     onTypeChange: () => void;
@@ -875,6 +859,7 @@ const props = withDefaults(
     scheduledCategories: () => [],
     blocoItems: () => [],
     videosList: () => [],
+    extraTypeOptions: () => [],
     overlaySlots: () => [],
     isAutoItemTitle: () => false,
     reloadVideos: async () => {},
@@ -1180,7 +1165,6 @@ const typeOptions = computed(() => [
   { value: LiturgyItemTypeEnum.ARQUIVO, label: t("types.arquivo") },
   { value: LiturgyItemTypeEnum.BIBLIA, label: t("types.biblia") },
   { value: LiturgyItemTypeEnum.MEDIA_LIBRARY, label: t("types.biblioteca-midia") },
-  { value: LiturgyItemTypeEnum.BLOCO, label: t("types.bloco") },
   { value: LiturgyItemTypeEnum.ITENS_AGENDADOS, label: t("types.itens-agendados") },
   { value: LiturgyItemTypeEnum.MUSICA, label: t("types.musica") },
   { value: LiturgyItemTypeEnum.SITE, label: t("types.site") },
@@ -1189,13 +1173,14 @@ const typeOptions = computed(() => [
   { value: LiturgyItemTypeEnum.BG_SOUND, label: t("types.som-de-fundo") },
   { value: LiturgyItemTypeEnum.UTILITY, label: t("types.utilitario") },
   { value: LiturgyItemTypeEnum.VIDEO_ONLINE, label: t("types.video-online") },
+  ...props.extraTypeOptions,
 ]);
 
 const blocoOptions = computed(() => [
   { value: "", label: t("inputs.bloco_pick") },
   ...props.blocoItems.map((b) => ({
     value: b.id,
-    label: b.time ? `${b.item} — ${b.time}` : b.item,
+    label: b.time ? `${b.label} — ${b.time}` : b.label,
   })),
 ]);
 
@@ -1390,7 +1375,7 @@ function onUtilityModuleChange(id: string): void {
   const name = String(props.form.item || "").trim();
   props.setFormField("util_module", id);
   props.setFormField("util_config", defaultUtilityConfig(id));
-  if (!name || (previous && name === utilityTitle(previous))) {
+  if (!name || props.isAutoItemTitle?.(name) || (previous && name === utilityTitle(previous))) {
     props.setFormField("item", utilityTitle(id));
   }
 }
@@ -2174,21 +2159,6 @@ function onVersionChange(version: string) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* ====================== Seletor de cor ====================== */
-.lif-color-trigger {
-  padding-inline: var(--lj-space-3);
-}
-
-.lif-color-trigger__dot {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 1px solid rgba(var(--lj-on-surface-ch), 0.2);
-  flex-shrink: 0;
-  forced-color-adjust: none;
 }
 
 /* Utilitário: grupos de campos do módulo escolhido, em duas colunas fixas. */

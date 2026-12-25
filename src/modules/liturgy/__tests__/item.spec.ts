@@ -44,6 +44,7 @@ describe("item da liturgia", () => {
     expect(a.id).not.toBe("");
     expect(newItem(T.ARQUIVO).id).not.toBe(a.id);
     expect(newItem(T.MUSICA, { id: "m1" }).id).toBe("m1");
+    expect(a.cor).toBe("#00004F");
   });
 
   it("o tipo do argumento vence o que vier nos campos", () => {

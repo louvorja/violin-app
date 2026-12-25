@@ -26,6 +26,7 @@
 </template>
 
 <script setup lang="ts">
+import { flattenItems } from "../program/time";
 import { computed, ref, watch } from "vue";
 import { LjButton, LjDialog } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
@@ -79,7 +80,7 @@ function titleOf(key: string): string {
 }
 
 function metaOf(v: ProgramVersion): string {
-  const items = v.program.sessions.reduce((n, s) => n + s.items.length, 0);
+  const items = flattenItems(v.program).length;
   const when = v.savedAt
     ? new Date(v.savedAt).toLocaleString(locale.value, { dateStyle: "short", timeStyle: "short" })
     : "";

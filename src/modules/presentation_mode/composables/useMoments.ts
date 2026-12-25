@@ -1,6 +1,7 @@
 import { computed } from "vue";
 import $snackbar from "@/helpers/Snackbar";
 import type { ProgramItem } from "@/types/Presentation";
+import { flattenItems } from "../program/time";
 import { newId, useProgram } from "./useProgram";
 import { acceptsInMoment, withFiles } from "../program/moment";
 
@@ -12,7 +13,7 @@ export function useMoments(tm: (key: string, named?: Record<string, unknown>) =>
   const { program, updateItem } = useProgram();
 
   const moments = computed(() =>
-    program.value.sessions.flatMap((s) => s.items).filter((i) => i.kind === "moment")
+    flattenItems(program.value).filter((i) => i.kind === "moment")
   );
 
   function addTo(item: ProgramItem, paths: string[]): void {

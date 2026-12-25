@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProgramItem, ProgramSession } from "@/types/Presentation";
+import type { ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { newItem } from "@/modules/liturgy/item";
 import {
@@ -8,7 +8,7 @@ import {
   isPending,
   modelFromProgram,
   pendingItems,
-  sessionsFromModel,
+  entriesFromModel,
   slugOf,
 } from "../models";
 
@@ -24,10 +24,11 @@ const hymn = (fill: boolean, withSong = true): ProgramItem => ({
     : {}),
 });
 
-const program = (): { plannedStart: string; sessions: ProgramSession[] } => ({
+const program = (): { plannedStart: string; entries: ProgramEntry[] } => ({
   plannedStart: "08:55",
-  sessions: [
+  entries: [
     {
+      kind: "block",
       id: "s1",
       label: "Escola Sabatina",
       items: [
@@ -58,7 +59,7 @@ describe("modelos de culto", () => {
   it("o modelo leva a estrutura; os itens da semana vão vazios", () => {
     const model = modelFromProgram(program(), "Sábado", new Date("2026-10-09T21:42:00Z"));
     expect(model).toMatchObject({ id: "sabado", name: "Sábado", plannedStart: "08:55" });
-    const [first, folder, note] = model.sessions[0].items;
+    const [first, folder, note] = (model.entries[0] as ProgramBlock).items;
     expect(first).toEqual({
       id: "m1",
       kind: "music",
@@ -74,13 +75,16 @@ describe("modelos de culto", () => {
 
   it("o programa novo nasce com ids próprios e com as pendências", () => {
     const model = modelFromProgram(program(), "Sábado");
-    const a = sessionsFromModel(model, id);
-    const b = sessionsFromModel(model, id);
-    const ids = (s: ProgramSession[]) => [s[0].id, ...s[0].items.map((i) => i.id)];
+    const a = entriesFromModel(model, id);
+    const b = entriesFromModel(model, id);
+    const ids = (entries: ProgramEntry[]) => {
+      const firstBlock = entries[0] as ProgramBlock;
+      return [firstBlock.id, ...firstBlock.items.map((i) => i.id)];
+    };
     expect(ids(a).some((x) => ids(b).includes(x))).toBe(false);
     expect(ids(a)).not.toContain("m1");
-    expect(pendingItems({ sessions: a })).toHaveLength(1);
-    expect(a[0].items[1].folder).toBe("igreja:Sábado/Minuto Saúde");
+    expect(pendingItems({ entries: a })).toHaveLength(1);
+    expect((a[0] as ProgramBlock).items[1].folder).toBe("igreja:Sábado/Minuto Saúde");
   });
 
   it("mostra o que foi escolhido ao lado do título", () => {
@@ -114,14 +118,18 @@ describe("modelos de culto", () => {
     expect(isPending({ ...chooseLater, fill: true })).toBe(true);
 
     const model = modelFromProgram(
-      { plannedStart: "09:00", sessions: [{ id: "s1", label: "Culto", items: [chooseLater] }] },
+      {
+        plannedStart: "09:00",
+        entries: [{ kind: "block", id: "s1", label: "Culto", items: [chooseLater] }],
+      },
       "Sábado"
     );
-    expect(model.sessions[0].items[0]).toMatchObject({
+    const modelItem = (model.entries[0] as ProgramBlock).items[0];
+    expect(modelItem).toMatchObject({
       id: "m2",
       title: "Música do momento",
       fill: true,
     });
-    expect(model.sessions[0].items[0].liturgyItem).toBeUndefined();
+    expect(modelItem.liturgyItem).toBeUndefined();
   });
 });

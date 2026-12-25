@@ -1,30 +1,37 @@
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
-import type { Program, ProgramItem, ProgramSession, ProgramSubItem } from "@/types/Presentation";
-import { prepararAgenda } from "@/modules/liturgy/agenda";
+import { isCultoBloco } from "@/types/Worship";
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import type {
+  Program,
+  ProgramBlock,
+  ProgramEntry,
+  ProgramItem,
+  ProgramSubItem,
+} from "@/types/Presentation";
+import { prepararAgendaEntries } from "@/modules/liturgy/agenda";
 import { kindOf, newItem } from "@/modules/liturgy/item";
-import { formatHHMM, parseHHMM, sessionStarts } from "./time";
+import { formatHHMM, parseHHMM, blockStarts } from "./time";
 
 /**
  * Ponte entre a liturgia do dia da semana e o programa por data.
  *
- * A importação é uma cópia: depois dela os dois seguem caminhos próprios.
- * O item da liturgia viaja inteiro em `liturgyItem`, porque é ele que o motor de
- * execução da liturgia sabe tocar.
+ * Ambos usam o mesmo array misto (`CultoBloco | Item`): a importação converte
+ * cada bloco e seus itens preservando itens soltos e a ordem; o item da
+ * liturgia viaja inteiro em `liturgyItem`.
  */
 
 export interface ImportOptions {
   newId: () => string;
-  /** Rótulo da sessão que recebe os itens anteriores ao primeiro bloco. */
-  defaultSessionLabel: string;
+  /** Rótulo do bloco quando a liturgia não tem nome. */
+  defaultBlockLabel: string;
   /** Anúncios em ordem de projeção, para virar sub-itens. */
   announcements?: ReadonlyArray<{ id: string; title: string }>;
 }
 
 export interface ImportedProgram {
-  /** Hora do primeiro bloco com horário; `null` se a liturgia não tem nenhuma. */
+  /** Hora do primeiro bloco/âncora manual; `null` se a liturgia não tem nenhuma. */
   plannedStart: string | null;
-  sessions: ProgramSession[];
+  entries: ProgramEntry[];
 }
 
 interface AgendaTime {
@@ -65,17 +72,15 @@ function announcementChildren(item: LiturgyItem, opts: ImportOptions): ProgramSu
   return chosen.map((a) => ({ id: opts.newId(), title: a.title, kind: "image", ref: a.id }));
 }
 
-export function importLiturgy(items: LiturgyItem[], opts: ImportOptions): ImportedProgram {
-  const sessions: ProgramSession[] = [];
+export function importLiturgy(entries: LiturgyEntry[], opts: ImportOptions): ImportedProgram {
+  const result: ProgramEntry[] = [];
   let plannedStart: string | null = null;
-  let current: ProgramSession | null = null;
   let hasItems = false;
   let firstAnchorSeen = false;
 
   /**
    * A primeira âncora vira o início do programa se nada vier antes dela — assim
-   * mudar o início nas configurações desloca o culto inteiro; as seguintes
-   * ficam gravadas na sessão/item para segurar o horário daquele trecho.
+   * mudar o início nas configurações desloca o culto inteiro.
    */
   function absorbAnchor(time: string | null): boolean {
     if (!time) return false;
@@ -88,22 +93,7 @@ export function importLiturgy(items: LiturgyItem[], opts: ImportOptions): Import
     return true;
   }
 
-  for (const item of prepararAgenda(items)) {
-    const anchor = manualTime(item);
-    if (item.tipo === LiturgyItemTypeEnum.BLOCO) {
-      current = { id: opts.newId(), label: item.item || opts.defaultSessionLabel, items: [] };
-      if (anchor && !absorbAnchor(anchor)) {
-        current.time = anchor;
-        current.time_mode = "manual";
-      }
-      sessions.push(current);
-      continue;
-    }
-    if (!current) {
-      current = { id: opts.newId(), label: opts.defaultSessionLabel, items: [] };
-      sessions.push(current);
-    }
-
+  function convertItem(item: LiturgyItem): ProgramItem {
     const kind = kindOf(item);
     const liturgyItem = stripAgenda(item);
     const programItem: ProgramItem = {
@@ -114,10 +104,6 @@ export function importLiturgy(items: LiturgyItem[], opts: ImportOptions): Import
       plannedMinutes: Math.max(0, Number(item.duration) || 0),
       liturgyItem,
     };
-    if (anchor && !absorbAnchor(anchor)) {
-      programItem.time = anchor;
-      programItem.time_mode = "manual";
-    }
     if (kind === "bible" && item.bible) programItem.bible = item.bible;
     // "Escolher depois" na liturgia é a pendência de toda semana no programa.
     if (kind === "music" && (item.escolha || !item.id_music)) programItem.fill = true;
@@ -125,35 +111,63 @@ export function importLiturgy(items: LiturgyItem[], opts: ImportOptions): Import
       const children = announcementChildren(item, opts);
       if (children.length) {
         programItem.children = children;
-        liturgyItem.anuncios_ids = children
-          .map((c) => c.ref)
-          .filter((ref): ref is string => !!ref);
+        liturgyItem.anuncios_ids = children.map((c) => c.ref).filter((ref): ref is string => !!ref);
       }
     }
-    current.items.push(programItem);
+    return programItem;
+  }
+
+  for (const entry of prepararAgendaEntries(entries)) {
+    if (isCultoBloco<LiturgyItem>(entry)) {
+      const block: ProgramBlock = {
+        kind: "block",
+        id: opts.newId(),
+        label: entry.label || opts.defaultBlockLabel,
+        ...(entry.cor ? { cor: entry.cor } : {}),
+        items: [],
+      };
+      const anchor = manualTime(entry);
+      if (anchor && !absorbAnchor(anchor)) {
+        block.time = anchor;
+        block.time_mode = "manual";
+      }
+      for (const item of entry.items) {
+        block.items.push(convertItem(item));
+        hasItems = true;
+      }
+      result.push(block);
+      continue;
+    }
+
+    const programItem = convertItem(entry);
+    const anchor = manualTime(entry);
+    if (anchor && !absorbAnchor(anchor)) {
+      programItem.time = anchor;
+      programItem.time_mode = "manual";
+    }
+    result.push(programItem);
     hasItems = true;
   }
 
-  return { plannedStart, sessions };
+  return { plannedStart, entries: result };
 }
 
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 function anchorFields(item: AgendaTime): Pick<LiturgyItem, "time" | "time_mode"> {
   const time = manualTime(item);
-  return time ? { time, time_mode: "manual" } : { time: undefined, time_mode: undefined };
+  return time ? { time, time_mode: "manual" } : {};
 }
 
 /** Um item do programa como itens de liturgia (momento pode virar vários arquivos). */
-function programItemToLiturgy(
-  item: ProgramItem,
-  blocoId: string,
-  newId: () => string
-): LiturgyItem[] {
+function programItemToLiturgy(item: ProgramItem, newId: () => string): LiturgyItem[] {
   if (item.liturgyItem) {
-    // O `liturgyItem` guarda cor, vínculo de overlay e demais escolhas do operador;
-    // a Bíblia sobrescreve só o que ela própria define.
     const base: LiturgyItem = { ...item.liturgyItem };
+    // Agenda e marcação pertencem ao programa, nunca ao item de liturgia.
+    delete base.time;
+    delete base.time_mode;
+    delete base.blocoId;
+    delete base.checked;
     if (item.kind === "bible" && item.bible) {
       base.tipo = LiturgyItemTypeEnum.BIBLIA;
       base.bible = item.bible;
@@ -169,7 +183,6 @@ function programItemToLiturgy(
       {
         ...base,
         id: newId(),
-        blocoId,
         item: item.title || item.bible?.reference || "",
         subitem: item.bible ? item.bible.reference : (item.subtitle ?? base.subitem),
         duration: item.plannedMinutes,
@@ -189,7 +202,6 @@ function programItemToLiturgy(
           bible: item.bible,
         }),
         id: newId(),
-        blocoId,
         duration: item.plannedMinutes,
         ...anchorFields(item),
         checked: undefined,
@@ -209,7 +221,6 @@ function programItemToLiturgy(
             item: child.title || baseName(child.path),
           }),
           id: newId(),
-          blocoId,
           duration: child.seconds ? Math.max(1, Math.ceil(child.seconds / 60)) : 0,
           checked: undefined,
         };
@@ -222,7 +233,6 @@ function programItemToLiturgy(
             anuncios_ids: [child.ref],
           }),
           id: newId(),
-          blocoId,
           duration: child.seconds ? Math.max(1, Math.ceil(child.seconds / 60)) : 0,
           checked: undefined,
         };
@@ -230,7 +240,6 @@ function programItemToLiturgy(
       return {
         ...newItem(LiturgyItemTypeEnum.ANOTACAO, { id: "", item: title, subitem: "" }),
         id: newId(),
-        blocoId,
         duration: child.seconds ? Math.max(1, Math.ceil(child.seconds / 60)) : 0,
         checked: undefined,
       };
@@ -257,7 +266,6 @@ function programItemToLiturgy(
           subitem: item.subtitle ?? "",
         }),
         id: newId(),
-        blocoId,
         duration: item.plannedMinutes,
         ...anchorFields(item),
         checked: undefined,
@@ -265,7 +273,6 @@ function programItemToLiturgy(
     ];
   }
 
-  // Anotação, momento vazio ou pendência ("muda toda semana" ainda sem escolha).
   return [
     {
       ...newItem(LiturgyItemTypeEnum.ANOTACAO, {
@@ -274,7 +281,6 @@ function programItemToLiturgy(
         subitem: item.notes ?? item.subtitle ?? "",
       }),
       id: newId(),
-      blocoId,
       duration: item.plannedMinutes,
       ...anchorFields(item),
       checked: undefined,
@@ -283,29 +289,50 @@ function programItemToLiturgy(
 }
 
 /**
- * O programa como liturgia, para a biblioteca: cada sessão vira um bloco com
- * o horário em que começa (ou a âncora manual que ela guarda), e cada item
- * volta a ser o item de liturgia que ele carrega. Versículo não tem tipo na
- * liturgia e vira anotação com o texto.
+ * O programa como liturgia, para a biblioteca: cada bloco vira um bloco de
+ * liturgia com o horário em que começa (ou a âncora manual que guarda) e cada
+ * item volta a ser o item de liturgia que ele carrega. Itens soltos continuam
+ * soltos no array, preservando a ordem.
  */
-export function programToLiturgy(program: Program, newId: () => string): LiturgyItem[] {
-  const starts = sessionStarts(program);
-  const result: LiturgyItem[] = [];
+export function programToLiturgy(program: Program, newId: () => string): LiturgyEntry[] {
+  const starts = blockStarts(program);
+  const result: LiturgyEntry[] = [];
+  let firstEntry = true;
 
-  for (const session of program.sessions) {
-    const blocoId = newId();
-    const anchor = manualTime(session);
-    result.push(
-      newItem(LiturgyItemTypeEnum.BLOCO, {
-        id: blocoId,
-        item: session.label,
-        time: anchor ?? formatHHMM(starts.get(session.id) ?? 0),
-        ...(anchor ? { time_mode: "manual" as const } : {}),
-      })
-    );
-    for (const item of session.items) {
-      result.push(...programItemToLiturgy(item, blocoId, newId));
+  for (const entry of program.entries) {
+    if (isCultoBloco<ProgramItem>(entry)) {
+      const anchor = manualTime(entry);
+      const block: LiturgyBlock = {
+        kind: "block",
+        id: newId(),
+        label: entry.label,
+        time: anchor ?? formatHHMM(starts.get(entry.id) ?? 0),
+        time_mode: "manual",
+        ...(entry.cor ? { cor: entry.cor } : {}),
+        items: [],
+      };
+      for (const item of entry.items) {
+        block.items.push(...programItemToLiturgy(item, newId));
+      }
+      result.push(block);
+      firstEntry = false;
+      continue;
     }
+
+    const items = programItemToLiturgy(entry, newId);
+    if (firstEntry && items.length) {
+      // O primeiro item solto carrega o início planejado do programa.
+      const anchor = manualTime(entry);
+      if (!anchor) {
+        const start = starts.get(entry.id);
+        if (start !== undefined) {
+          items[0].time = formatHHMM(start);
+          items[0].time_mode = "manual";
+        }
+      }
+    }
+    result.push(...items);
+    firstEntry = false;
   }
   return result;
 }

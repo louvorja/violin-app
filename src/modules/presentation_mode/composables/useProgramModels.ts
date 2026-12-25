@@ -21,7 +21,12 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 function valid(doc: unknown): doc is ProgramModel {
   const m = doc as ProgramModel | null;
-  return !!m && typeof m.id === "string" && typeof m.name === "string" && Array.isArray(m.sessions);
+  return (
+    !!m &&
+    typeof m.id === "string" &&
+    typeof m.name === "string" &&
+    (Array.isArray(m.entries) || Array.isArray((m as unknown as { sessions?: unknown }).sessions))
+  );
 }
 
 const byName = (a: ProgramModel, b: ProgramModel) => a.name.localeCompare(b.name);

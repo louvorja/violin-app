@@ -61,7 +61,11 @@ const fromFile = (p: Program) => mapPaths(p, (x) => fromPortable(x, rootOf()));
 
 function validFile(doc: unknown): doc is ChurchProgramFile {
   const p = (doc as ChurchProgramFile | null)?.program;
-  return !!p && typeof p.date === "string" && Array.isArray(p.sessions);
+  return (
+    !!p &&
+    typeof p.date === "string" &&
+    (Array.isArray(p.entries) || Array.isArray((p as unknown as { sessions?: unknown }).sessions))
+  );
 }
 
 async function cacheLocal(program: Program): Promise<void> {
@@ -175,7 +179,7 @@ export async function loadProgram(date: string): Promise<Program | undefined> {
   if (!res.doc) {
     sync.state = "saved";
     // Ainda não existe na pasta: o que este computador já tinha vai para lá.
-    if (local?.sessions.length) await writeNow(local);
+    if (local?.entries.length) await writeNow(local);
     return local;
   }
   stamp(res.doc);

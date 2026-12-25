@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import type { Program, ProgramItem } from "@/types/Presentation";
+import type { Program, ProgramBlock, ProgramItem } from "@/types/Presentation";
+import { isCultoBloco } from "@/types/Worship";
 
 const store = new Map<string, Program>();
 vi.mock("@/helpers/DocStore", () => ({
@@ -17,6 +18,12 @@ const { useProgram } = await import("../useProgram");
 function item(id: string, plannedMinutes = 5): ProgramItem {
   return { id, kind: "note", title: id, plannedMinutes };
 }
+function block(id: string, label: string, items: ProgramItem[]): ProgramBlock {
+  return { kind: "block", id, label, items };
+}
+function blocks(p: Program): ProgramBlock[] {
+  return p.entries.filter((entry): entry is ProgramBlock => isCultoBloco(entry));
+}
 
 describe("useProgram", () => {
   let program: ReturnType<typeof useProgram>;
@@ -25,17 +32,16 @@ describe("useProgram", () => {
     setActivePinia(createPinia());
     store.clear();
     program = useProgram();
-    // O singleton guarda o estado ao vivo; passar por outra data o zera.
     await program.setDate("2000-01-01");
     await program.setDate("2026-09-05");
-    program.setSessions([
-      { id: "s1", label: "Abertura", items: [item("a"), item("b")] },
-      { id: "s2", label: "Palavra", items: [item("c")] },
+    program.setEntries([
+      block("s1", "Abertura", [item("a"), item("b")]),
+      block("s2", "Palavra", [item("c")]),
     ]);
   });
 
   it("grava o programa por data no DocStore", () => {
-    expect(store.get("2026-09-05")?.sessions).toHaveLength(2);
+    expect(store.get("2026-09-05")?.entries).toHaveLength(2);
   });
 
   it("o item que sai do ar vira concluído, e voltar a ele o reabre", () => {
@@ -75,54 +81,68 @@ describe("useProgram", () => {
     expect(program.skippedIds.value.size).toBe(0);
   });
 
-  it("sessão recolhida reabre quando um item dela entra no ar", () => {
-    program.toggleSession("s2");
-    expect(program.collapsedSessions.value.s2).toBe(true);
+  it("bloco recolhido reabre quando um item dele entra no ar", () => {
+    program.toggleBlock("s2");
+    expect(program.collapsedBlocks.value.s2).toBe(true);
     program.goLive("a");
-    expect(program.collapsedSessions.value.s2).toBe(true);
+    expect(program.collapsedBlocks.value.s2).toBe(true);
     program.goLive("c");
-    expect(program.collapsedSessions.value.s2).toBe(false);
+    expect(program.collapsedBlocks.value.s2).toBe(false);
   });
 
   it("novo item entra logo depois do selecionado", () => {
     program.select("a");
     program.addItem(item("novo"), "s1");
-    expect(program.program.value.sessions[0].items.map((i) => i.id)).toEqual(["a", "novo", "b"]);
+    expect(blocks(program.program.value)[0].items.map((i) => i.id)).toEqual(["a", "novo", "b"]);
     expect(program.selectedItemId.value).toBe("novo");
   });
 
-  it("trocar a sessão na edição move o item", () => {
+  it("novo item pode ser adicionado solto, fora de qualquer bloco", () => {
+    program.addItem(item("solto"), null);
+    const entries = program.program.value.entries;
+    expect(entries).toHaveLength(3);
+    expect(entries.at(-1)).toMatchObject({ id: "solto", title: "solto" });
+    expect(isCultoBloco(entries.at(-1))).toBe(false);
+    expect(program.items.value.map((i) => i.id)).toEqual(["a", "b", "c", "solto"]);
+  });
+
+  it("trocar o bloco na edição move o item para o bloco novo", () => {
     program.updateItem("a", { title: "Boas-vindas" }, "s2");
-    const [s1, s2] = program.program.value.sessions;
+    const [s1, s2] = blocks(program.program.value);
     expect(s1.items.map((i) => i.id)).toEqual(["b"]);
     expect(s2.items.map((i) => i.title)).toEqual(["c", "Boas-vindas"]);
+  });
+
+  it("mover um item para fora do bloco o deixa solto no fim do array, preservando a ordem", () => {
+    program.select("a");
+    program.addItem(item("novo"), null);
+    program.updateItem("a", { title: "Saiu" }, null);
+    const entries = program.program.value.entries;
+    expect(blocks(program.program.value)[0].items.map((i) => i.id)).toEqual(["b"]);
+    expect(entries.at(-1)).toMatchObject({ id: "a", title: "Saiu" });
   });
 
   it("reordenar ou remover filhos de anúncios sincroniza os ids do item de liturgia", async () => {
     const { LiturgyItemTypeEnum } = await import("@/enums/LiturgyItemTypeEnum");
     const { newItem } = await import("@/modules/liturgy/item");
-    program.setSessions([
-      {
-        id: "s-an",
-        label: "Anúncios",
-        items: [
-          {
-            id: "an",
-            kind: "announcements",
-            title: "Anúncios",
-            plannedMinutes: 4,
-            liturgyItem: newItem(LiturgyItemTypeEnum.ANUNCIOS, {
-              id: "l-an",
-              item: "Anúncios",
-              anuncios_ids: ["an1", "an2"],
-            }),
-            children: [
-              { id: "c1", title: "A", kind: "image", ref: "an1" },
-              { id: "c2", title: "B", kind: "image", ref: "an2" },
-            ],
-          },
-        ],
-      },
+    program.setEntries([
+      block("s-an", "Anúncios", [
+        {
+          id: "an",
+          kind: "announcements",
+          title: "Anúncios",
+          plannedMinutes: 4,
+          liturgyItem: newItem(LiturgyItemTypeEnum.ANUNCIOS, {
+            id: "l-an",
+            item: "Anúncios",
+            anuncios_ids: ["an1", "an2"],
+          }),
+          children: [
+            { id: "c1", title: "A", kind: "image", ref: "an1" },
+            { id: "c2", title: "B", kind: "image", ref: "an2" },
+          ],
+        },
+      ]),
     ]);
 
     program.updateItem("an", {
@@ -141,16 +161,18 @@ describe("useProgram", () => {
 
   it("duplicar cria cópia com id novo ao lado do original", () => {
     const copy = program.duplicateItem("b");
-    const ids = program.program.value.sessions[0].items.map((i) => i.id);
+    const ids = blocks(program.program.value)[0].items.map((i) => i.id);
     expect(ids).toEqual(["a", "b", copy!.id]);
     expect(copy!.id).not.toBe("b");
   });
 
   it("excluir o item ao vivo tira-o do ar", () => {
     program.goLive("c");
+    program.removeItem("b");
+    expect(blocks(program.program.value)[0].items.map((i) => i.id)).toEqual(["a"]);
     program.removeItem("c");
     expect(program.liveItemId.value).toBeNull();
-    expect(program.items.value.map((i) => i.id)).toEqual(["a", "b"]);
+    expect(program.items.value.map((i) => i.id)).toEqual(["a"]);
   });
 
   it("A seguir: o primeiro não concluído, depois o seguinte ao que está no ar", () => {
@@ -184,9 +206,39 @@ describe("useProgram", () => {
     program.goLive("a");
     await program.setDate("2026-09-12");
     expect(program.liveItemId.value).toBeNull();
-    expect(program.program.value.sessions).toEqual([]);
+    expect(program.program.value.entries).toEqual([]);
 
     await program.setDate("2026-09-05");
-    expect(program.program.value.sessions).toHaveLength(2);
+    expect(program.program.value.entries).toHaveLength(2);
+  });
+
+  it("remover um bloco preserva os itens dele como soltos no mesmo ponto", () => {
+    program.removeBlock("s1");
+    const entries = program.program.value.entries;
+    expect(entries.map((entry) => entry.id)).toEqual(["a", "b", "s2"]);
+    expect(entries[0]).toMatchObject({ id: "a", title: "a" });
+  });
+
+  it("novo bloco entra depois do item solto selecionado", () => {
+    program.setEntries([item("solto1"), item("solto2")]);
+    program.select("solto1");
+    program.addBlock("Novo");
+    const entries = program.program.value.entries;
+    expect(entries.map((entry) => entry.id)).toEqual(["solto1", expect.any(String), "solto2"]);
+    expect(entries[1]).toMatchObject({ kind: "block", label: "Novo" });
+  });
+
+  it("mover item para um bloco inexistente não o perde: fica solto no fim", () => {
+    program.updateItem("a", { title: "Mantido" }, "bloco-que-nao-existe");
+    const entries = program.program.value.entries;
+    expect(blocks(program.program.value)[0].items.map((i) => i.id)).toEqual(["b"]);
+    expect(entries.at(-1)).toMatchObject({ id: "a", title: "Mantido" });
+  });
+
+  it("remover bloco mantém o item selecionado que virou solto", () => {
+    program.select("a");
+    program.removeBlock("s1");
+    expect(program.selectedItemId.value).toBe("a");
+    expect(program.items.value.map((i) => i.id)).toEqual(["a", "b", "c"]);
   });
 });

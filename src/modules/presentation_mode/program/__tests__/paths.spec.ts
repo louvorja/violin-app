@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { Program } from "@/types/Presentation";
+import type { Program, ProgramBlock } from "@/types/Presentation";
 import { isUrl, programFilePaths } from "../paths";
 
 describe("programFilePaths", () => {
-  it("junta os arquivos dos itens e dos momentos, sem URLs nem repetidos", () => {
+  it("junta os arquivos dos itens (blocos e soltos) e dos momentos, sem URLs nem repetidos", () => {
     const program = {
-      sessions: [
+      entries: [
         {
+          kind: "block",
           id: "s",
+          label: "Culto",
           items: [
             {
               id: "a",
@@ -39,10 +41,20 @@ describe("programFilePaths", () => {
               liturgyItem: { tipo: LiturgyItemTypeEnum.MUSICA, dir: "/nao/conta.mp3" },
             },
           ],
+        } as ProgramBlock,
+        {
+          id: "solto",
+          kind: "file",
+          title: "Solto",
+          liturgyItem: { tipo: LiturgyItemTypeEnum.ARQUIVO, dir: "/igreja/c.mp4" },
         },
       ],
     } as unknown as Program;
-    expect(programFilePaths(program)).toEqual(["/igreja/a.mp4", "/igreja/b.png"]);
+    expect(programFilePaths(program)).toEqual([
+      "/igreja/a.mp4",
+      "/igreja/b.png",
+      "/igreja/c.mp4",
+    ]);
   });
 
   it("isUrl separa endereço de caminho do disco", () => {

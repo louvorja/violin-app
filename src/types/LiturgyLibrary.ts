@@ -1,4 +1,4 @@
-import type { LiturgyItem } from "@/types/Liturgy";
+import type { LiturgyEntry } from "@/types/Liturgy";
 
 export interface LiturgyBinding {
   type: "day_of_week" | "date" | "thirteenth_sabbath";
@@ -9,7 +9,7 @@ export interface LiturgyLibraryItem {
   id: string;
   name: string;
   color: string;
-  items: LiturgyItem[];
+  items: LiturgyEntry[];
   binding: LiturgyBinding | null;
   updatedAt: string;
   createdAt: string;
@@ -20,7 +20,7 @@ export interface LiturgyPick {
   /** `null`: a liturgia do dia da semana, que não está na biblioteca. */
   id: string | null;
   name: string;
-  items: LiturgyItem[];
+  items: LiturgyEntry[];
   binding: LiturgyBinding | null;
 }
 
@@ -28,5 +28,5 @@ export interface LiturgyPick {
 export interface LiturgyOptionExtra {
   name: string;
   subtitle?: string;
-  items: LiturgyItem[];
+  items: LiturgyEntry[];
 }

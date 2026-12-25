@@ -4,6 +4,8 @@ import type { PackageEntry } from "../package/format";
 import { DB_TABLE } from "@/constants/DbTables";
 import type { LiturgyItem } from "@/types/Liturgy";
 
+const flat = (r: { items: unknown[] }) => r.items as LiturgyItem[];
+
 function blobStream(blob: Blob): ReadableStream<Uint8Array> {
   if (typeof blob.stream === "function") return blob.stream() as ReadableStream<Uint8Array>;
   return new ReadableStream<Uint8Array>({
@@ -99,18 +101,18 @@ describe("installPackage", () => {
     });
     expect(String(media[0].path)).toMatch(/^media-library\//);
     expect(media[0].data).toBeUndefined();
-    expect(r.items[0]).toMatchObject({
+    expect(flat(r)[0]).toMatchObject({
       tipo: "biblioteca-midia",
       ref_id: media[0].id,
       subtipo: "image",
       item: "Abertura",
     });
-    expect(r.items[1].ref_id).toBe(media[0].id);
-    expect(r.items[2]).toMatchObject({
+    expect(flat(r)[1].ref_id).toBe(media[0].id);
+    expect(flat(r)[2]).toMatchObject({
       tipo: "arquivo",
       dir: expect.stringMatching(/^liturgy-files\/lf-\d+\/hino\.slja$/),
     });
-    expect(r.items[2].ref_id).toBeUndefined();
+    expect(flat(r)[2].ref_id).toBeUndefined();
     expect([...liturgyFiles.values()]).toEqual(["hino.slja"]);
     expect(r.stored).toBe(2);
     // Categoria "Importados" criada uma vez.
@@ -149,7 +151,7 @@ describe("installPackage", () => {
     );
     const sound = [...tableOf(DB_TABLE.BACKGROUND_SOUND_LIBRARY).values()][0];
     expect(sound).toMatchObject({ name: "chuva", fileName: "chuva.mp3" });
-    expect(r.items[0].ref_id).toBe(sound.id);
+    expect(flat(r)[0].ref_id).toBe(sound.id);
     // A projeção que nenhum item usa não entra mais.
     expect([...tableOf(DB_TABLE.BACKGROUND_PROJECTION_LIBRARY).values()]).toHaveLength(0);
     expect(r.unsupported).toEqual([]);
@@ -168,7 +170,7 @@ describe("installPackage", () => {
     const records = [...tableOf(DB_TABLE.BACKGROUND_PROJECTION_LIBRARY).values()];
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ name: "fundo.jpg" });
-    expect(r.items[0].ref_id).toBe(records[0].id);
+    expect(flat(r)[0].ref_id).toBe(records[0].id);
     expect(r.unsupported).toEqual([]);
   });
 
@@ -183,10 +185,10 @@ describe("installPackage", () => {
       [],
       deps
     );
-    expect(r.items[0].ref_id).toBe("local");
-    expect(r.items[1].ref_id).toBeUndefined();
-    expect(r.items[2]).toMatchObject({ dir_info: "E", dir: "" });
-    expect(r.items[2].ref_id).toBeUndefined();
+    expect(flat(r)[0].ref_id).toBe("local");
+    expect(flat(r)[1].ref_id).toBeUndefined();
+    expect(flat(r)[2]).toMatchObject({ dir_info: "E", dir: "" });
+    expect(flat(r)[2].ref_id).toBeUndefined();
     expect(r.missing).toEqual(["De lá", "Classic"]);
   });
 
@@ -200,10 +202,10 @@ describe("installPackage", () => {
       [file("liturgy", "p", "slides.pptx"), file("liturgy", "outro", "outro.jpg")],
       deps
     );
-    expect(r.items[0]).toMatchObject({ tipo: "arquivo", dir: "", dir_info: "E" });
-    expect(r.items[0].ref_id).toBeUndefined();
-    expect(r.items[1]).toMatchObject({ tipo: "arquivo", dir: "", dir_info: "E" });
-    expect(r.items[1].ref_id).toBeUndefined();
+    expect(flat(r)[0]).toMatchObject({ tipo: "arquivo", dir: "", dir_info: "E" });
+    expect(flat(r)[0].ref_id).toBeUndefined();
+    expect(flat(r)[1]).toMatchObject({ tipo: "arquivo", dir: "", dir_info: "E" });
+    expect(flat(r)[1].ref_id).toBeUndefined();
     expect(r.unsupported).toEqual(["slides.pptx"]);
     expect(r.missing).toEqual(["Local"]);
   });
@@ -216,7 +218,7 @@ describe("installPackage", () => {
       deps
     );
     expect(tableOf(DB_TABLE.MEDIA_LIBRARY).size).toBe(0);
-    expect(r.items[0].ref_id).toBeUndefined();
+    expect(flat(r)[0].ref_id).toBeUndefined();
     expect(r.unsupported).toEqual(["falsa.png"]);
   });
 
@@ -264,7 +266,7 @@ describe("installPackage", () => {
     const first = await installPackage(items, files, deps);
     const second = await installPackage(items, files, deps);
     expect(tableOf(DB_TABLE.MEDIA_LIBRARY).size).toBe(1);
-    expect(second.items[0].ref_id).toBe(first.items[0].ref_id);
+    expect(flat(second)[0].ref_id).toBe(flat(first)[0].ref_id);
     // Arquivo diferente com o mesmo nome E o mesmo tamanho entra como novo.
     // (Sem comparar bytes, o dedupe antigo reutilizaria o primeiro.)
     await installPackage(items, [file("media", "old", "video.mp4", "OUTRO")], deps);

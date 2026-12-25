@@ -1,17 +1,26 @@
 import { describe, it, expect } from "vitest";
-import type { Program, ProgramItem } from "@/types/Presentation";
+import type { Program, ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
 import {
   forecast,
   formatDuration,
   formatHHMM,
   parseHHMM,
   plannedStarts,
-  sessionStarts,
+  blockStarts,
   totalMinutes,
 } from "../time";
 
 function item(id: string, plannedMinutes: number): ProgramItem {
   return { id, kind: "note", title: id, plannedMinutes };
+}
+
+function block(
+  id: string,
+  label: string,
+  items: ProgramItem[],
+  extra: Partial<Omit<ProgramBlock, "kind" | "id" | "label" | "items">> = {}
+): ProgramBlock {
+  return { kind: "block", id, label, items, ...extra };
 }
 
 // 09:00 · abertura (3 + 5) · palavra (4 + 30) → término planejado 09:42
@@ -21,9 +30,9 @@ const program: Program = {
   plannedStart: "09:00",
   createdAt: "",
   updatedAt: "",
-  sessions: [
-    { id: "s1", label: "Abertura", items: [item("a", 3), item("b", 5)] },
-    { id: "s2", label: "Palavra", items: [item("c", 4), item("d", 30)] },
+  entries: [
+    block("s1", "Abertura", [item("a", 3), item("b", 5)]),
+    block("s2", "Palavra", [item("c", 4), item("d", 30)]),
   ],
 };
 
@@ -40,12 +49,27 @@ describe("relógio do programa", () => {
     expect(formatDuration(120)).toBe("2h");
   });
 
-  it("encadeia o horário previsto de cada item e de cada sessão", () => {
+  it("encadeia o horário previsto de cada item e de cada bloco", () => {
     const starts = plannedStarts(program);
     expect(formatHHMM(starts.get("b")!)).toBe("09:03");
     expect(formatHHMM(starts.get("d")!)).toBe("09:12");
-    expect(formatHHMM(sessionStarts(program).get("s2")!)).toBe("09:08");
+    expect(formatHHMM(blockStarts(program).get("s2")!)).toBe("09:08");
     expect(totalMinutes(program)).toBe(42);
+  });
+
+  it("item solto no array entra na ordem e no relógio", () => {
+    const loose: Program = {
+      ...program,
+      entries: [
+        block("s1", "Abertura", [item("a", 3)]),
+        item("solto", 5),
+        block("s2", "Palavra", [item("c", 4)]),
+      ],
+    };
+    const starts = plannedStarts(loose);
+    expect(formatHHMM(starts.get("solto")!)).toBe("09:03");
+    expect(formatHHMM(starts.get("c")!)).toBe("09:08");
+    expect(formatHHMM(blockStarts(loose).get("s2")!)).toBe("09:08");
   });
 
   it("antes de começar, o previsto é o planejado", () => {
@@ -81,7 +105,7 @@ describe("relógio do programa", () => {
   });
 
   it("programa vazio ou de outra data não compara com o relógio", () => {
-    const empty = { ...program, sessions: [] };
+    const empty = { ...program, entries: [] };
     expect(forecast(empty, { now: at("10:40"), liveItemId: null, liveStartedAt: null, doneIds: none }).status).toBe("on_time");
     const other = forecast(program, { now: null, liveItemId: null, liveStartedAt: null, doneIds: none });
     expect(other.deltaMinutes).toBe(0);
@@ -98,16 +122,19 @@ describe("relógio do programa", () => {
     expect(formatHHMM(f.forecastEnd)).toBe("09:44");
   });
 
-  it("âncora manual da sessão segura o início e o previsto até ela", () => {
+  it("âncora manual do bloco segura o início e o previsto até ele", () => {
     const anchored: Program = {
       ...program,
-      sessions: [
-        program.sessions[0],
-        { ...program.sessions[0], id: "s2", label: "Palavra", time: "09:30", time_mode: "manual", items: [item("c", 4), item("d", 30)] },
-      ],
+      entries: [
+        block("s1", "Abertura", [item("a", 3), item("b", 5)]),
+        block("s2", "Palavra", [item("c", 4), item("d", 30)], {
+          time: "09:30",
+          time_mode: "manual",
+        }),
+      ] satisfies ProgramEntry[],
     };
-    // s1 termina 09:08; a sessão seguinte só começa 09:30 e termina 10:04.
-    expect(formatHHMM(sessionStarts(anchored).get("s2")!)).toBe("09:30");
+    // s1 termina 09:08; o bloco seguinte só começa 09:30 e termina 10:04.
+    expect(formatHHMM(blockStarts(anchored).get("s2")!)).toBe("09:30");
     const starts = plannedStarts(anchored);
     expect(formatHHMM(starts.get("c")!)).toBe("09:30");
     expect(formatHHMM(starts.get("d")!)).toBe("09:34");
@@ -136,12 +163,11 @@ describe("relógio do programa", () => {
   it("âncora manual do item desloca o item e os seguintes", () => {
     const anchored: Program = {
       ...program,
-      sessions: [
-        {
-          id: "s1",
-          label: "Abertura",
-          items: [item("a", 3), { ...item("b", 5), time: "09:20", time_mode: "manual" }],
-        },
+      entries: [
+        block("s1", "Abertura", [
+          item("a", 3),
+          { ...item("b", 5), time: "09:20", time_mode: "manual" },
+        ]),
       ],
     };
     const starts = plannedStarts(anchored);
@@ -159,11 +185,11 @@ describe("relógio do programa", () => {
   it("hora legada sem time_mode também vale como âncora manual", () => {
     const legacy: Program = {
       ...program,
-      sessions: [
-        { ...program.sessions[0] },
-        { id: "s2", label: "Palavra", time: "09:30", items: [item("c", 4)] },
+      entries: [
+        block("s1", "Abertura", [item("a", 3), item("b", 5)]),
+        block("s2", "Palavra", [item("c", 4)], { time: "09:30" }),
       ],
     };
-    expect(formatHHMM(sessionStarts(legacy).get("s2")!)).toBe("09:30");
+    expect(formatHHMM(blockStarts(legacy).get("s2")!)).toBe("09:30");
   });
 });

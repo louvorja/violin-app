@@ -7,7 +7,11 @@ const mocks = vi.hoisted(() => ({
   customLoad: vi.fn(async () => {}),
   addVideo: vi.fn(async (payload: { categoryId?: string; name?: string }) => ({
     ok: true as const,
-    video: { id: "new-1", categoryId: payload.categoryId || undefined, name: payload.name || "Novo" },
+    video: {
+      id: "new-1",
+      categoryId: payload.categoryId || undefined,
+      name: payload.name || "Novo",
+    },
   })),
   disposeThumbs: vi.fn(),
   openModule: vi.fn(),
@@ -27,7 +31,9 @@ const catalog = {
   loaded: { value: true },
   error: { value: false },
   channelById: { value: new Map([["c1", { channel_id: "c1", title: "Canal A" }]]) },
-  playlistById: { value: new Map([["p1", { playlist_id: "p1", channel_id: "c1", title: "Playlist 1" }]]) },
+  playlistById: {
+    value: new Map([["p1", { playlist_id: "p1", channel_id: "c1", title: "Playlist 1" }]]),
+  },
   playlistsOfChannel: vi.fn(() => [{ playlist_id: "p1", channel_id: "c1", title: "Playlist 1" }]),
   videosOfChannel: vi.fn(() => [
     { video_id: "v1", playlist_id: "p1", title: "Vídeo Um" },
@@ -57,10 +63,10 @@ const custom = {
   loading: { value: false },
   loaded: { value: true },
   error: { value: false },
-  categoryOf: vi.fn((video: typeof customVideo) => categories.find((c) => c.id === video.categoryId) || null),
-  videosOfCategory: vi.fn((categoryId: string) =>
-    categoryId === "cc1" ? [customVideo] : []
+  categoryOf: vi.fn(
+    (video: typeof customVideo) => categories.find((c) => c.id === video.categoryId) || null
   ),
+  videosOfCategory: vi.fn((categoryId: string) => (categoryId === "cc1" ? [customVideo] : [])),
   countOf: vi.fn((categoryId: string) => (categoryId === "cc1" ? 1 : 0)),
   hasUncategorized: { value: false },
   thumbOf: vi.fn(() => "custom-thumb"),
@@ -132,7 +138,7 @@ vi.mock("../OnlineVideoAddDialog.vue", () => ({
     props: ["modelValue", "categories", "defaultCategoryId", "saving"],
     emits: ["update:modelValue", "save"],
     template:
-      '<div class="pm-add-stub" :data-open="String(modelValue)"><button class="pm-add-stub-save" @click="$emit(\'save\', { url: \'https://youtu.be/qqqqqqqqqqq\', name: \'Novo\', categoryId: \'cc1\' })"></button></div>',
+      "<div class=\"pm-add-stub\" :data-open=\"String(modelValue)\"><button class=\"pm-add-stub-save\" @click=\"$emit('save', { url: 'https://youtu.be/qqqqqqqqqqq', name: 'Novo', categoryId: 'cc1' })\"></button></div>",
   },
 }));
 
@@ -284,8 +290,11 @@ describe("LibraryOnlineVideos", () => {
       videoId: "v1",
     });
 
-    await wrapper.find('[data-testid="pm-ovl-play-v1"]').trigger("click");
+    await wrapper.find('[data-testid="pm-ovl-card-v1"]').trigger("dblclick");
     expect(wrapper.emitted("play")?.[0]?.[0]).toMatchObject({ type: "online", videoId: "v1" });
+
+    await wrapper.find('[data-testid="pm-ovl-play-v1"]').trigger("click");
+    expect(wrapper.emitted("play")?.at(-1)?.[0]).toMatchObject({ type: "online", videoId: "v1" });
 
     await wrapper.find('[data-testid="pm-ovl-add-v1"]').trigger("click");
     expect(wrapper.emitted("add")?.[0]?.[0]).toMatchObject({
@@ -321,5 +330,22 @@ describe("LibraryOnlineVideos", () => {
     await wrapper.find('[data-testid="pm-ovl-category-cc1"]').trigger("click");
     await wrapper.find('[data-testid="pm-ovl-manage"]').trigger("click");
     expect(mocks.openModule).toHaveBeenCalledWith("custom_online_videos");
+  });
+
+  it("busca inicial sem categoria procura no catálogo e em Meus Vídeos", async () => {
+    const wrapper = mountPanel();
+    await wrapper.find(".pm-ovl__search input").setValue("vídeo");
+
+    expect(wrapper.find('[data-testid="pm-ovl-welcome"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="pm-ovl-card-v1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="pm-ovl-card-v2"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="pm-ovl-card-abcdefghijk"]').exists()).toBe(true);
+
+    await wrapper.find(".pm-ovl__search input").setValue("meu");
+    expect(wrapper.find('[data-testid="pm-ovl-card-abcdefghijk"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="pm-ovl-card-v1"]').exists()).toBe(false);
+
+    await wrapper.find(".pm-ovl__search input").setValue("");
+    expect(wrapper.find('[data-testid="pm-ovl-welcome"]').exists()).toBe(true);
   });
 });

@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, ref } from "vue";
-import type { LiturgyItem } from "@/types/Liturgy";
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { isCultoBloco } from "@/types/Worship";
 
-const saved = ref<LiturgyItem[]>([]);
+const saved = ref<LiturgyEntry[]>([]);
 let nextId = 0;
 
 vi.mock("../../i18n", () => ({
@@ -21,22 +22,23 @@ vi.mock("@/helpers/Alert", () => ({
 }));
 vi.mock("@/helpers/Liturgy", () => ({
   default: {
+    entries: () => saved.value,
     list: () => saved.value,
-    set: (list: LiturgyItem[]) => {
-      saved.value = list;
+    get: (id: string) =>
+      saved.value
+        .flatMap((entry) => (isCultoBloco<LiturgyItem>(entry) ? [entry, ...entry.items] : [entry]))
+        .find((entry) => entry.id === id) ?? null,
+    set: (entries: LiturgyEntry[]) => {
+      saved.value = entries;
     },
     add: (data: LiturgyItem) => {
-      saved.value = [...saved.value, { ...data, id: `item-${++nextId}` }];
-    },
-    update: (id: string, data: Partial<LiturgyItem>) => {
-      saved.value = saved.value.map((entry) => (entry.id === id ? { ...entry, ...data } : entry));
-    },
-    insert: (data: LiturgyItem, _day: number, index: number) => {
-      saved.value.splice(index, 0, { ...data, id: `item-${++nextId}` });
+      const item = { ...data, id: `item-${++nextId}` };
+      saved.value = [...saved.value, item as LiturgyEntry];
+      return item;
     },
     isCheckedToday: (entry: LiturgyItem) => entry.checked === "done",
     remove: (id: string) => {
-      saved.value = saved.value.filter((entry) => entry.id !== id);
+      saved.value = saved.value.filter((e) => e.id !== id);
     },
   },
 }));
@@ -50,7 +52,25 @@ const item = (id: string, extra: Partial<LiturgyItem> = {}): LiturgyItem => ({
   ...extra,
 });
 
-const nomes = () => saved.value.map((entry) => entry.item);
+const block = (
+  id: string,
+  items: LiturgyItem[] = [],
+  extra: Partial<LiturgyBlock> = {}
+): LiturgyBlock => ({
+  kind: "block",
+  id,
+  label: id,
+  items,
+  ...extra,
+});
+
+function names(entries: LiturgyEntry[] = saved.value): string[] {
+  return entries.flatMap((entry) =>
+    isCultoBloco<LiturgyItem>(entry)
+      ? [entry.label, ...entry.items.map((i) => i.item || i.id)]
+      : [entry.item || entry.id]
+  );
+}
 
 describe("item em relação ao bloco", () => {
   beforeEach(() => {
@@ -58,167 +78,87 @@ describe("item em relação ao bloco", () => {
     nextId = 0;
   });
 
-  it("item novo com bloco entra no fim daquele bloco, não no fim da liturgia", () => {
-    saved.value = [
-      item("a", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("a1", { blocoId: "a" }),
-      item("b", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("b1", { blocoId: "b" }),
-    ];
+  it("item novo com bloco entra no fim daquele bloco", () => {
+    saved.value = [block("a", [item("a1")]), block("b", [item("b1")])];
     const ui = useLiturgyItems(ref(0), ref([]));
     ui.openItemDialog();
     ui.setFormField("item", "a2");
     ui.setFormField("blocoId", "a");
     ui.saveItem();
 
-    expect(nomes()).toEqual(["a", "a1", "a2", "b", "b1"]);
-    expect(saved.value[2].blocoId).toBe("a");
+    expect(names()).toEqual(["a", "a1", "a2", "b", "b1"]);
+    const first = saved.value[0] as LiturgyBlock;
+    expect(first.items[1].item).toBe("a2");
   });
 
-  it("item novo com bloco no fim da liturgia continua no fim", () => {
-    saved.value = [item("a", { tipo: LiturgyItemTypeEnum.BLOCO }), item("a1", { blocoId: "a" })];
-    const ui = useLiturgyItems(ref(0), ref([]));
-    ui.openItemDialog();
-    ui.setFormField("item", "a2");
-    ui.setFormField("blocoId", "a");
-    ui.saveItem();
-
-    expect(nomes()).toEqual(["a", "a1", "a2"]);
-  });
-
-  it("item novo sem bloco continua indo para o fim da liturgia", () => {
-    saved.value = [item("a", { tipo: LiturgyItemTypeEnum.BLOCO }), item("a1", { blocoId: "a" })];
+  it("item novo sem bloco entra solto no fim do array", () => {
+    saved.value = [block("a", [item("a1")])];
     const ui = useLiturgyItems(ref(0), ref([]));
     ui.openItemDialog();
     ui.setFormField("item", "solto");
     ui.saveItem();
 
-    expect(nomes()).toEqual(["a", "a1", "solto"]);
+    expect(names()).toEqual(["a", "a1", "solto"]);
+    expect(isCultoBloco(saved.value[1])).toBe(false);
   });
 
-  it("trocar de bloco na edição move o item para o fim do bloco novo", () => {
-    saved.value = [
-      item("a", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("a1", { blocoId: "a" }),
-      item("a2", { blocoId: "a" }),
-      item("b", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("b1", { blocoId: "b" }),
-    ];
+  it("trocar de bloco na edição move o item para o bloco novo", () => {
+    saved.value = [block("a", [item("a1"), item("a2")]), block("b", [item("b1")])];
     const ui = useLiturgyItems(ref(0), ref([]));
-    ui.openItemDialog(1);
+    ui.openItemDialog(0);
     ui.setFormField("blocoId", "b");
     ui.saveItem();
 
-    expect(nomes()).toEqual(["a", "a2", "b", "b1", "a1"]);
-    expect(saved.value[4].blocoId).toBe("b");
-
-    const tela = ui.items.value.map((entry) => entry.id);
-    expect(tela).toEqual(["a", "a2", "b", "b1", "a1"]);
-    expect(ui.items.value.at(-1)).toMatchObject({ id: "a1", blocoId: "b" });
-    expect(ui.items.value.at(-2)).toMatchObject({ id: "b1", blocoId: "b" });
+    expect(names()).toEqual(["a", "a2", "b", "b1", "a1"]);
   });
 
-  it("editar sem mexer no campo Bloco preserva a posição", () => {
-    saved.value = [
-      item("a", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("a1", { blocoId: "a" }),
-      item("b", { tipo: LiturgyItemTypeEnum.BLOCO }),
-    ];
+  it("editar sem mexer no bloco preserva a posição", () => {
+    saved.value = [block("a", [item("a1")]), block("b")];
     const ui = useLiturgyItems(ref(0), ref([]));
-    ui.openItemDialog(1);
+    ui.openItemDialog(0);
     ui.setFormField("item", "a1 renomeado");
     ui.saveItem();
 
-    expect(saved.value.map((entry) => entry.id)).toEqual(["a", "a1", "b"]);
-    expect(saved.value[1].item).toBe("a1 renomeado");
+    expect(names()).toEqual(["a", "a1 renomeado", "b"]);
+    expect((saved.value[0] as LiturgyBlock).items[0].item).toBe("a1 renomeado");
   });
 
-  it("sair do bloco leva o item para o fim da seção em que ele estava", () => {
-    saved.value = [
-      item("a", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("a1", { blocoId: "a" }),
-      item("a2", { blocoId: "a" }),
-      item("b", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("b1", { blocoId: "b" }),
-    ];
-    const ui = useLiturgyItems(ref(0), ref([]));
-    ui.openItemDialog(1);
-    ui.setFormField("blocoId", "");
-    ui.saveItem();
-
-    expect(nomes()).toEqual(["a", "a2", "a1", "b", "b1"]);
-    expect(saved.value[2].blocoId).toBe("");
-  });
-
-  it("sair do bloco com o item já no fim da seção não move nada", () => {
-    saved.value = [
-      item("a", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("a1", { blocoId: "a" }),
-      item("b", { tipo: LiturgyItemTypeEnum.BLOCO }),
-    ];
-    const ui = useLiturgyItems(ref(0), ref([]));
-    ui.openItemDialog(1);
-    ui.setFormField("blocoId", "");
-    ui.saveItem();
-
-    expect(nomes()).toEqual(["a", "a1", "b"]);
-  });
-
-  it("vincular um item que está antes do cabeçalho leva ele para o fim da seção", () => {
-    saved.value = [item("solto"), item("a", { tipo: LiturgyItemTypeEnum.BLOCO })];
+  it("sair do bloco deixa o item solto no fim do array", () => {
+    saved.value = [block("a", [item("a1"), item("a2")]), block("b", [item("b1")])];
     const ui = useLiturgyItems(ref(0), ref([]));
     ui.openItemDialog(0);
-    ui.setFormField("blocoId", "a");
+    ui.setFormField("blocoId", "");
     ui.saveItem();
 
-    expect(nomes()).toEqual(["a", "solto"]);
-    expect(saved.value[1].blocoId).toBe("a");
+    const entries = saved.value;
+    expect(isCultoBloco(entries[0])).toBe(true);
+    expect((entries[0] as LiturgyBlock).items.map((i) => i.id)).toEqual(["a2"]);
+    expect(entries.at(-1)).toMatchObject({ id: "a1" });
   });
 
-  it("item que já estava na seção do bloco destino é levado ao fim dele na troca", () => {
-    saved.value = [
-      item("a", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("a1", { blocoId: "a" }),
-      item("b", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("b1", { blocoId: "b" }),
-      item("hospede", { blocoId: "a" }),
-      item("b2", { blocoId: "b" }),
-    ];
+  it("criar bloco pelo diálogo e remover bloco preservando os itens como soltos", () => {
     const ui = useLiturgyItems(ref(0), ref([]));
-    ui.openItemDialog(4);
-    expect(ui.form.value.blocoId).toBe("a");
-    ui.setFormField("blocoId", "b");
+    ui.openBlockDialog();
+    ui.blockForm.value = { label: "Abertura", time: "19:00", cor: "#112233" };
+    ui.saveBlock();
+    expect(saved.value[0] as LiturgyBlock).toMatchObject({
+      kind: "block",
+      label: "Abertura",
+      time: "19:00",
+      time_mode: "manual",
+      cor: "#112233",
+    });
+
+    ui.openItemDialog();
+    ui.setFormField("item", "Hino");
+    ui.setFormField("blocoId", (saved.value[0] as LiturgyBlock).id);
     ui.saveItem();
+    expect((saved.value[0] as LiturgyBlock).items.map((i) => i.item)).toEqual(["Hino"]);
 
-    expect(nomes()).toEqual(["a", "a1", "b", "b1", "b2", "hospede"]);
-    expect(ui.items.value.at(-1)).toMatchObject({ id: "hospede", blocoId: "b" });
-  });
-
-  it("item sem bloco que entra num bloco vai logo abaixo do cabeçalho, acima dos soltos", () => {
-    saved.value = [
-      item("bloco-1", { tipo: LiturgyItemTypeEnum.BLOCO }),
-      item("solto-2"),
-      item("solto-3"),
-      item("solto-4"),
-      item("solto-5"),
-      item("solto-6"),
-      item("bloco-2", { tipo: LiturgyItemTypeEnum.BLOCO }),
-    ];
-    const ui = useLiturgyItems(ref(0), ref([]));
-    ui.openItemDialog(3);
-    ui.setFormField("blocoId", "bloco-1");
-    ui.saveItem();
-
-    expect(nomes()).toEqual([
-      "bloco-1",
-      "solto-4",
-      "solto-2",
-      "solto-3",
-      "solto-5",
-      "solto-6",
-      "bloco-2",
-    ]);
-    expect(ui.items.value[1]).toMatchObject({ id: "solto-4", blocoId: "bloco-1" });
+    ui.confirmRemoveBlock((saved.value[0] as LiturgyBlock).id);
+    expect(saved.value).toHaveLength(1);
+    expect(isCultoBloco(saved.value[0])).toBe(false);
+    expect(saved.value[0]).toMatchObject({ item: "Hino" });
   });
 });
 
@@ -281,23 +221,15 @@ describe("nome automático ao trocar o tipo", () => {
     nextId = 0;
   });
 
-  it("usa o tipo como nome quando o nome está vazio", () => {
+  it("usa o tipo como nome quando o nome está vazio e acompanha enquanto automático", () => {
     const ui = useLiturgyItems(ref(0), ref([]));
     ui.openItemDialog();
     ui.setFormField("tipo", LiturgyItemTypeEnum.MUSICA);
     ui.onTypeChange();
-
     expect(ui.form.value.item).toBe("types.musica");
-  });
 
-  it("acompanha o tipo enquanto o nome é o automático", () => {
-    const ui = useLiturgyItems(ref(0), ref([]));
-    ui.openItemDialog();
-    ui.setFormField("tipo", LiturgyItemTypeEnum.MUSICA);
-    ui.onTypeChange();
     ui.setFormField("tipo", LiturgyItemTypeEnum.BIBLIA);
     ui.onTypeChange();
-
     expect(ui.form.value.item).toBe("types.biblia");
   });
 
@@ -307,22 +239,7 @@ describe("nome automático ao trocar o tipo", () => {
     ui.setFormField("item", "Oração inicial");
     ui.setFormField("tipo", LiturgyItemTypeEnum.MUSICA);
     ui.onTypeChange();
-
     expect(ui.form.value.item).toBe("Oração inicial");
-  });
-
-  it("o caminho rápido também nomeia pelo tipo", () => {
-    const ui = useLiturgyItems(ref(0), ref([]));
-    ui.quickAdd(LiturgyItemTypeEnum.BLOCO);
-
-    expect(ui.form.value.item).toBe("types.bloco");
-  });
-});
-
-describe("título automático do tipo", () => {
-  beforeEach(() => {
-    saved.value = [];
-    nextId = 0;
   });
 
   it("limpa o erro de nome quando o tipo preenche o título", () => {
@@ -348,8 +265,90 @@ describe("título automático do tipo", () => {
     ui.onTypeChange();
 
     expect(ui.isAutoItemTitle("types.biblia")).toBe(true);
-
     ui.setFormField("item", "Leitura da Palavra");
     expect(ui.isAutoItemTitle("Leitura da Palavra")).toBe(false);
+  });
+});
+
+describe("validação unificada do item", () => {
+  beforeEach(() => {
+    saved.value = [];
+    nextId = 0;
+  });
+
+  it("exige caminho em arquivo, link http(s) em vídeo on-line e música escolhida", async () => {
+    const ui = useLiturgyItems(ref(0), ref([]));
+
+    ui.openItemDialog();
+    ui.setFormField("tipo", LiturgyItemTypeEnum.ARQUIVO);
+    ui.onTypeChange();
+    ui.setFormField("item", "Arquivo");
+    await ui.saveItem();
+    expect(ui.formErrors.value.dir).toBe("dialog.missing_file");
+    expect(saved.value).toEqual([]);
+
+    ui.openItemDialog();
+    ui.setFormField("tipo", LiturgyItemTypeEnum.VIDEO_ONLINE);
+    ui.onTypeChange();
+    ui.setFormField("item", "Vídeo");
+    ui.setFormField("url", "youtube.com/watch?v=x");
+    await ui.saveItem();
+    expect(ui.formErrors.value.url).toBe("dialog.missing_url");
+
+    ui.openItemDialog();
+    ui.setFormField("tipo", LiturgyItemTypeEnum.MUSICA);
+    ui.onTypeChange();
+    ui.setFormField("item", "Hino");
+    ui.setFormField("escolha", false);
+    ui.setFormField("musica", -1);
+    await ui.saveItem();
+    expect(ui.formErrors.value.item).toBe("dialog.missing_music");
+    expect(saved.value).toEqual([]);
+  });
+
+  it("música com escolher depois continua válida sem seleção", async () => {
+    const ui = useLiturgyItems(ref(0), ref([]));
+    ui.openItemDialog();
+    ui.setFormField("tipo", LiturgyItemTypeEnum.MUSICA);
+    ui.onTypeChange();
+    ui.setFormField("item", "Hino do momento");
+    await ui.saveItem();
+
+    expect(ui.formErrors.value).toEqual({});
+    expect(saved.value[0]).toMatchObject({
+      tipo: LiturgyItemTypeEnum.MUSICA,
+      escolha: true,
+      musica: -1,
+    });
+  });
+
+  it("selecionar uma música tira o modo escolher depois mesmo sem metadados do catálogo", async () => {
+    const ui = useLiturgyItems(ref(0), ref([]));
+    ui.openItemDialog();
+    ui.setFormField("tipo", LiturgyItemTypeEnum.MUSICA);
+    ui.onTypeChange();
+    expect(ui.form.value.escolha).toBe(true);
+    ui.setFormField("item", "Hino escolhido");
+    ui.setFormField("musica", 42);
+    ui.onMusicChange();
+    expect(ui.form.value.escolha).toBe(false);
+    await ui.saveItem();
+    expect(ui.formErrors.value).toEqual({});
+    expect(saved.value[0]).toMatchObject({
+      tipo: LiturgyItemTypeEnum.MUSICA,
+      id_music: 42,
+      escolha: false,
+    });
+  });
+
+  it("salvar edição de item que sumiu do array não grava na posição -1", async () => {
+    saved.value = [item("sumido")];
+    const ui = useLiturgyItems(ref(0), ref([]));
+    ui.openItemDialog(0);
+    saved.value = [];
+    ui.setFormField("item", "Recriado");
+    await ui.saveItem();
+    expect(saved.value).toHaveLength(1);
+    expect(saved.value[0]).toMatchObject({ id: "sumido", item: "Recriado" });
   });
 });

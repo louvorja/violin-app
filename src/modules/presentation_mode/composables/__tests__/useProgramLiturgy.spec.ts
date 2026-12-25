@@ -9,16 +9,16 @@ import type { LiturgyPick } from "@/types/LiturgyLibrary";
  */
 
 const date = ref("2026-11-17");
-const program = ref<{ sessions: unknown[] }>({ sessions: [] });
+const program = ref<{ entries: unknown[] }>({ entries: [] });
 const setDate = vi.fn(async (next: string) => {
   date.value = next;
   return true;
 });
-const setSessions = vi.fn();
+const setEntries = vi.fn();
 const setPlannedStart = vi.fn();
-const peekProgram = vi.fn(async (_date: string) => null as { sessions: unknown[] } | null);
+const peekProgram = vi.fn(async (_date: string) => null as { entries: unknown[] } | null);
 const importLiturgy = vi.fn(() => ({
-  sessions: [{ id: "s1", label: "Culto", items: [] }],
+  entries: [{ kind: "block", id: "s1", label: "Culto", items: [] }],
   plannedStart: "19:00",
 }));
 const snackSuccess = vi.fn();
@@ -34,7 +34,7 @@ vi.mock("../useProgram", () => ({
     date,
     program,
     setDate: (...args: unknown[]) => setDate(...(args as [string])),
-    setSessions,
+    setEntries,
     setPlannedStart,
   }),
   newId: () => "novo",
@@ -89,10 +89,10 @@ const pick = (patch: Partial<LiturgyPick> = {}): LiturgyPick => ({
 describe("useProgramLiturgy — importar da biblioteca", () => {
   beforeEach(() => {
     date.value = "2026-11-17";
-    program.value = { sessions: [] };
+    program.value = { entries: [] };
     alertAnswer = "yes";
     hasPendingConflict.mockReturnValue(false);
-    for (const fn of [setDate, setSessions, setPlannedStart, peekProgram, importLiturgy, snackSuccess, track, captureException, yesno, alertInfo, hasPendingConflict])
+    for (const fn of [setDate, setEntries, setPlannedStart, peekProgram, importLiturgy, snackSuccess, track, captureException, yesno, alertInfo, hasPendingConflict])
       fn.mockClear();
     peekProgram.mockResolvedValue(null);
     setDate.mockImplementation(async (next: string) => {
@@ -107,7 +107,9 @@ describe("useProgramLiturgy — importar da biblioteca", () => {
 
     expect(setDate).toHaveBeenCalledWith("2026-11-21");
     expect(importLiturgy).toHaveBeenCalledOnce();
-    expect(setSessions).toHaveBeenCalledWith([{ id: "s1", label: "Culto", items: [] }]);
+    expect(setEntries).toHaveBeenCalledWith([
+      { kind: "block", id: "s1", label: "Culto", items: [] },
+    ]);
     expect(setPlannedStart).toHaveBeenCalledWith("19:00");
     expect(track).toHaveBeenCalledWith(
       "presentation_liturgy_imported",
@@ -125,7 +127,7 @@ describe("useProgramLiturgy — importar da biblioteca", () => {
   });
 
   it("pede confirmação extra quando o dia de destino já tem programa", async () => {
-    peekProgram.mockResolvedValueOnce({ sessions: [{ id: "s0" }] });
+    peekProgram.mockResolvedValueOnce({ entries: [{ id: "s0" }] });
     alertAnswer = "no";
     const liturgy = useProgramLiturgy();
 
@@ -137,7 +139,7 @@ describe("useProgramLiturgy — importar da biblioteca", () => {
   });
 
   it("cancelar a confirmação do dia ocupado mantém o programa intacto", async () => {
-    peekProgram.mockResolvedValueOnce({ sessions: [{ id: "s0" }] });
+    peekProgram.mockResolvedValueOnce({ entries: [{ id: "s0" }] });
     const liturgy = useProgramLiturgy();
 
     await liturgy.importFromLibrary(pick({ binding: { type: "date", value: "2026-12-25" } }));
@@ -154,7 +156,7 @@ describe("useProgramLiturgy — importar da biblioteca", () => {
 
     expect(setDate).toHaveBeenCalledOnce();
     expect(importLiturgy).not.toHaveBeenCalled();
-    expect(setSessions).not.toHaveBeenCalled();
+    expect(setEntries).not.toHaveBeenCalled();
   });
 
   it("não importa com edição deste computador presa em conflito", async () => {
@@ -166,6 +168,6 @@ describe("useProgramLiturgy — importar da biblioteca", () => {
     expect(alertInfo).toHaveBeenCalledOnce();
     expect(setDate).not.toHaveBeenCalled();
     expect(importLiturgy).not.toHaveBeenCalled();
-    expect(setSessions).not.toHaveBeenCalled();
+    expect(setEntries).not.toHaveBeenCalled();
   });
 });

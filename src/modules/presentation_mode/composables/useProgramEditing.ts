@@ -1,10 +1,11 @@
 import { ref } from "vue";
 import $alert from "@/helpers/Alert";
-import type { ProgramItem, ProgramSession } from "@/types/Presentation";
+import type { ProgramBlock, ProgramItem } from "@/types/Presentation";
+import { DEFAULT_COLOR } from "@/modules/liturgy/item";
 import { useProgram } from "./useProgram";
 
 /**
- * Edição do programa: os diálogos de item e de sessão, e as confirmações de
+ * Edição do programa: os diálogos de item e de bloco, e as confirmações de
  * exclusão. O `Index` só abre e fecha; as regras ficam aqui.
  */
 export function useProgramEditing(deps: {
@@ -16,10 +17,10 @@ export function useProgramEditing(deps: {
   const {
     program,
     selectedItemId,
-    sessionOf,
-    addSession,
-    updateSession,
-    removeSession,
+    blockOf,
+    addBlock,
+    updateBlock,
+    removeBlock,
     addItem,
     updateItem,
     duplicateItem,
@@ -27,19 +28,17 @@ export function useProgramEditing(deps: {
   } = useProgram();
   const itemDialogOpen = ref(false);
   const editingItem = ref<ProgramItem | null>(null);
-  const editingSessionId = ref<string | null>(null);
+  const editingBlockId = ref<string | null>(null);
 
-  /** Garante uma sessão para receber o item: programa vazio ganha a sessão padrão. */
-  function ensureSession(): string {
-    const selected = selectedItemId.value ? sessionOf(selectedItemId.value) : null;
-    if (selected) return selected.id;
-    const last = program.value.sessions.at(-1);
-    return last ? last.id : addSession(tm("program.default_session")).id;
+  /** Bloco inicial do novo item: o do selecionado; sem seleção, fica solto. */
+  function ensureBlock(): string | null {
+    const selected = selectedItemId.value ? blockOf(selectedItemId.value) : null;
+    return selected?.id ?? null;
   }
 
   function openNewItem(): void {
     editingItem.value = null;
-    editingSessionId.value = ensureSession();
+    editingBlockId.value = ensureBlock();
     itemDialogOpen.value = true;
   }
 
@@ -47,13 +46,13 @@ export function useProgramEditing(deps: {
     const item = findItem(itemId);
     if (!item) return;
     editingItem.value = item;
-    editingSessionId.value = sessionOf(itemId)?.id ?? null;
+    editingBlockId.value = blockOf(itemId)?.id ?? null;
     itemDialogOpen.value = true;
   }
 
-  function onSaveItem({ item, sessionId }: { item: ProgramItem; sessionId: string }): void {
-    if (editingItem.value) updateItem(item.id, item, sessionId);
-    else addItem(item, sessionId);
+  function onSaveItem({ item, blockId }: { item: ProgramItem; blockId?: string | null }): void {
+    if (editingItem.value) updateItem(item.id, item, blockId);
+    else addItem(item, blockId ?? null);
   }
 
   function confirmRemoveItem(itemId: string | null): void {
@@ -73,35 +72,48 @@ export function useProgramEditing(deps: {
     if (selectedItemId.value) duplicateItem(selectedItemId.value);
   }
 
+  const blockDialogOpen = ref(false);
+  const editingBlock = ref<ProgramBlock | null>(null);
 
-  const sessionDialogOpen = ref(false);
-  const editingSession = ref<ProgramSession | null>(null);
-
-  function openNewSession(): void {
-    editingSession.value = null;
-    sessionDialogOpen.value = true;
+  function openNewBlock(): void {
+    editingBlock.value = null;
+    blockDialogOpen.value = true;
   }
 
-  function openEditSession(sessionId: string): void {
-    editingSession.value = program.value.sessions.find((s) => s.id === sessionId) ?? null;
-    sessionDialogOpen.value = !!editingSession.value;
+  function openEditBlock(blockId: string): void {
+    editingBlock.value =
+      (program.value.entries.find(
+        (entry): entry is ProgramBlock => entry.kind === "block" && entry.id === blockId
+      ) as ProgramBlock | undefined) ?? null;
+    blockDialogOpen.value = !!editingBlock.value;
   }
 
-  function onSaveSession(label: string): void {
-    if (editingSession.value) updateSession(editingSession.value.id, { label });
-    else addSession(label);
+  function onSaveBlock(draft: { label: string; time: string; cor?: string }): void {
+    const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time) ? draft.time : "";
+    const cor = draft.cor?.trim() || editingBlock.value?.cor || DEFAULT_COLOR;
+    const patch: Partial<Pick<ProgramBlock, "label" | "time" | "time_mode" | "cor">> = {
+      label: draft.label,
+      time: hhmm,
+      time_mode: hhmm ? "manual" : "auto",
+      cor,
+    };
+    if (editingBlock.value) updateBlock(editingBlock.value.id, patch);
+    else addBlock(draft.label, { time: hhmm, time_mode: hhmm ? "manual" : "auto", cor });
+    editingBlock.value = null;
+    blockDialogOpen.value = false;
   }
 
-  function confirmRemoveSession(): void {
-    const session = editingSession.value;
-    if (!session) return;
-    const text = session.items.length ? "alerts.remove_session_items" : "alerts.remove_session";
+  function confirmRemoveBlock(): void {
+    const block = editingBlock.value;
+    if (!block) return;
+    const text = block.items.length ? "alerts.remove_block_items" : "alerts.remove_block";
     $alert.yesno(
-      { title: alertKey("alerts.remove_session_title"), text: alertKey(text) },
+      { title: alertKey("alerts.remove_block_title"), text: alertKey(text) },
       (resp?: string) => {
         if (resp !== "yes") return;
-        removeSession(session.id);
-        sessionDialogOpen.value = false;
+        removeBlock(block.id);
+        editingBlock.value = null;
+        blockDialogOpen.value = false;
       }
     );
   }
@@ -109,18 +121,18 @@ export function useProgramEditing(deps: {
   return {
     itemDialogOpen,
     editingItem,
-    editingSessionId,
-    ensureSession,
+    editingBlockId,
+    ensureBlock,
     openNewItem,
     openEditItem,
     onSaveItem,
     confirmRemoveItem,
     duplicateSelected,
-    sessionDialogOpen,
-    editingSession,
-    openNewSession,
-    openEditSession,
-    onSaveSession,
-    confirmRemoveSession,
+    blockDialogOpen,
+    editingBlock,
+    openNewBlock,
+    openEditBlock,
+    onSaveBlock,
+    confirmRemoveBlock,
   };
 }

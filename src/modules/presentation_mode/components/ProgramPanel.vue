@@ -121,104 +121,115 @@
           @replay="(entry: HistoryEntry) => emit('replay', entry)"
         />
 
-        <section v-for="session in program.sessions" :key="session.id" class="pm-session">
-          <header
-            class="pm-session__head"
-            :class="{ 'pm-session__head--collapsed': collapsedSessions[session.id] }"
-            @dblclick="emit('edit-session', session.id)"
-          >
-            <!-- Recolher: a sessão que já passou (ou ainda vai demorar) sai do caminho. -->
-            <button
-              type="button"
-              class="pm-session__toggle"
-              :aria-expanded="!collapsedSessions[session.id]"
-              :title="
-                tm(
-                  collapsedSessions[session.id]
-                    ? 'program.expand_session'
-                    : 'program.collapse_session'
-                )
+        <draggable
+          v-if="program.entries.length"
+          :model-value="program.entries"
+          item-key="id"
+          group="pm-program-items"
+          handle="[data-program-root-handle]"
+          tag="div"
+          class="pm-program__entries"
+          :animation="150"
+          ghost-class="pm-drag-ghost"
+          @update:model-value="onRootEntries"
+        >
+          <template #item="{ element }">
+            <div
+              class="pm-entry"
+              :class="isCultoBloco(element) ? 'pm-block' : 'pm-loose-item'"
+              :data-pm-block="isCultoBloco(element) ? 'true' : undefined"
+              :data-program-root-handle="isCultoBloco(element) ? undefined : ''"
+              :style="
+                isCultoBloco(element)
+                  ? { '--pm-block-color': element.cor || DEFAULT_COLOR }
+                  : undefined
               "
-              :data-testid="`pm-session-toggle-${session.id}`"
-              @click="toggleSession(session.id)"
-              @dblclick.stop
             >
-              <LjIcon
-                :icon="
-                  collapsedSessions[session.id] ? ICONS.UI.CHEVRON_RIGHT : ICONS.UI.CHEVRON_DOWN
-                "
-                :size="12"
-              />
-              <span class="pm-session__label">{{ session.label }}</span>
-            </button>
-            <button
-              type="button"
-              class="pm-program__icon-btn pm-session__edit"
-              :title="tm('program.edit_session')"
-              :aria-label="tm('program.edit_session')"
-              @click="emit('edit-session', session.id)"
-            >
-              <LjIcon :icon="ICONS.ACTIONS.EDIT_OUTLINE" :size="11" />
-            </button>
-            <span v-if="collapsedSessions[session.id]" class="pm-session__info">
-              <span
-                v-if="session.items.some((i) => i.id === liveItemId)"
-                class="pm-session__live"
-                data-testid="pm-session-live"
-              >
-                <span class="pm-session__live-dot" />
-                {{ t("shell.live") }}
-              </span>
-              <span class="pm-session__summary" data-testid="pm-session-summary">
-                {{
-                  tm("program.session_done", {
-                    done: session.items.filter((i) => doneIds.has(i.id)).length,
-                    total: session.items.length,
-                  })
-                }}
-              </span>
-            </span>
-            <span v-if="!collapsedSessions[session.id]" class="pm-session__meta">
-              {{ formatHHMM(sessionStartMap.get(session.id) ?? 0) }} ·
-              {{ formatDuration(sessionMinutes(program, session.id)) }}
-            </span>
-          </header>
-          <draggable
-            v-show="!collapsedSessions[session.id]"
-            :model-value="session.items"
-            item-key="id"
-            group="pm-program-items"
-            tag="div"
-            class="pm-session__items"
-            :animation="150"
-            ghost-class="pm-drag-ghost"
-            @update:model-value="(list: ProgramItem[]) => onSessionItems(session.id, list)"
-          >
-            <template #item="{ element }">
-              <ProgramItemRow
-                :item="element"
-                :start="formatHHMM(itemStartMap.get(element.id) ?? 0)"
-                :live="element.id === liveItemId"
-                :next="element.id === nextItemId"
-                :done="doneIds.has(element.id)"
-                :skipped="skippedIds.has(element.id)"
-                :prepared="element.id === preparedItemId"
-                :selected="element.id === selectedItemId"
-                :open="!!openItems[element.id]"
-                :menu="itemMenu(element)"
-                :live-child-id="element.id === liveItemId ? liveChildId : null"
-                @select="onSelect(element.id)"
-                @child-preview="(childId: string) => emit('child-preview', element.id, childId)"
-                @child-play="(childId: string) => emit('child-play', element.id, childId)"
-                @children="(list: ProgramSubItem[]) => updateItem(element.id, { children: list })"
-                @activate="onActivate(element)"
-                @toggle="toggleOpen(element.id)"
-                @edit="emit('edit-item', element.id)"
-                @set-done="(value: boolean) => setDone(element.id, value)"
-              />
-            </template>
-          </draggable>
-        </section>
+              <template v-if="isCultoBloco(element)">
+                <header
+                  class="pm-block__head"
+                  :class="{ 'pm-block__head--collapsed': collapsedBlocks[element.id] }"
+                  data-program-root-handle
+                  @dblclick="emit('edit-block', element.id)"
+                >
+                  <button
+                    type="button"
+                    class="pm-block__toggle"
+                    :aria-expanded="!collapsedBlocks[element.id]"
+                    :title="
+                      tm(
+                        collapsedBlocks[element.id]
+                          ? 'program.expand_block'
+                          : 'program.collapse_block'
+                      )
+                    "
+                    :data-testid="`pm-block-toggle-${element.id}`"
+                    @click="toggleBlock(element.id)"
+                    @dblclick.stop
+                  >
+                    <LjIcon
+                      :icon="
+                        collapsedBlocks[element.id] ? ICONS.UI.CHEVRON_RIGHT : ICONS.UI.CHEVRON_DOWN
+                      "
+                      :size="12"
+                    />
+                    <span class="pm-block__label">{{ element.label }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="pm-program__icon-btn pm-block__edit"
+                    :title="tm('program.edit_block')"
+                    :aria-label="tm('program.edit_block')"
+                    @click="emit('edit-block', element.id)"
+                  >
+                    <LjIcon :icon="ICONS.ACTIONS.EDIT_OUTLINE" :size="11" />
+                  </button>
+                  <span v-if="collapsedBlocks[element.id]" class="pm-block__info">
+                    <span
+                      v-if="blockItems(element).some((i) => i.id === liveItemId)"
+                      class="pm-block__live"
+                      data-testid="pm-block-live"
+                    >
+                      <span class="pm-block__live-dot" />
+                      {{ t("shell.live") }}
+                    </span>
+                    <span class="pm-block__summary" data-testid="pm-block-summary">
+                      {{
+                        tm("program.block_done", {
+                          done: blockItems(element).filter((i) => doneIds.has(i.id)).length,
+                          total: blockItems(element).length,
+                        })
+                      }}
+                    </span>
+                  </span>
+                  <span v-if="!collapsedBlocks[element.id]" class="pm-block__meta">
+                    {{ formatHHMM(blockStartMap.get(element.id) ?? 0) }} ·
+                    {{ formatDuration(blockMinutes(program, element.id)) }}
+                  </span>
+                </header>
+                <draggable
+                  v-show="!collapsedBlocks[element.id]"
+                  :model-value="blockItems(element)"
+                  item-key="id"
+                  :group="blockGroup"
+                  tag="div"
+                  class="pm-block__items"
+                  :animation="150"
+                  ghost-class="pm-drag-ghost"
+                  @update:model-value="(list: ProgramItem[]) => onBlockItems(element.id, list)"
+                >
+                  <template #item="{ element: child }">
+                    <ProgramItemRow v-bind="rowProps(child)" />
+                  </template>
+                </draggable>
+              </template>
+
+              <template v-else>
+                <ProgramItemRow v-bind="rowProps(element)" />
+              </template>
+            </div>
+          </template>
+        </draggable>
 
         <!-- O resto da lista é "parte vazia": o botão direito ali cria itens. -->
         <LjContextMenu :items="addMenu">
@@ -280,7 +291,9 @@ import {
 import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { useModuleI18n } from "@/composables/useModuleI18n";
-import type { ProgramItem, ProgramSubItem } from "@/types/Presentation";
+import type { ProgramEntry, ProgramItem, ProgramSubItem } from "@/types/Presentation";
+import { isCultoBloco } from "@/types/Worship";
+import { DEFAULT_COLOR } from "@/modules/liturgy/item";
 import ProgramItemRow from "./ProgramItemRow.vue";
 import MusicOverrideToggle from "./MusicOverrideToggle.vue";
 import AirHistory from "./AirHistory.vue";
@@ -294,14 +307,15 @@ import { todayIso, useProgram } from "../composables/useProgram";
 import { sync } from "../composables/programStore";
 import { useReadiness } from "../composables/useReadiness";
 import { isPending, pendingItems } from "../program/models";
+import { applyBlockDrag, applyRootDrag } from "../program/reorder";
 import {
   forecast,
   formatDuration,
   formatHHMM,
   minutesOfDate,
   plannedStarts,
-  sessionMinutes,
-  sessionStarts,
+  blockMinutes,
+  blockStarts,
   totalMinutes,
 } from "../program/time";
 
@@ -310,9 +324,9 @@ const emit = defineEmits<{
   /** Um clique: o item vai para a prévia do palco. */
   preview: [itemId: string];
   "edit-item": [itemId: string];
-  "edit-session": [sessionId: string];
+  "edit-block": [blockId: string];
   "new-item": [];
-  "new-session": [];
+  "new-block": [];
   "duplicate-item": [itemId: string];
   "remove-item": [itemId: string];
   import: [];
@@ -356,14 +370,14 @@ const {
   doneIds,
   skippedIds,
   openItems,
-  collapsedSessions,
-  toggleSession,
+  collapsedBlocks,
+  toggleBlock,
   nextItemId,
   preparedItemId,
   setDate,
   setDone,
   startHere,
-  setSessions,
+  setEntries,
   select,
   toggleOpen,
   updateItem,
@@ -409,8 +423,11 @@ const nowLabel = computed(() =>
   })
 );
 
+const blockCount = computed(
+  () => program.value.entries.filter((entry) => isCultoBloco(entry)).length
+);
 const itemStartMap = computed(() => plannedStarts(program.value));
-const sessionStartMap = computed(() => sessionStarts(program.value));
+const blockStartMap = computed(() => blockStarts(program.value));
 
 const fc = computed(() =>
   forecast(program.value, {
@@ -445,7 +462,7 @@ const progress = computed(() => {
 
 const countsLabel = computed(() => {
   const prefix = `modules.${ModuleEnum.PRESENTATION_MODE}.program`;
-  return `${t(`${prefix}.sessions_count`, program.value.sessions.length)} · ${t(
+  return `${t(`${prefix}.blocks_count`, blockCount.value)} · ${t(
     `${prefix}.items_count`,
     items.value.length
   )}`;
@@ -455,9 +472,9 @@ const countsLabel = computed(() => {
 const addMenu = computed<LjMenuItem[]>(() => [
   { label: tm("ribbon.btn.new_item"), icon: ICONS.ACTIONS.ADD, action: () => emit("new-item") },
   {
-    label: tm("ribbon.btn.new_session"),
+    label: tm("ribbon.btn.new_block"),
     icon: ICONS.ACTIONS.ADD_BOX,
-    action: () => emit("new-session"),
+    action: () => emit("new-block"),
   },
   { separator: true },
   {
@@ -527,7 +544,7 @@ watch(
     readinessTimer = setTimeout(async () => {
       await readiness.check(p);
       const today = p.date === todayIso();
-      if (today && problems.value > 0 && p.sessions.length && !shownFor.has(p.date)) {
+      if (today && problems.value > 0 && p.entries.length && !shownFor.has(p.date)) {
         shownFor.add(p.date);
         readinessOpen.value = true;
       }
@@ -593,8 +610,47 @@ function onSelect(itemId: string): void {
   emit("preview", itemId);
 }
 
-function onSessionItems(sessionId: string, list: ProgramItem[]): void {
-  setSessions(program.value.sessions.map((s) => (s.id === sessionId ? { ...s, items: list } : s)));
+/** Blocos e itens dentro de blocos compartilham o grupo; bloco não entra em bloco. */
+const blockGroup = {
+  name: "pm-program-items",
+  put: (_to: unknown, _from: unknown, dragEl: HTMLElement | null) =>
+    dragEl?.dataset?.pmBlock !== "true",
+};
+
+function blockItems(entry: unknown): ProgramItem[] {
+  return isCultoBloco<ProgramItem>(entry) ? entry.items : [];
+}
+
+function onRootEntries(list: ProgramEntry[]): void {
+  setEntries(applyRootDrag(program.value.entries, list));
+}
+
+function onBlockItems(blockId: string, list: ProgramItem[]): void {
+  setEntries(applyBlockDrag(program.value.entries, blockId, list));
+}
+
+function rowProps(element: ProgramItem) {
+  return {
+    item: element,
+    start: formatHHMM(itemStartMap.value.get(element.id) ?? 0),
+    live: element.id === liveItemId.value,
+    next: element.id === nextItemId.value,
+    done: doneIds.value.has(element.id),
+    skipped: skippedIds.value.has(element.id),
+    prepared: element.id === preparedItemId.value,
+    selected: element.id === selectedItemId.value,
+    open: !!openItems.value[element.id],
+    menu: itemMenu(element),
+    liveChildId: element.id === liveItemId.value ? props.liveChildId : null,
+    onSelect: () => onSelect(element.id),
+    onActivate: () => onActivate(element),
+    onChildPreview: (childId: string) => emit("child-preview", element.id, childId),
+    onChildPlay: (childId: string) => emit("child-play", element.id, childId),
+    onChildren: (list: ProgramSubItem[]) => updateItem(element.id, { children: list }),
+    onToggle: () => toggleOpen(element.id),
+    onEdit: () => emit("edit-item", element.id),
+    onSetDone: (value: boolean) => setDone(element.id, value),
+  };
 }
 </script>
 
@@ -844,6 +900,11 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
   flex-direction: column;
 }
 
+.pm-program__entries {
+  display: flex;
+  flex-direction: column;
+}
+
 /* Espaço para o "+" não cobrir o último item. */
 .pm-program__filler {
   flex: 1;
@@ -902,14 +963,19 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
   width: 100%;
 }
 
-.pm-session__head {
+.pm-block {
+  --pm-block-color: var(--lj-surface-border);
+}
+
+/* Bloco na cor escolhida, em tom bem mais claro (como `.tl-bloco` na liturgia). */
+.pm-block__head {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 6px 8px 4px;
-  background: var(--lj-surface-bg-soft);
-  border-top: 1px solid var(--lj-surface-border);
-  border-bottom: 1px solid var(--lj-surface-border);
+  background: color-mix(in oklab, var(--pm-block-color) 10%, var(--lj-surface-bg-soft));
+  border-top: 1px solid color-mix(in oklab, var(--pm-block-color) 22%, transparent);
+  border-bottom: 1px solid color-mix(in oklab, var(--pm-block-color) 22%, transparent);
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -917,25 +983,26 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
   color: var(--lj-text-subtle);
 }
 
-.pm-session__label {
+.pm-block__label {
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: color-mix(in oklab, var(--pm-block-color) 70%, var(--lj-text));
 }
 
-.pm-session__edit {
+.pm-block__edit {
   width: 16px;
   height: 16px;
   opacity: 0;
 }
 
-.pm-session__head:hover .pm-session__edit,
-.pm-session__edit:focus-visible {
+.pm-block__head:hover .pm-block__edit,
+.pm-block__edit:focus-visible {
   opacity: 1;
 }
 
-.pm-session__toggle {
+.pm-block__toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -952,22 +1019,22 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
   cursor: pointer;
 }
 
-.pm-session__toggle:hover {
+.pm-block__toggle:hover {
   background: var(--lj-hover-bg);
   color: var(--lj-text);
 }
 
-.pm-session__toggle:focus-visible {
+.pm-block__toggle:focus-visible {
   outline: none;
   box-shadow: var(--lj-ui-focus);
 }
 
-.pm-session__head--collapsed {
+.pm-block__head--collapsed {
   padding-bottom: 6px;
 }
 
 /* Recolhida, o resumo vai para a direita no lugar do horário. */
-.pm-session__info {
+.pm-block__info {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -975,15 +1042,15 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
   flex-shrink: 0;
 }
 
-.pm-session__summary {
+.pm-block__summary {
   margin-left: auto;
 }
 
-.pm-session__head--collapsed .pm-session__live + .pm-session__summary {
+.pm-block__head--collapsed .pm-block__live + .pm-block__summary {
   margin-left: 0;
 }
 
-.pm-session__summary {
+.pm-block__summary {
   flex-shrink: 0;
   font-family: var(--lj-font-mono);
   font-weight: 400;
@@ -991,7 +1058,7 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
   text-transform: none;
 }
 
-.pm-session__live {
+.pm-block__live {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1000,14 +1067,14 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
   letter-spacing: 0.4px;
 }
 
-.pm-session__live-dot {
+.pm-block__live-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
 
-.pm-session__meta {
+.pm-block__meta {
   margin-left: auto;
   flex-shrink: 0;
   font-family: var(--lj-font-mono);
@@ -1017,11 +1084,16 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
 }
 
 /* Sessão vazia continua recebendo item arrastado. */
-.pm-session__items {
+.pm-block__items {
   min-height: 6px;
+  background: color-mix(in oklab, var(--pm-block-color) 7%, transparent);
 }
 
-.pm-session__items :deep(.pm-drag-ghost) {
+.pm-block__items:empty {
+  min-height: 24px;
+}
+
+.pm-block__items :deep(.pm-drag-ghost) {
   opacity: 0.5;
 }
 
@@ -1045,5 +1117,15 @@ function onSessionItems(sessionId: string, list: ProgramItem[]): void {
 .pm-program__total {
   margin-left: auto;
   font-family: var(--lj-font-mono);
+}
+</style>
+
+<style>
+html[data-theme="dark"] .pm-block__head {
+  background: color-mix(in oklab, var(--pm-block-color) 20%, var(--lj-surface-bg-soft));
+  border-color: color-mix(in oklab, var(--pm-block-color) 35%, transparent);
+}
+html[data-theme="dark"] .pm-block__label {
+  color: color-mix(in oklab, var(--pm-block-color) 42%, var(--lj-white));
 }
 </style>

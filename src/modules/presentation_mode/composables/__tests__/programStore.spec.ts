@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Program } from "@/types/Presentation";
+import type { Program, ProgramBlock } from "@/types/Presentation";
 
 const ROOT = "/Users/operador/OneDrive/Igreja";
 
@@ -87,8 +87,9 @@ const program = (title: string): Program => ({
   id: "2026-10-10",
   date: "2026-10-10",
   plannedStart: "08:55",
-  sessions: [
+  entries: [
     {
+      kind: "block",
       id: "s",
       label: "Culto",
       items: [
@@ -99,6 +100,10 @@ const program = (title: string): Program => ({
   createdAt: "",
   updatedAt: "",
 });
+const firstBlock = (p: Program | null | undefined): ProgramBlock | undefined =>
+  p?.entries[0] as ProgramBlock | undefined;
+const titleOf = (p: Program | null | undefined) => firstBlock(p)?.items[0]?.title;
+const folderOf = (p: Program | null | undefined) => firstBlock(p)?.items[0]?.folder;
 const onDisk = () =>
   m.files.get("program/2026-10-10")?.doc as { savedBy: string; program: Program } | undefined;
 /** Outro computador grava o arquivo. */
@@ -110,8 +115,9 @@ const otherSaves = (title: string) =>
       savedAt: "2026-10-10T08:00:00Z",
       program: {
         ...program(title),
-        sessions: [
+        entries: [
           {
+            kind: "block",
             id: "s",
             label: "Culto",
             items: [
@@ -144,7 +150,7 @@ describe("programStore", () => {
     m.root = "";
     m.setRoot("");
     m.docs.set("2026-10-10", program("Local"));
-    expect((await loadProgram("2026-10-10"))?.sessions[0].items[0].title).toBe("Local");
+    expect(titleOf((await loadProgram("2026-10-10")))).toBe("Local");
     expect(sync.state).toBe("local");
     saveProgram(program("Outro"));
     await flushProgram();
@@ -154,7 +160,7 @@ describe("programStore", () => {
   it("o programa que já existia neste computador vai para a pasta, com caminhos portáveis", async () => {
     m.docs.set("2026-10-10", program("Anúncios"));
     await loadProgram("2026-10-10");
-    expect(onDisk()?.program.sessions[0].items[0].folder).toBe("igreja:Sábado/Anúncios");
+    expect(folderOf(onDisk()?.program)).toBe("igreja:Sábado/Anúncios");
     expect(onDisk()?.savedBy).toBe("Notebook da sonoplastia");
     expect(sync.state).toBe("saved");
   });
@@ -162,7 +168,7 @@ describe("programStore", () => {
   it("lê da pasta e devolve os caminhos deste computador", async () => {
     otherSaves("Da igreja");
     const p = await loadProgram("2026-10-10");
-    expect(p?.sessions[0].items[0].folder).toBe(`${ROOT}/Sábado/Anúncios`);
+    expect(folderOf(p)).toBe(`${ROOT}/Sábado/Anúncios`);
     expect(sync.savedBy).toBe("PC da igreja");
   });
 
@@ -174,7 +180,7 @@ describe("programStore", () => {
     saveProgram(program("v3"));
     expect(sync.state).toBe("saving");
     await vi.advanceTimersByTimeAsync(600);
-    expect(onDisk()?.program.sessions[0].items[0].title).toBe("v3");
+    expect(titleOf(onDisk()?.program)).toBe("v3");
     expect(sync.state).toBe("saved");
   });
 
@@ -184,7 +190,7 @@ describe("programStore", () => {
     expect(await checkRemote()).toBeNull();
     otherSaves("v2 da igreja");
     const remote = await checkRemote();
-    expect(remote?.sessions[0].items[0].title).toBe("v2 da igreja");
+    expect(titleOf(remote)).toBe("v2 da igreja");
     expect(sync.externalAt).toBeGreaterThan(0);
   });
 
@@ -194,13 +200,13 @@ describe("programStore", () => {
     otherSaves("da igreja");
     saveProgram(program("daqui"));
     await flushProgram();
-    expect(onDisk()?.program.sessions[0].items[0].title).toBe("da igreja");
+    expect(titleOf(onDisk()?.program)).toBe("da igreja");
     expect(sync.state).toBe("conflict");
     const versions = await conflictVersions(program("daqui"));
     expect(versions.map((v) => v.key)).toEqual(["local", "main"]);
     // O operador fica com a daqui.
     await resolveConflict("local", program("daqui"));
-    expect(onDisk()?.program.sessions[0].items[0].title).toBe("daqui");
+    expect(titleOf(onDisk()?.program)).toBe("daqui");
     expect(sync.state).toBe("saved");
   });
 
@@ -233,12 +239,12 @@ describe("programStore", () => {
     });
     const peeked = await peekProgram("2026-10-11");
     expect(peeked?.date).toBe("2026-10-11");
-    expect(peeked?.sessions[0].items[0].title).toBe("amanhã");
+    expect(titleOf(peeked)).toBe("amanhã");
 
     // A data aberta continua 10/10: salvar o programa dele ainda vai para o arquivo dele.
     saveProgram(program("continua no dia 10"));
     await flushProgram();
-    expect(onDisk()?.program.sessions[0].items[0].title).toBe("continua no dia 10");
+    expect(titleOf(onDisk()?.program)).toBe("continua no dia 10");
   });
 
   it("cópias em conflito do OneDrive: escolher uma delas a torna o arquivo", async () => {
@@ -253,7 +259,7 @@ describe("programStore", () => {
     expect(sync.state).toBe("conflict");
     expect(sync.conflicts).toEqual(["2026-10-10-PC.json"]);
     const chosen = await resolveConflict("2026-10-10-PC.json", program("qualquer"));
-    expect(chosen?.sessions[0].items[0].title).toBe("cópia");
+    expect(titleOf(chosen)).toBe("cópia");
     expect(m.copies.size).toBe(0);
     expect(sync.state).toBe("saved");
   });

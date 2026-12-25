@@ -5,9 +5,16 @@ import { KEYS } from "@/constants/UserDataKeys";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import Telemetry from "@/helpers/Telemetry";
-import type { Program, ProgramItem, ProgramModel, ProgramSession } from "@/types/Presentation";
+import type {
+  Program,
+  ProgramEntry,
+  ProgramItem,
+  ProgramModel,
+  ProgramBlock,
+} from "@/types/Presentation";
+import { isCultoBloco } from "@/types/Worship";
 import { flattenItems, minutesOfDate } from "../program/time";
-import { sessionsFromModel } from "../program/models";
+import { entriesFromModel } from "../program/models";
 import { checkRemote, hasPendingConflict, loadProgram, saveProgram } from "./programStore";
 import { useChurchFolder } from "./useChurchFolder";
 
@@ -27,14 +34,12 @@ function _blockedByConflict(): boolean {
 
 /**
  * Programa do culto: um documento por data, e o estado da execução ao vivo ao
- * lado dele. Onde o documento mora (DocStore ou pasta da igreja) é com o
+ * lado dele. Onde o documento mora (DocStore ou pasta da igreja) é o
  * `programStore`.
  *
- * O documento é trabalho do operador — grava a cada mudança (as escritas são
- * juntadas). O estado ao vivo (item no ar, concluídos, seleção) é da
- * sessão: vale para o culto em andamento, não para o próximo sábado.
- *
- * Singleton: a lista, o ribbon e o rodapé do módulo falam do mesmo programa.
+ * `entries` mistura blocos (objetos com seus itens) e itens soltos, na ordem
+ * visual. O documento é trabalho do operador — grava a cada mudança; o estado
+ * ao vivo (item no ar, concluídos, seleção) é da sessão.
  */
 
 export function newId(): string {
@@ -50,7 +55,7 @@ export function todayIso(date = new Date()): string {
 
 function emptyProgram(date: string): Program {
   const now = new Date().toISOString();
-  return { id: date, date, plannedStart: "09:00", sessions: [], createdAt: now, updatedAt: now };
+  return { id: date, date, plannedStart: "09:00", entries: [], createdAt: now, updatedAt: now };
 }
 
 const _date = ref(todayIso());
@@ -59,13 +64,11 @@ const _loaded = ref(false);
 
 const _selectedItemId = ref<string | null>(null);
 const _liveItemId = ref<string | null>(null);
-/** Minutos do dia em que o item ao vivo entrou no ar. */
 const _liveStartedAt = ref<number | null>(null);
 const _doneIds = ref<ReadonlySet<string>>(new Set());
 const _openItems = ref<Record<string, boolean>>({});
-/** Sessões recolhidas na lista (estado da sessão do app, como os itens abertos). */
-const _collapsedSessions = ref<Record<string, boolean>>({});
-/** Item que o operador mandou ao ar com a saída travada: vai quando destravar. */
+/** Blocos recolhidos na lista (estado da sessão do app). */
+const _collapsedBlocks = ref<Record<string, boolean>>({});
 const _preparedItemId = ref<string | null>(null);
 
 const _outputLocked = computed(
@@ -74,11 +77,14 @@ const _outputLocked = computed(
 
 let _loadSeq = 0;
 
-/** O item que entra no ar não fica escondido: a sessão dele reabre. */
-function _expandSessionOf(itemId: string): void {
-  const session = _program.value.sessions.find((s) => s.items.some((i) => i.id === itemId));
-  if (session && _collapsedSessions.value[session.id]) {
-    _collapsedSessions.value = { ..._collapsedSessions.value, [session.id]: false };
+/** O item que entra no ar não fica escondido: o bloco dele reabre. */
+function _expandBlockOf(itemId: string): void {
+  const block = _program.value.entries.find(
+    (entry): entry is ProgramBlock =>
+      isCultoBloco<ProgramItem>(entry) && entry.items.some((i) => i.id === itemId)
+  );
+  if (block && _collapsedBlocks.value[block.id]) {
+    _collapsedBlocks.value = { ..._collapsedBlocks.value, [block.id]: false };
   }
 }
 
@@ -88,7 +94,7 @@ function _resetRuntime(): void {
   _liveStartedAt.value = null;
   _doneIds.value = new Set();
   _openItems.value = {};
-  _collapsedSessions.value = {};
+  _collapsedBlocks.value = {};
   _preparedItemId.value = null;
 }
 
@@ -122,7 +128,6 @@ function _replace(program: Program): void {
 }
 
 let _watchingFolder = false;
-/** Trocou a pasta da igreja: o programa aberto passa a vir (ou ir) de lá. */
 function _watchFolder(): void {
   if (_watchingFolder) return;
   _watchingFolder = true;
@@ -136,15 +141,27 @@ function _watchFolder(): void {
   );
 }
 
-function _mapSessions(fn: (_sessions: ProgramSession[]) => ProgramSession[]): void {
-  _commit({ ..._program.value, sessions: fn(_program.value.sessions) });
+function _mapEntries(fn: (_entries: ProgramEntry[]) => ProgramEntry[]): void {
+  _commit({ ..._program.value, entries: fn(_program.value.entries) });
 }
 
-function _locate(itemId: string): { sessionIndex: number; itemIndex: number } | null {
-  const sessions = _program.value.sessions;
-  for (let s = 0; s < sessions.length; s++) {
-    const i = sessions[s].items.findIndex((item) => item.id === itemId);
-    if (i >= 0) return { sessionIndex: s, itemIndex: i };
+interface ItemLocation {
+  entryIndex: number;
+  blockId: string | null;
+  itemIndex: number;
+  blockIndex: number;
+}
+
+function _locate(itemId: string): ItemLocation | null {
+  const entries = _program.value.entries;
+  for (let e = 0; e < entries.length; e++) {
+    const entry = entries[e];
+    if (isCultoBloco<ProgramItem>(entry)) {
+      const i = entry.items.findIndex((item) => item.id === itemId);
+      if (i >= 0) return { entryIndex: e, blockId: entry.id, itemIndex: i, blockIndex: e };
+    } else if (entry.id === itemId) {
+      return { entryIndex: e, blockId: null, itemIndex: -1, blockIndex: -1 };
+    }
   }
   return null;
 }
@@ -162,10 +179,6 @@ const nextItemId = computed(() => {
   return i >= 0 ? (list[i + 1]?.id ?? null) : null;
 });
 
-/**
- * "A seguir": o item na fila (saída travada); senão o que vem depois do que
- * está no ar; sem nada no ar, o primeiro ainda não concluído.
- */
 const upNextItem = computed<ProgramItem | null>(() => {
   const list = items.value;
   if (_preparedItemId.value) return list.find((i) => i.id === _preparedItemId.value) ?? null;
@@ -176,7 +189,6 @@ const upNextItem = computed<ProgramItem | null>(() => {
   return list.find((item) => !_doneIds.value.has(item.id)) ?? null;
 });
 
-/** "Item anterior": o que vem antes do que está no ar (ou da fila, sem nada no ar). */
 const previousItem = computed<ProgramItem | null>(() => {
   const list = items.value;
   const anchor = _liveItemId.value ?? upNextItem.value?.id ?? null;
@@ -184,10 +196,6 @@ const previousItem = computed<ProgramItem | null>(() => {
   return i > 0 ? list[i - 1] : null;
 });
 
-/**
- * Pulados: os itens antes do que está no ar que não foram concluídos. A
- * linha mostra o buraco para o operador resolver com um clique.
- */
 const skippedIds = computed<ReadonlySet<string>>(() => {
   const list = items.value;
   const at = _liveItemId.value ? list.findIndex((i) => i.id === _liveItemId.value) : -1;
@@ -195,6 +203,45 @@ const skippedIds = computed<ReadonlySet<string>>(() => {
   for (let i = 0; i < at; i++) if (!_doneIds.value.has(list[i].id)) skipped.add(list[i].id);
   return skipped;
 });
+
+function _replaceItem(
+  entries: ProgramEntry[],
+  loc: ItemLocation,
+  updated: ProgramItem
+): ProgramEntry[] {
+  return entries.map((entry, index) => {
+    if (index !== loc.entryIndex) return entry;
+    if (loc.blockId && isCultoBloco<ProgramItem>(entry)) {
+      return {
+        ...entry,
+        items: entry.items.map((item, i) => (i === loc.itemIndex ? updated : item)),
+      };
+    }
+    return updated;
+  });
+}
+
+function _removeItemFromEntries(entries: ProgramEntry[], itemId: string): ProgramEntry[] {
+  return entries
+    .filter((entry) => !(!isCultoBloco(entry) && entry.id === itemId))
+    .map((entry) =>
+      isCultoBloco<ProgramItem>(entry) && entry.items.some((i) => i.id === itemId)
+        ? { ...entry, items: entry.items.filter((i) => i.id !== itemId) }
+        : entry
+    );
+}
+
+function _appendToBlock(
+  entries: ProgramEntry[],
+  blockId: string,
+  item: ProgramItem
+): ProgramEntry[] {
+  return entries.map((entry) =>
+    isCultoBloco<ProgramItem>(entry) && entry.id === blockId
+      ? { ...entry, items: [...entry.items, item] }
+      : entry
+  );
+}
 
 export function useProgram() {
   _watchFolder();
@@ -210,7 +257,7 @@ export function useProgram() {
     doneIds: _doneIds,
     skippedIds,
     openItems: _openItems,
-    collapsedSessions: _collapsedSessions,
+    collapsedBlocks: _collapsedBlocks,
     nextItemId,
     preparedItemId: _preparedItemId,
     upNextItem,
@@ -221,7 +268,6 @@ export function useProgram() {
       $userdata.set(KEYS.MODULES.PRESENTATION_MODE.OUTPUT_LOCKED, locked);
     },
 
-    /** Com a saída travada, o duplo clique só enfileira. `null` esvazia a fila. */
     prepare(itemId: string | null): void {
       _preparedItemId.value = itemId;
       if (itemId) _selectedItemId.value = itemId;
@@ -231,7 +277,6 @@ export function useProgram() {
       if (!_loaded.value) await _load(_date.value);
     },
 
-    /** Confere se outro computador salvou o programa aberto e, se sim, o põe no lugar. */
     async syncFromChurch(): Promise<boolean> {
       const remote = await checkRemote();
       if (!remote || remote.date !== _date.value) return false;
@@ -239,22 +284,19 @@ export function useProgram() {
       return true;
     },
 
-    /** Põe no lugar a versão escolhida num conflito. */
     replaceProgram(program: Program): void {
       if (program.date === _date.value) _replace(program);
     },
 
-    /** O programa da data aberta passa a ser o do modelo (as pendências vêm vazias). */
     applyModel(model: ProgramModel): void {
       _resetRuntime();
       _commit({
         ..._program.value,
         plannedStart: model.plannedStart,
-        sessions: sessionsFromModel(model, newId),
+        entries: entriesFromModel(model, newId),
       });
     },
 
-    /** `false`: a data não mudou porque o programa aberto está em conflito. */
     async setDate(date: string): Promise<boolean> {
       if (date === _date.value && _loaded.value) return true;
       if (_blockedByConflict()) return false;
@@ -268,62 +310,98 @@ export function useProgram() {
       _commit({ ..._program.value, plannedStart });
     },
 
-    /** Troca todas as sessões — usado ao importar e ao arrastar itens. */
-    setSessions(sessions: ProgramSession[]): void {
-      _mapSessions(() => sessions);
+    /** Troca todas as entradas (blocos e itens soltos) — importação e arrastar. */
+    setEntries(entries: ProgramEntry[]): void {
+      _mapEntries(() => entries);
     },
 
-    addSession(label: string): ProgramSession {
-      const session: ProgramSession = { id: newId(), label, items: [] };
-      // Entra depois da sessão do item selecionado; sem seleção, no fim.
-      const at = _selectedItemId.value ? _locate(_selectedItemId.value) : null;
-      _mapSessions((sessions) => {
-        const next = [...sessions];
-        next.splice(at ? at.sessionIndex + 1 : next.length, 0, session);
+    addBlock(
+      label: string,
+      fields: Partial<Omit<ProgramBlock, "kind" | "id" | "items" | "label">> = {}
+    ): ProgramBlock {
+      const block: ProgramBlock = {
+        kind: "block",
+        id: newId(),
+        label,
+        items: [],
+        ...fields,
+      };
+      const selected = _selectedItemId.value ? _locate(_selectedItemId.value) : null;
+      _mapEntries((entries) => {
+        const next = [...entries];
+        const at = selected?.entryIndex ?? -1;
+        next.splice(at >= 0 ? at + 1 : next.length, 0, block);
         return next;
       });
-      return session;
+      return block;
     },
 
-    updateSession(sessionId: string, patch: Partial<Omit<ProgramSession, "id" | "items">>): void {
-      _mapSessions((sessions) =>
-        sessions.map((s) => (s.id === sessionId ? { ...s, ...patch } : s))
+    updateBlock(
+      blockId: string,
+      patch: Partial<Omit<ProgramBlock, "kind" | "id" | "items">>
+    ): void {
+      _mapEntries((entries) =>
+        entries.map((entry) =>
+          isCultoBloco<ProgramItem>(entry) && entry.id === blockId ? { ...entry, ...patch } : entry
+        )
       );
     },
 
-    removeSession(sessionId: string): void {
-      const removed = _program.value.sessions.find((s) => s.id === sessionId);
-      if (removed?.items.some((i) => i.id === _selectedItemId.value)) _selectedItemId.value = null;
-      _mapSessions((sessions) => sessions.filter((s) => s.id !== sessionId));
+    /** Remove o bloco; os itens dele voltam a ser itens soltos no mesmo ponto. */
+    removeBlock(blockId: string): void {
+      const block = _program.value.entries.find(
+        (entry): entry is ProgramBlock => isCultoBloco<ProgramItem>(entry) && entry.id === blockId
+      );
+      _mapEntries((entries) => {
+        const next: ProgramEntry[] = [];
+        for (const entry of entries) {
+          if (isCultoBloco<ProgramItem>(entry) && entry.id === blockId) next.push(...entry.items);
+          else next.push(entry);
+        }
+        return next;
+      });
     },
 
-    /**
-     * Novo item logo depois do selecionado, se ele estiver na sessão de
-     * destino; senão, no fim da sessão.
-     */
-    addItem(item: ProgramItem, sessionId: string): void {
+    /** Novo item; `blockId` vazio/null coloca o item solto no array. */
+    addItem(item: ProgramItem, blockId?: string | null): void {
       const at = _selectedItemId.value ? _locate(_selectedItemId.value) : null;
-      _mapSessions((sessions) =>
-        sessions.map((s, index) => {
-          if (s.id !== sessionId) return s;
-          const next = [...s.items];
-          const pos = at && at.sessionIndex === index ? at.itemIndex + 1 : next.length;
-          next.splice(pos, 0, item);
-          return { ...s, items: next };
-        })
-      );
+      _mapEntries((entries) => {
+        if (!blockId) {
+          const next = [...entries];
+          if (at && at.blockId === null) next.splice(at.entryIndex + 1, 0, item);
+          else next.push(item);
+          return next;
+        }
+        const blockIndex = entries.findIndex(
+          (entry) => isCultoBloco<ProgramItem>(entry) && entry.id === blockId
+        );
+        if (blockIndex < 0) return [...entries, item];
+        return entries.map((entry, index) => {
+          if (index !== blockIndex || !isCultoBloco<ProgramItem>(entry)) return entry;
+          const nextItems = [...entry.items];
+          const pos =
+            at && at.blockId === blockId && at.blockIndex === index
+              ? at.itemIndex + 1
+              : nextItems.length;
+          nextItems.splice(pos, 0, item);
+          return { ...entry, items: nextItems };
+        });
+      });
       _selectedItemId.value = item.id;
     },
 
-    /** Atualiza o item; com `sessionId` diferente, move-o para o fim da outra sessão. */
-    updateItem(itemId: string, patch: Partial<Omit<ProgramItem, "id">>, sessionId?: string): void {
+    /** Atualiza o item; `blockId` (string, `null`, ou omitido = não mover). */
+    updateItem(
+      itemId: string,
+      patch: Partial<Omit<ProgramItem, "id">>,
+      blockId?: string | null
+    ): void {
       const at = _locate(itemId);
       if (!at) return;
-      const current = _program.value.sessions[at.sessionIndex];
-      const original = current.items[at.itemIndex];
+      const currentList = items.value;
+      const original = currentList.find((i) => i.id === itemId);
+      if (!original) return;
       const updated: ProgramItem = { ...original, ...patch };
-      // A lista de anúncios do programa é a seleção/ordem do item: reordenar ou
-      // remover sub-itens atualiza os ids que o motor da liturgia projeta.
       if (
         patch.children &&
         updated.kind === "announcements" &&
@@ -334,42 +412,44 @@ export function useProgram() {
           .filter((ref): ref is string => !!ref);
         updated.liturgyItem = { ...updated.liturgyItem, anuncios_ids: ids };
       }
-      if (!sessionId || sessionId === current.id) {
-        _mapSessions((sessions) =>
-          sessions.map((s) =>
-            s.id === current.id
-              ? { ...s, items: s.items.map((i) => (i.id === itemId ? updated : i)) }
-              : s
-          )
-        );
+      if (blockId === undefined || (blockId ?? null) === at.blockId) {
+        _mapEntries((entries) => _replaceItem(entries, at, updated));
         return;
       }
-      _mapSessions((sessions) =>
-        sessions.map((s) => {
-          if (s.id === current.id) return { ...s, items: s.items.filter((i) => i.id !== itemId) };
-          if (s.id === sessionId) return { ...s, items: [...s.items, updated] };
-          return s;
-        })
-      );
+      _mapEntries((entries) => {
+        const removed = _removeItemFromEntries(entries, itemId);
+        const hasBlock =
+          !!blockId &&
+          removed.some((entry) => isCultoBloco<ProgramItem>(entry) && entry.id === blockId);
+        return hasBlock
+          ? _appendToBlock(removed, blockId as string, updated)
+          : [...removed, updated];
+      });
     },
 
     duplicateItem(itemId: string): ProgramItem | null {
       const at = _locate(itemId);
       if (!at) return null;
-      const original = _program.value.sessions[at.sessionIndex].items[at.itemIndex];
+      const original = items.value.find((item) => item.id === itemId);
+      if (!original) return null;
       const copy: ProgramItem = {
         ...(JSON.parse(JSON.stringify(original)) as ProgramItem),
         id: newId(),
       };
       copy.children = copy.children?.map((c) => ({ ...c, id: newId() }));
-      _mapSessions((sessions) =>
-        sessions.map((s, index) => {
-          if (index !== at.sessionIndex) return s;
-          const next = [...s.items];
-          next.splice(at.itemIndex + 1, 0, copy);
-          return { ...s, items: next };
-        })
-      );
+      _mapEntries((entries) => {
+        if (at.blockId) {
+          return entries.map((entry, index) => {
+            if (index !== at.entryIndex || !isCultoBloco<ProgramItem>(entry)) return entry;
+            const next = [...entry.items];
+            next.splice(at.itemIndex + 1, 0, copy);
+            return { ...entry, items: next };
+          });
+        }
+        const next = [...entries];
+        next.splice(at.entryIndex + 1, 0, copy);
+        return next;
+      });
       _selectedItemId.value = copy.id;
       return copy;
     },
@@ -381,24 +461,24 @@ export function useProgram() {
         _liveItemId.value = null;
         _liveStartedAt.value = null;
       }
-      _mapSessions((sessions) =>
-        sessions.map((s) => ({ ...s, items: s.items.filter((i) => i.id !== itemId) }))
-      );
+      _mapEntries((entries) => _removeItemFromEntries(entries, itemId));
     },
 
-    sessionOf(itemId: string): ProgramSession | null {
+    blockOf(itemId: string): ProgramBlock | null {
       const at = _locate(itemId);
-      return at ? _program.value.sessions[at.sessionIndex] : null;
+      if (!at?.blockId) return null;
+      const entry = _program.value.entries[at.entryIndex];
+      return entry && isCultoBloco<ProgramItem>(entry) ? entry : null;
     },
 
     select(itemId: string | null): void {
       _selectedItemId.value = itemId;
     },
 
-    toggleSession(sessionId: string, collapsed?: boolean): void {
-      _collapsedSessions.value = {
-        ..._collapsedSessions.value,
-        [sessionId]: collapsed ?? !_collapsedSessions.value[sessionId],
+    toggleBlock(blockId: string, collapsed?: boolean): void {
+      _collapsedBlocks.value = {
+        ..._collapsedBlocks.value,
+        [blockId]: collapsed ?? !_collapsedBlocks.value[blockId],
       };
     },
 
@@ -406,10 +486,6 @@ export function useProgram() {
       _openItems.value = { ..._openItems.value, [itemId]: open ?? !_openItems.value[itemId] };
     },
 
-    /**
-     * Põe o item no ar. O que estava no ar passa a concluído — é assim que o
-     * relógio sabe o que já foi. Voltar a um item concluído o tira da lista.
-     */
     goLive(itemId: string, now = new Date()): void {
       if (_liveItemId.value === itemId) return;
       const done = new Set(_doneIds.value);
@@ -419,13 +495,9 @@ export function useProgram() {
       _liveItemId.value = itemId;
       _liveStartedAt.value = minutesOfDate(now);
       _selectedItemId.value = itemId;
-      _expandSessionOf(itemId);
+      _expandBlockOf(itemId);
     },
 
-    /**
-     * Marca ou desmarca um item como concluído, à mão. Concluir o item no ar
-     * o tira do marcador: o programa fica sem item ao vivo até o próximo.
-     */
     setDone(itemId: string, done: boolean): void {
       const next = new Set(_doneIds.value);
       if (done) {
@@ -438,7 +510,6 @@ export function useProgram() {
       _doneIds.value = next;
     },
 
-    /** "Começar daqui": o item vira o atual e tudo antes dele, concluído. */
     startHere(itemId: string, now = new Date()): void {
       const list = items.value;
       const at = list.findIndex((i) => i.id === itemId);
@@ -452,7 +523,7 @@ export function useProgram() {
         _liveStartedAt.value = minutesOfDate(now);
       }
       _selectedItemId.value = itemId;
-      _expandSessionOf(itemId);
+      _expandBlockOf(itemId);
     },
   };
 }

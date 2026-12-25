@@ -84,10 +84,10 @@ export const contextualPages: RibbonPage[] = [
         title: "ribbon.groups.program",
         buttons: [
           {
-            id: `${moduleId}_new_session`,
+            id: `${moduleId}_new_block`,
             icon: ICONS.ACTIONS.ADD_BOX,
-            label: `${btn}.new_session`,
-            action: `${moduleId}_new_session`,
+            label: `${btn}.new_block`,
+            action: `${moduleId}_new_block`,
             color: "#1b4f8a",
             size: "small",
           },
@@ -159,14 +159,6 @@ export const contextualPages: RibbonPage[] = [
             label: `${modulePath}.library.online_videos`,
             action: `${moduleId}_library_online_videos`,
             color: "#e74c3c",
-            size: "small",
-          },
-          {
-            id: `${moduleId}_library_media_library`,
-            icon: ICONS.MODULES.MEDIA_LIBRARY,
-            label: `${modulePath}.library.media_library`,
-            action: `${moduleId}_library_media_library`,
-            color: "#8e44ad",
             size: "small",
           },
           {

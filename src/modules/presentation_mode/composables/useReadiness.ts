@@ -13,6 +13,7 @@ import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { Music } from "@/types/Music";
 import type { Program, ProgramItem } from "@/types/Presentation";
 import { isUrl, programFilePaths } from "../program/paths";
+import { flattenItems } from "../program/time";
 import { pendingItems } from "../program/models";
 import { allPaths, isInside, isPortable } from "../program/portable";
 import { readFolder } from "./useFileLibrary";
@@ -88,7 +89,7 @@ async function videosToDownload(program: Program): Promise<VideoNeed[]> {
   if (!downloadAvailable()) return [];
 
   const candidates = new Map<string, VideoNeed>();
-  for (const item of program.sessions.flatMap((s) => s.items)) {
+  for (const item of flattenItems(program)) {
     if (item.liturgyItem?.tipo !== LiturgyItemTypeEnum.VIDEO_ONLINE) continue;
     const url = String(item.liturgyItem.url || item.liturgyItem.subitem || "");
     const videoId = videoIdFromUrl(url);
@@ -121,12 +122,10 @@ async function videosToDownload(program: Program): Promise<VideoNeed[]> {
 async function songsToDownload(program: Program): Promise<SongNeed[]> {
   const checkLocal = Platform.storage?.checkLocal;
   if (!checkLocal) return [];
-  const items = program.sessions
-    .flatMap((s) => s.items)
-    .filter(
-      (i) =>
-        i.liturgyItem?.tipo === LiturgyItemTypeEnum.MUSICA && Number(i.liturgyItem.id_music) > 0
-    );
+  const items = flattenItems(program).filter(
+    (i) =>
+      i.liturgyItem?.tipo === LiturgyItemTypeEnum.MUSICA && Number(i.liturgyItem.id_music) > 0
+  );
   const needs: SongNeed[] = [];
   for (const item of items) {
     const music = await $database
@@ -171,8 +170,7 @@ async function check(program: Program): Promise<void> {
     const files = programFilePaths(program);
     const folders = [
       ...new Set(
-        program.sessions
-          .flatMap((s) => s.items)
+        flattenItems(program)
           .map((i) => i.folder)
           .filter((f): f is string => !!f)
       ),
@@ -195,7 +193,7 @@ async function check(program: Program): Promise<void> {
     state.songs = await songsToDownload(program);
     state.videos = await videosToDownload(program);
     const owners = new Map<string, string>();
-    for (const item of program.sessions.flatMap((s) => s.items)) {
+    for (const item of flattenItems(program)) {
       if (
         item.liturgyItem?.tipo === LiturgyItemTypeEnum.ARQUIVO &&
         item.liturgyItem.dir &&
@@ -213,11 +211,9 @@ async function check(program: Program): Promise<void> {
     state.cloudOwners = Object.fromEntries(owners);
     state.cloud = toCheck.filter((p) => cloud.stateOf(p) === "cloud");
     state.missing = Platform.isDesktop ? await missingPaths(local) : [];
-    state.empty = program.sessions
-      .flatMap((s) => s.items)
-      .filter(
-        (i) => i.folder && !state.missing.includes(i.folder) && !folderFiles.get(i.folder)?.length
-      );
+    state.empty = flattenItems(program).filter(
+      (i) => i.folder && !state.missing.includes(i.folder) && !folderFiles.get(i.folder)?.length
+    );
     state.noFolder = !root;
     state.outside = root
       ? allPaths(program).filter((p) => !isUrl(p) && !isPortable(p) && !isInside(p, root))

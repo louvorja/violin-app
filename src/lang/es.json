@@ -1419,6 +1419,7 @@
     },
     "btn": {
       "add_item": "Agregar Ítem",
+      "add_block": "Agregar Bloque",
       "bible": "Biblia Sagrada",
       "bible_clear": "Limpiar Texto",
       "bible_format": "Formato",

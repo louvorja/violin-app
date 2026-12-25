@@ -10,7 +10,6 @@
           v-if="item.tipo === LiturgyItemTypeEnum.BLOCO"
           class="rl-bloco"
           :style="{ '--cat-color': item.cor || 'primary' }"
-          @click="executeLiturgyItem(item)"
         >
           <span class="rl-bloco-line" />
           <span class="rl-bloco-text">
@@ -64,7 +63,8 @@ import { LjButton, LjIcon } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ref, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
-import type { LiturgyItem } from "@/types/Liturgy";
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isCultoBloco } from "@/types/Worship";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import Liturgy from "@/helpers/Liturgy";
 import { apiFetch, postApi } from "@/helpers/ApiClient";
@@ -83,6 +83,37 @@ const { t } = useI18n();
 const liturgy = Liturgy;
 const liturgyItems = ref<LiturgyItem[]>([]);
 
+/** A API devolve o array misto (blocos objetos + soltos) ou o formato antigo plano. */
+function normalizeApiItems(raw: unknown): LiturgyItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LiturgyItem[] = [];
+  for (const entry of raw as LiturgyEntry[]) {
+    if (!entry || typeof entry !== "object") continue;
+    if (isCultoBloco<LiturgyItem>(entry)) {
+      out.push({
+        id: entry.id,
+        tipo: LiturgyItemTypeEnum.BLOCO,
+        subtipo: "",
+        musica: -1,
+        item: entry.label,
+        subitem: "",
+        cor: entry.cor || "#00004F",
+        duration: 0,
+        dir: "",
+        dir_info: "E",
+        url: "",
+        escolha: false,
+        has_instrumental_music: false,
+        ...(entry.time ? { time: entry.time } : {}),
+      } as LiturgyItem);
+      out.push(...entry.items);
+    } else {
+      out.push(entry);
+    }
+  }
+  return out;
+}
+
 /**
  * O dia da lista que está na tela — a rota GET devolve `day` (hoje, ou o dia
  * ativo quando hoje está vazio) e o execute devolve para o renderer achar o
@@ -94,8 +125,8 @@ async function fetchLiturgy(): Promise<void> {
   try {
     const res = await apiFetch(`/api/liturgy?token=${props.token}`);
     if (res.ok) {
-      const data = (await res.json()) as { items?: LiturgyItem[]; day?: number };
-      liturgyItems.value = data.items || [];
+      const data = (await res.json()) as { items?: unknown; day?: number };
+      liturgyItems.value = normalizeApiItems(data.items);
       liturgyDay.value = Number.isInteger(data.day) ? (data.day ?? null) : null;
     }
   } catch (e) {

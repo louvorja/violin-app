@@ -2,285 +2,227 @@ import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { newItem } from "@/modules/liturgy/item";
 import type { ProgramItem } from "@/types/Presentation";
-import { buildProgramItem, buildProgramItemWithFill, type ItemDraft } from "../itemForm";
-
+import { buildProgramItemFromForm, validateProgramForm } from "../itemForm";
 const T = LiturgyItemTypeEnum;
+import type { LiturgyItem } from "@/types/Liturgy";
+import { DEFAULT_FORM } from "@/modules/liturgy/composables/useLiturgyItems";
 
 let n = 0;
 const id = () => `novo-${++n}`;
-
-const draft = (patch: Partial<ItemDraft> = {}): ItemDraft => ({
-  kind: "file",
-  title: "",
-  subtitle: "",
-  plannedMinutes: 3,
-  fill: false,
-  music: null,
-  musicMode: "ask",
-  bible: null,
-  filePath: "",
-  url: "",
-  folderPath: null,
-  folderLabel: "",
-  noteText: "",
+const tr = (key: string) => key;
+const formOf = (patch: Partial<LiturgyItem> = {}): LiturgyItem => ({
+  ...DEFAULT_FORM(),
+  item: "Item",
   ...patch,
 });
 
-const fileBase = (): ProgramItem => ({
-  id: "p1",
-  kind: "image",
-  title: "Foto",
-  plannedMinutes: 2,
-  liturgyItem: newItem(T.ARQUIVO, {
-    id: "l1",
-    dir: "/fotos/foto.jpg",
-    item: "Foto",
-    cor: "#112233",
-    linked_overlay_id: "overlay-1",
-    ref_id: "arquivo-da-biblioteca",
-  }),
-});
-
-describe("diálogo do item: montagem", () => {
-  it("trocar o arquivo de uma imagem mantém cor, overlay e deriva o tipo pela extensão", () => {
-    const result = buildProgramItem(
-      fileBase(),
-      draft({ kind: "file", filePath: "/midia/novo.mp4", title: "Novo vídeo" }),
-      id
-    );
-
-    expect(result).toMatchObject({ id: "p1", kind: "video", title: "Novo vídeo" });
-    const liturgyItem = (result as ProgramItem).liturgyItem!;
-    expect(liturgyItem).toMatchObject({
-      id: "l1",
+describe("WorshipItemDialog → ProgramItem", () => {
+  it("preserva cor, overlay e ref_id do item de origem ao editar arquivo", () => {
+    const base: ProgramItem = {
+      id: "p1",
+      kind: "video",
+      title: "Vídeo",
+      plannedMinutes: 2,
+      liturgyItem: newItem(T.ARQUIVO, {
+        id: "l1",
+        dir: "/midia/antigo.mp4",
+        item: "Vídeo",
+        cor: "#112233",
+        linked_overlay_id: "overlay-1",
+        ref_id: "arquivo-lib",
+      }),
+    };
+    const form = formOf({
+      id: "p1",
       tipo: T.ARQUIVO,
+      item: "Novo vídeo",
       dir: "/midia/novo.mp4",
+      duration: 3,
       cor: "#112233",
       linked_overlay_id: "overlay-1",
+      ref_id: "arquivo-lib",
     });
-    // O caminho mudou: o vínculo com o arquivo antigo da biblioteca não vale mais.
-    expect(liturgyItem.ref_id).toBeUndefined();
-  });
-
-  it("manter o mesmo arquivo preserva o vínculo com a biblioteca", () => {
-    const result = buildProgramItem(
-      fileBase(),
-      draft({ kind: "file", filePath: "/fotos/foto.jpg", title: "Foto nova" }),
-      id
-    );
-    expect((result as ProgramItem).liturgyItem?.ref_id).toBe("arquivo-da-biblioteca");
-  });
-
-  it("editar a Bíblia preserva cor, overlay e campos do item de origem", () => {
-    const passage = {
-      reference: "João 3:16",
-      text: "Porque Deus amou…",
-      book_id: 43,
-      chapter: 3,
-      verses: [16],
-      version_id: 1,
-    };
-    const base: ProgramItem = {
-      id: "p2",
-      kind: "bible",
-      title: "Leitura",
-      plannedMinutes: 2,
-      bible: { ...passage, reference: "João 3:15", verses: [15] },
-      liturgyItem: newItem(T.BIBLIA, {
-        id: "l2",
-        item: "Leitura",
-        cor: "#445566",
-        linked_overlay_id: "overlay-2",
-        ref_id: "origem",
-      }),
-    };
-
-    const result = buildProgramItem(
-      base,
-      draft({ kind: "bible", title: "Nova leitura", bible: passage }),
-      id
-    ) as ProgramItem;
-
-    expect(result).toMatchObject({ id: "p2", kind: "bible", title: "Nova leitura", bible: passage });
-    expect(result.liturgyItem).toMatchObject({
-      id: "l2",
-      tipo: T.BIBLIA,
-      item: "Nova leitura",
-      subitem: "João 3:16",
-      cor: "#445566",
-      linked_overlay_id: "overlay-2",
-      ref_id: "origem",
-      bible: passage,
+    const result = buildProgramItemFromForm(base, form, {}, id, tr);
+    expect(result).toMatchObject({
+      id: "p1",
+      kind: "video",
+      title: "Novo vídeo",
+      plannedMinutes: 3,
+      liturgyItem: {
+        id: "l1",
+        tipo: T.ARQUIVO,
+        dir: "/midia/novo.mp4",
+        cor: "#112233",
+        linked_overlay_id: "overlay-1",
+        ref_id: "arquivo-lib",
+      },
     });
   });
 
-  it("editar vídeo on-line preserva o item de liturgia e atualiza a URL", () => {
-    const base: ProgramItem = {
-      id: "p3",
-      kind: "online_video",
-      title: "Vídeo",
-      plannedMinutes: 4,
-      liturgyItem: newItem(T.VIDEO_ONLINE, {
-        id: "l3",
-        url: "https://youtu.be/antigo",
-        item: "Vídeo",
-        cor: "#223344",
-        linked_overlay_id: "overlay-3",
-      }),
-    };
-
-    const result = buildProgramItem(
-      base,
-      draft({ kind: "online_video", title: "Novo", url: "https://youtu.be/novo" }),
-      id
-    ) as ProgramItem;
-
-    expect(result.liturgyItem).toMatchObject({
-      id: "l3",
-      tipo: T.VIDEO_ONLINE,
-      url: "https://youtu.be/novo",
-      item: "Novo",
-      cor: "#223344",
-      linked_overlay_id: "overlay-3",
+  it("música para escolher depois mantém escolha e não exige música", () => {
+    const form = formOf({
+      tipo: T.MUSICA,
+      item: "Música do momento",
+      escolha: true,
+      musica: -1,
+      subtipo: "escolha",
     });
-  });
-
-  it("editar anotação preserva cor e overlay e atualiza o texto", () => {
-    const base: ProgramItem = {
-      id: "p4",
-      kind: "note",
-      title: "Aviso",
-      plannedMinutes: 1,
-      notes: "Antigo",
-      liturgyItem: newItem(T.ANOTACAO, {
-        id: "l4",
-        item: "Aviso",
-        subitem: "Antigo",
-        cor: "#334455",
-        linked_overlay_id: "overlay-4",
-      }),
-    };
-
-    const result = buildProgramItem(
-      base,
-      draft({ kind: "note", title: "Recado", noteText: "Novo texto" }),
-      id
-    ) as ProgramItem;
-
-    expect(result).toMatchObject({ notes: "Novo texto" });
-    expect(result.liturgyItem).toMatchObject({
-      id: "l4",
-      tipo: T.ANOTACAO,
-      item: "Recado",
-      subitem: "Novo texto",
-      cor: "#334455",
-      linked_overlay_id: "overlay-4",
-    });
-  });
-
-  it("trocar a música não deixa o ref_id da música personalizada anterior", () => {
-    const base: ProgramItem = {
-      id: "p5",
+    expect(validateProgramForm(form, tr)).toEqual({});
+    const item = buildProgramItemFromForm(null, form, {}, id, tr);
+    expect(item).toMatchObject({
       kind: "music",
-      title: "Personalizada",
-      plannedMinutes: 4,
-      liturgyItem: newItem(T.MUSICA, {
-        id: "l5",
-        item: "Personalizada",
-        id_music: -2,
-        musica: -2,
-        ref_id: "custom-1",
-        cor: "#554433",
-      }),
-    };
-
-    const result = buildProgramItem(
-      base,
-      draft({
-        kind: "music",
-        title: "Hino",
-        music: { id_music: 7, name: "Hino", has_instrumental_music: true },
-        musicMode: "pb",
-      }),
-      id
-    ) as ProgramItem;
-
-    expect(result.liturgyItem).toMatchObject({
-      id_music: 7,
-      subtipo: "pb",
-      cor: "#554433",
-      escolha: false,
+      liturgyItem: { tipo: T.MUSICA, escolha: true, subtipo: "escolha" },
     });
-    expect(result.liturgyItem?.ref_id).toBeUndefined();
   });
 
-  it("tipo que o diálogo não cria mantém filhos, notas e o item de liturgia", () => {
+  it("valida Bíblia sem trecho e arquivo sem caminho", () => {
+    expect(validateProgramForm(formOf({ tipo: T.BIBLIA }), tr).bible).toBe("dialog.choose_verse");
+    expect(validateProgramForm(formOf({ tipo: T.ARQUIVO, dir: "" }), tr).dir).toBe(
+      "dialog.missing_file"
+    );
+  });
+
+  it("valida categoria de agendado e música sem seleção (incluindo o sentinela -1)", () => {
+    expect(
+      validateProgramForm(formOf({ tipo: T.ITENS_AGENDADOS, item: "", id: "" }), tr).ref_id
+    ).toBe("dialog.choose_scheduled");
+    expect(
+      validateProgramForm(formOf({ tipo: T.ITENS_AGENDADOS, item: "", ref_id: "cat" }), tr)
+    ).toEqual({});
+    expect(
+      validateProgramForm(
+        formOf({ tipo: T.MUSICA, item: "Música", escolha: false, musica: -1 }),
+        tr
+      ).item
+    ).toBe("dialog.missing_music");
+    expect(
+      validateProgramForm(
+        formOf({ tipo: T.MUSICA, item: "Música", escolha: false, musica: -2 }),
+        tr
+      )
+    ).toEqual({});
+  });
+
+  it("valida URL de vídeo on-line e limpa metadados antigos ao escolher música depois", () => {
+    expect(validateProgramForm(formOf({ tipo: T.VIDEO_ONLINE, url: "" }), tr).url).toBe(
+      "dialog.missing_url"
+    );
+    expect(
+      validateProgramForm(formOf({ tipo: T.VIDEO_ONLINE, url: "https://youtu.be/abc" }), tr)
+    ).toEqual({});
+    const result = buildProgramItemFromForm(
+      null,
+      formOf({
+        tipo: T.MUSICA,
+        item: "Música",
+        escolha: true,
+        musica: -1,
+        id_music: 7,
+        ref_id: "custom-old",
+        checked: "antigo",
+      }),
+      {},
+      id,
+      tr
+    );
+    expect(result.liturgyItem?.id_music).toBeUndefined();
+    expect(result.liturgyItem?.ref_id).toBeUndefined();
+    expect(result.liturgyItem?.checked).toBeUndefined();
+  });
+
+  it("item solto guarda hora manual; item de bloco não guarda hora", () => {
+    const loose = buildProgramItemFromForm(
+      null,
+      formOf({ tipo: T.ANOTACAO, item: "Aviso", time: "09:10", time_mode: "manual", blocoId: "" }),
+      {},
+      id,
+      tr
+    );
+    expect(loose).toMatchObject({ time: "09:10", time_mode: "manual" });
+    const child = buildProgramItemFromForm(
+      null,
+      formOf({
+        tipo: T.ANOTACAO,
+        item: "Aviso",
+        time: "09:10",
+        time_mode: "manual",
+        blocoId: "b1",
+      }),
+      {},
+      id,
+      tr
+    );
+    expect(child.time).toBeUndefined();
+    expect(child.time_mode).toBeUndefined();
+  });
+
+  it("momento e pasta continuam tipos do programa, sem liturgyItem", () => {
+    const moment = buildProgramItemFromForm(
+      {
+        id: "m",
+        kind: "moment",
+        title: "M",
+        plannedMinutes: 2,
+        children: [{ id: "c", title: "F", kind: "image", path: "/a.jpg" }],
+      },
+      formOf({ tipo: "moment" as LiturgyItem["tipo"], item: "Momento" }),
+      { children: [{ id: "c", title: "F", kind: "image", path: "/a.jpg" }] },
+      id,
+      tr
+    );
+    expect(moment).toMatchObject({ kind: "moment", title: "Momento" });
+    expect(moment.liturgyItem).toBeUndefined();
+    expect(moment.children).toHaveLength(1);
+
+    const folder = buildProgramItemFromForm(
+      null,
+      formOf({ tipo: "folder" as LiturgyItem["tipo"], item: "", dir: "/series/serie" }),
+      {},
+      id,
+      tr
+    );
+    expect(folder).toMatchObject({ kind: "folder", title: "serie", folder: "/series/serie" });
+    expect(folder.liturgyItem).toBeUndefined();
+  });
+
+  it("fill fica marcado no item e filhos de anúncios sincronizam anuncios_ids", () => {
+    const form = formOf({
+      tipo: T.ANUNCIOS,
+      item: "Anúncios",
+      anuncios_ids: ["an1", "an2"],
+    });
     const base: ProgramItem = {
-      id: "p6",
+      id: "n",
       kind: "announcements",
       title: "Anúncios",
-      subtitle: "Antigo",
-      plannedMinutes: 5,
-      children: [{ id: "c1", title: "Aviso", kind: "image", ref: "an1" }],
-      liturgyItem: newItem(T.ANUNCIOS, {
-        id: "l6",
-        item: "Anúncios",
-        anuncios_ids: ["an1"],
-        cor: "#665544",
-        linked_overlay_id: "overlay-6",
-      }),
+      plannedMinutes: 4,
+      liturgyItem: newItem(T.ANUNCIOS, { id: "l", item: "Anúncios", anuncios_ids: ["an1", "an2"] }),
+      children: [
+        { id: "c2", title: "B", kind: "image", ref: "an2" },
+        { id: "c1", title: "A", kind: "image", ref: "an1" },
+      ],
     };
-
-    const result = buildProgramItem(
-      base,
-      draft({ kind: "announcements", title: "Avisos", subtitle: "Responsável", plannedMinutes: 6 }),
-      id
-    ) as ProgramItem;
-
-    expect(result).toMatchObject({
-      title: "Avisos",
-      subtitle: "Responsável",
-      plannedMinutes: 6,
-      children: base.children,
-    });
-    expect(result.liturgyItem).toMatchObject({
-      id: "l6",
-      item: "Avisos",
-      subitem: "Responsável",
-      anuncios_ids: ["an1"],
-      cor: "#665544",
-      linked_overlay_id: "overlay-6",
-    });
+    const result = buildProgramItemFromForm(base, form, { fill: true }, id, tr);
+    expect(result.fill).toBe(true);
+    expect(result.liturgyItem?.anuncios_ids).toEqual(["an2", "an1"]);
   });
 
-  it("marca de toda semana: com conteúdo guarda a marca; sem conteúdo vira pendência", () => {
-    const filled = buildProgramItemWithFill(
-      null,
-      draft({
-        kind: "music",
-        title: "Hino 1",
-        fill: true,
-        music: { id_music: 7, name: "Hino 1", has_instrumental_music: false },
-        musicMode: "sung",
-      }),
-      id
-    ) as ProgramItem;
-    expect(filled.fill).toBe(true);
-    expect(filled.liturgyItem?.id_music).toBe(7);
-
-    const pending = buildProgramItemWithFill(
-      null,
-      draft({ kind: "file", title: "Foto da semana", fill: true }),
-      id
-    ) as ProgramItem;
-    expect(pending).toMatchObject({ kind: "file", title: "Foto da semana", fill: true });
-    expect(pending.liturgyItem).toBeUndefined();
-
-    const notFill = buildProgramItemWithFill(
-      fileBase(),
-      draft({ kind: "file", filePath: "/fotos/foto.jpg", fill: false }),
-      id
-    ) as ProgramItem;
-    expect(notFill.fill).toBeUndefined();
+  it("mantém subtítulo e ref_id da música quando o catálogo não está disponível", () => {
+    const form = formOf({
+      tipo: T.MUSICA,
+      item: "Minha canção",
+      subitem: "Música Minha canção",
+      musica: -2,
+      id_music: -2,
+      ref_id: "custom-uuid",
+      escolha: false,
+    });
+    const item = buildProgramItemFromForm(null, form, {}, id, tr);
+    expect(item.liturgyItem).toMatchObject({
+      tipo: T.MUSICA,
+      subitem: "Música Minha canção",
+      ref_id: "custom-uuid",
+      id_music: -2,
+    });
   });
 });

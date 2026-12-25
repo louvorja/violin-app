@@ -1,5 +1,6 @@
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { ProgramItem, ProgramModel, ProgramSession } from "@/types/Presentation";
+import { isCultoBloco } from "@/types/Worship";
+import type { ProgramEntry, ProgramItem, ProgramModel } from "@/types/Presentation";
 
 /**
  * Modelo de culto: a estrutura de um programa sem data. Um programa vira
@@ -29,8 +30,13 @@ export function isPending(item: ProgramItem): boolean {
   return !hasContent(item) && (!!item.fill || isChooseLaterMusic(item));
 }
 
-export function pendingItems(doc: { sessions: ProgramSession[] }): ProgramItem[] {
-  return doc.sessions.flatMap((s) => s.items).filter(isPending);
+export function pendingItems(doc: { entries: ProgramEntry[] }): ProgramItem[] {
+  const out: ProgramItem[] = [];
+  for (const entry of doc.entries) {
+    if (isCultoBloco<ProgramItem>(entry)) out.push(...entry.items.filter(isPending));
+    else if (isPending(entry)) out.push(entry);
+  }
+  return out;
 }
 
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -79,7 +85,7 @@ export function slugOf(name: string): string {
 }
 
 export function modelFromProgram(
-  program: { plannedStart: string; sessions: ProgramSession[] },
+  program: { plannedStart: string; entries: ProgramEntry[] },
   name: string,
   now = new Date()
 ): ProgramModel {
@@ -87,26 +93,42 @@ export function modelFromProgram(
     id: slugOf(name),
     name: name.trim(),
     plannedStart: program.plannedStart,
-    sessions: clone(program.sessions).map((s) => ({
-      ...s,
-      items: s.items.map(templateItem),
-    })),
+    entries: clone(program.entries).map((entry) =>
+      isCultoBloco<ProgramItem>(entry)
+        ? { ...entry, items: entry.items.map(templateItem) }
+        : templateItem(entry)
+    ),
     updatedAt: now.toISOString(),
   };
 }
 
-/** As sessões do programa novo, com ids próprios: dois programas do mesmo modelo não se cruzam. */
-export function sessionsFromModel(model: ProgramModel, newId: () => string): ProgramSession[] {
-  return clone(model.sessions).map((s) => ({
-    ...s,
+function itemFromModel(item: ProgramItem, newId: () => string): ProgramItem {
+  const normalized = normalizeModelItem(item);
+  const empty = templateItem(normalized);
+  if (empty !== normalized) return { ...empty, id: newId() };
+  return {
+    ...normalized,
     id: newId(),
-    items: s.items.map((i) => ({
-      ...templateItem(i),
-      id: newId(),
-      ...(i.children && !i.fill
-        ? { children: i.children.map((c) => ({ ...c, id: newId() })) }
-        : {}),
-      ...(i.liturgyItem && !i.fill ? { liturgyItem: { ...i.liturgyItem, id: newId() } } : {}),
-    })),
-  }));
+    ...(normalized.children
+      ? { children: normalized.children.map((c) => ({ ...c, id: newId() })) }
+      : {}),
+    ...(normalized.liturgyItem ? { liturgyItem: { ...normalized.liturgyItem, id: newId() } } : {}),
+  };
+}
+
+function normalizeModelItem(item: ProgramItem): ProgramItem {
+  return { ...item, id: item.id || crypto.randomUUID?.() || "" };
+}
+
+/** As entradas do programa novo, com ids próprios: dois programas do mesmo modelo não se cruzam. */
+export function entriesFromModel(model: ProgramModel, newId: () => string): ProgramEntry[] {
+  return clone(model.entries).map((entry) =>
+    isCultoBloco<ProgramItem>(entry)
+      ? {
+          ...entry,
+          id: newId(),
+          items: entry.items.map((item) => itemFromModel(item, newId)),
+        }
+      : itemFromModel(entry, newId)
+  );
 }

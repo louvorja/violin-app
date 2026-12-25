@@ -7,7 +7,7 @@
       "start": "Iniciar",
       "stop": "Detener presentación",
       "clear": "Limpiar pantalla",
-      "new_session": "Nueva sesión",
+      "new_block": "Nuevo bloque",
       "new_item": "Nuevo ítem",
       "import_liturgy": "Importar liturgia",
       "save_program": "Guardar programa",
@@ -46,7 +46,7 @@
     "early": "−{minutes}m adelantado",
     "on_time": "a tiempo",
     "live_started": "ítem en vivo empezó {time}",
-    "sessions_count": "{n} sesión | {n} sesiones",
+    "blocks_count": "{n} bloque | {n} bloques",
     "items_count": "{n} ítem | {n} ítems",
     "done": "Concluido",
     "mark_done": "Marcar como concluido",
@@ -58,13 +58,13 @@
     "expand": "Mostrar subítems",
     "collapse": "Ocultar subítems",
     "edit_item": "Editar ítem",
-    "edit_session": "Editar sesión",
-    "default_session": "General",
+    "edit_block": "Editar bloque",
+    "default_block": "General",
     "save_default_name": "Programa {date}",
     "queued": "EN COLA",
-    "expand_session": "Mostrar los ítems de la sesión",
-    "collapse_session": "Contraer la sesión",
-    "session_done": "{done}/{total} hechos"
+    "expand_block": "Mostrar los ítems del bloque",
+    "collapse_block": "Contraer el bloque",
+    "block_done": "{done}/{total} hechos"
   },
   "kinds": {
     "music": "Música",
@@ -100,7 +100,7 @@
     "subtitle": "Subtítulo",
     "note_text": "Texto de la anotación",
     "duration": "Duración (min)",
-    "session": "Sesión",
+    "block": "Bloque",
     "missing_music": "Elija la música.",
     "missing_verse": "Elija el versículo.",
     "missing_file": "Elija el archivo.",
@@ -114,10 +114,11 @@
     "missing_folder": "Elige una carpeta.",
     "fill": "Cambia cada semana (queda vacío en el modelo y para elegir en el programa)"
   },
-  "session_dialog": {
-    "new_title": "Nueva sesión",
-    "edit_title": "Editar sesión",
-    "label": "Nombre de la sesión"
+  "block_dialog": {
+    "new_title": "Nuevo bloque",
+    "edit_title": "Editar bloque",
+    "label": "Nombre del bloque",
+    "color": "Color"
   },
   "settings_dialog": {
     "title": "Hora de inicio y carpeta de la iglesia",
@@ -127,9 +128,9 @@
   "alerts": {
     "remove_item_title": "Eliminar ítem",
     "remove_item": "¿Eliminar este ítem del programa?",
-    "remove_session_title": "Eliminar sesión",
-    "remove_session": "¿Eliminar esta sesión?",
-    "remove_session_items": "¿Eliminar esta sesión y todos sus ítems?",
+    "remove_block_title": "Eliminar bloque",
+    "remove_block": "¿Eliminar este bloque?",
+    "remove_block_items": "¿Eliminar este bloque? Los ítems siguen en el programa, sin bloque.",
     "import_title": "Importar liturgia",
     "import_day_name": "Liturgia de hoy (actual)",
     "imported": "Liturgia \"{name}\" importada ({n} ítems).",
@@ -262,6 +263,7 @@
     "images": "Imágenes",
     "documents": "Documentos",
     "no_results": "Ningún archivo de este tipo.",
+    "no_search_results": "No se encontraron archivos.",
     "media_type_filter": "Tipo de archivo",
     "media_library_section": "Biblioteca de medios",
     "media_library_all": "Todas",
@@ -305,7 +307,6 @@
     "remove_from_return": "Quitar del retorno",
     "play_muted": "Reproducir sin audio",
     "media": "Medios",
-    "media_library": "Biblioteca",
     "audio": "Audio",
     "opened_by_program": "Abierta por el programa:",
     "close_program_folder": "Cerrar la franja del programa",

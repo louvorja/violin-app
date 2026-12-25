@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProgramSession } from "@/types/Presentation";
+import type { ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
 import { allPaths, fromPortable, isInside, mapPaths, toPortable } from "../portable";
 
 const MAC = "/Users/operador/Library/CloudStorage/OneDrive-Pessoal/Igreja";
@@ -34,9 +34,10 @@ describe("caminhos portáveis", () => {
     expect(fromPortable("igreja:", MAC)).toBe(MAC);
   });
 
-  it("converte pasta, arquivo e filhos de momento do programa", () => {
-    const sessions: ProgramSession[] = [
+  it("converte pasta, arquivo e filhos de momento do programa (blocos e soltos)", () => {
+    const entries: ProgramEntry[] = [
       {
+        kind: "block",
         id: "s",
         label: "Culto",
         items: [
@@ -71,15 +72,26 @@ describe("caminhos portáveis", () => {
           { id: "d", kind: "note", title: "Oração", plannedMinutes: 1 },
         ],
       },
+      {
+        id: "e",
+        kind: "file",
+        title: "Solto",
+        plannedMinutes: 1,
+        liturgyItem: { id: "y", tipo: 6, dir: `${MAC}/Sábado/solto.png`, item: "Solto" } as never,
+      },
     ];
-    const portable = mapPaths({ sessions }, (p) => toPortable(p, MAC));
+    const doc = { entries };
+    const portable = mapPaths(doc, (p) => toPortable(p, MAC));
     expect(allPaths(portable)).toEqual([
       "igreja:Sábado/Anúncios",
       "igreja:Sábado/relogio.mp4",
       "igreja:Sábado/Momento Família/f.jpg",
+      "igreja:Sábado/solto.png",
     ]);
-    expect(portable.sessions[0].items[3]).toEqual(sessions[0].items[3]);
+    const first = portable.entries[0] as ProgramBlock;
+    const original = entries[0] as ProgramBlock;
+    expect(first.items[3]).toEqual((original.items[3] as ProgramItem) as never);
     const back = mapPaths(portable, (p) => fromPortable(p, MAC));
-    expect(back).toEqual({ sessions });
+    expect(back).toEqual({ entries });
   });
 });

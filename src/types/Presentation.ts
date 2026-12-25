@@ -1,4 +1,5 @@
 import type { LiturgyItem, LiturgyItemKind } from "@/types/Liturgy";
+import type { CultoBloco, CultoEntry } from "@/types/Worship";
 import type { BiblePassage } from "@/types/Bible";
 
 /**
@@ -57,17 +58,8 @@ export interface ProgramItem {
   fill?: boolean;
 }
 
-export interface ProgramSession {
-  id: string;
-  label: string;
-  items: ProgramItem[];
-  /**
-   * Âncora manual de início da sessão (`HH:MM`), equivalente ao horário do
-   * bloco da liturgia. Sem ela a sessão começa onde a anterior terminou.
-   */
-  time?: string;
-  time_mode?: "manual" | "auto";
-}
+export type ProgramBlock = CultoBloco<ProgramItem>;
+export type ProgramEntry = CultoEntry<ProgramItem>;
 
 /** Um documento por data, na coleção `presentation_mode.programs`. */
 export interface Program {
@@ -76,7 +68,7 @@ export interface Program {
   date: string;
   /** Início planejado, `HH:MM`. */
   plannedStart: string;
-  sessions: ProgramSession[];
+  entries: ProgramEntry[];
   createdAt: string;
   updatedAt: string;
 }
@@ -90,6 +82,6 @@ export interface ProgramModel {
   id: string;
   name: string;
   plannedStart: string;
-  sessions: ProgramSession[];
+  entries: ProgramEntry[];
   updatedAt: string;
 }

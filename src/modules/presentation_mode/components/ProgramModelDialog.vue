@@ -38,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import { flattenItems } from "../program/time";
 import { computed, ref, watch } from "vue";
 import { LjButton, LjDialog, LjField, LjInput, LjSelect } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
@@ -102,13 +103,11 @@ const chosen = computed(() => models.value.find((m) => m.id === modelId.value) ?
 const summary = computed(() => {
   const m = chosen.value;
   if (!m) return tm("models.blank_hint");
-  const items = m.sessions.reduce((n, s) => n + s.items.length, 0);
+  const items = flattenItems(m).length;
   return tm("models.summary", { items, pending: pendingItems(m).length });
 });
 
-const fillCount = computed(
-  () => program.program.value.sessions.flatMap((s) => s.items).filter((i) => i.fill).length
-);
+const fillCount = computed(() => flattenItems(program.program.value).filter((i) => i.fill).length);
 
 const overwriteHint = computed(() => {
   const existing = models.value.find((m) => m.id === slugOf(name.value));
@@ -137,7 +136,7 @@ async function submit(): Promise<void> {
     const model = modelFromProgram(program.program.value, name.value);
     if (await save(model)) {
       $snackbar.success(tm("models.saved", { name: model.name }));
-      Telemetry.track("presentation_model_saved", { items: model.sessions.length });
+      Telemetry.track("presentation_model_saved", { items: flattenItems(model).length });
       open.value = false;
     } else {
       $snackbar.error(tm("models.save_failed"));
@@ -147,9 +146,9 @@ async function submit(): Promise<void> {
   const model = chosen.value;
   open.value = false;
   await program.setDate(date.value);
-  if (program.program.value.sessions.some((s) => s.items.length) && !(await askReplace())) return;
+  if (flattenItems(program.program.value).length && !(await askReplace())) return;
   if (model) program.applyModel(model);
-  else program.setSessions([]);
+  else program.setEntries([]);
   Telemetry.track("presentation_program_from_model", { blank: !model });
 }
 </script>

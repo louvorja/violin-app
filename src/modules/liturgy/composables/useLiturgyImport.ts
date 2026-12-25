@@ -23,7 +23,7 @@ import $idb from "@/helpers/IndexedDB";
 import $alert, { escapeHtml } from "@/helpers/Alert";
 import $snackbar from "@/helpers/Snackbar";
 import Telemetry from "@/helpers/Telemetry";
-import type { LiturgyItem } from "@/types/Liturgy";
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
 import type { LiturgyLibraryItem } from "@/types/LiturgyLibrary";
 
 type Library = Pick<
@@ -106,7 +106,7 @@ function bindingDay(raw: unknown): number | null {
 interface Parsed {
   name: string;
   color?: string;
-  items: LiturgyItem[];
+  items: LiturgyEntry[];
   files: PackageEntry[];
   /** Fecha o ZIP aberto; chamado depois de instalar (ou ao cancelar). */
   close?: () => Promise<void>;

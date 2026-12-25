@@ -3,7 +3,7 @@ import { flushPromises, shallowMount, type VueWrapper } from "@vue/test-utils";
 import { reactive } from "vue";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { LiturgyItem } from "@/types/Liturgy";
-import LiturgyItemForm from "../LiturgyItemForm.vue";
+import LiturgyItemForm from "../WorshipItemDialog.vue";
 
 vi.mock("@/modules/liturgy/i18n", () => ({
   useLiturgyI18n: () => ({ t: (key: string) => key }),

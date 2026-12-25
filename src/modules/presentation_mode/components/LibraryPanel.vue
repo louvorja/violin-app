@@ -100,16 +100,6 @@
       @stop="emit('stop')"
       @show-on-return="(t: Playable | null) => emit('show-on-return', t)"
     />
-    <LibraryNativeMedia
-      v-else-if="tab === 'media_library'"
-      :live-path="livePath"
-      :return-path="returnPath"
-      v-bind="relay"
-      @stop="emit('stop')"
-      @show-on-return="
-        (e: LibraryEntry | null) => emit('show-on-return', e && { type: 'file', entry: e })
-      "
-    />
     <LibraryBible v-else-if="tab === 'bible'" :live="liveBible" v-bind="relay" />
     <LibraryBackgroundSound v-else-if="tab === 'background_sound'" @add="relay.onAdd" />
     <LibraryBackgroundProjection v-else-if="tab === 'background_projection'" @add="relay.onAdd" />
@@ -139,7 +129,6 @@ const TABS = [
   { id: "files", label: "library.files", icon: ICONS.UI.FOLDER_OPEN },
   { id: "media", label: "library.media", icon: ICONS.MEDIA.IMAGE_MULTIPLE },
   { id: "online_videos", label: "library.online_videos", icon: ICONS.MEDIA.YOUTUBE },
-  { id: "media_library", label: "library.media_library", icon: ICONS.MODULES.MEDIA_LIBRARY },
   { id: "audio", label: "library.audio", icon: ICONS.MEDIA.AUDIO_VIDEO },
   {
     id: "background_sound",
@@ -171,7 +160,6 @@ import LibraryBackgroundProjection from "./LibraryBackgroundProjection.vue";
 import LibraryOverlays from "./LibraryOverlays.vue";
 import LibraryMedia from "./LibraryMedia.vue";
 import LibraryOnlineVideos from "./LibraryOnlineVideos.vue";
-import LibraryNativeMedia from "./LibraryNativeMedia.vue";
 import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
 import type { Playable, PlayOptions } from "../program/playable";
 import { LjButton, LjIcon } from "@/components/ui";

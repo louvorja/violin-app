@@ -175,7 +175,7 @@
       </header>
 
       <div class="pm-ovl__body">
-        <div v-if="selection.kind === 'none'" class="pm-ovl__blank">
+        <div v-if="selection.kind === 'none' && !query" class="pm-ovl__blank">
           <button
             type="button"
             class="pm-ovl__welcome"
@@ -233,6 +233,7 @@
               class="pm-ovl__video"
               :data-testid="`pm-ovl-card-${card.videoId}`"
               @click="onVideoClick($event, card)"
+              @dblclick="onVideoDblClick($event, card)"
             >
               <OnlineVideoCard
                 :entity="card.entity"
@@ -250,6 +251,7 @@
                   :aria-label="tm('library.play')"
                   :data-testid="`pm-ovl-play-${card.videoId}`"
                   @click.stop="play(card)"
+                  @dblclick.stop
                   @keydown.stop
                 />
                 <LjButton
@@ -261,6 +263,7 @@
                   :aria-label="tm('library.add_to_program')"
                   :data-testid="`pm-ovl-add-${card.videoId}`"
                   @click.stop="add(card)"
+                  @dblclick.stop
                   @keydown.stop
                 />
               </div>
@@ -505,6 +508,14 @@ const sourceVideos = computed<VideoCardEntry[]>(() => {
         .videosOfCategory(selection.value.categoryId)
         .map(customVideoCard)
         .filter((card): card is VideoCardEntry => card !== null);
+    case "none":
+      // Busca inicial (sem categoria escolhida): procura nos dois grupos.
+      return [
+        ...catalog.allVideos.value.map(catalogVideoCard),
+        ...custom.videos.value
+          .map(customVideoCard)
+          .filter((card): card is VideoCardEntry => card !== null),
+      ];
     default:
       return [];
   }
@@ -532,14 +543,20 @@ const contentTitle = computed(() => {
 });
 
 const contentSubtitle = computed(() => {
-  if (selection.value.kind === "none") return tm("library.online_pick_header");
+  if (selection.value.kind === "none" && !query.value) return tm("library.online_pick_header");
   return showPlaylists.value
     ? tm("library.online_playlists_count", { n: playlistRows.value.length })
     : tm("library.online_video_count", { n: videoCards.value.length });
 });
 
 const contentLoading = computed(() => {
-  if (selection.value.kind === "none") return false;
+  if (selection.value.kind === "none") {
+    if (!query.value) return false;
+    return (
+      (catalog.loading.value && !catalog.loaded.value) ||
+      (custom.loading.value && !custom.loaded.value)
+    );
+  }
   if (isCustomSelection.value) return custom.loading.value && !custom.loaded.value;
   return catalog.loading.value && !catalog.loaded.value;
 });
@@ -563,7 +580,7 @@ const contentError = computed(() => {
 });
 
 const countLabel = computed(() => {
-  if (selection.value.kind === "none") return tm("library.online_pick_footer");
+  if (selection.value.kind === "none" && !query.value) return tm("library.online_pick_footer");
   return showPlaylists.value
     ? tm("library.online_playlists_count", { n: playlistRows.value.length })
     : tm("library.online_video_count", { n: videoCards.value.length });
@@ -682,10 +699,19 @@ function preview(card: VideoCardEntry): void {
 }
 
 /** Clique nos controles de download do card não deve abrir a prévia. */
-function onVideoClick(event: MouseEvent, card: VideoCardEntry): void {
+function isDownloadControl(event: MouseEvent): boolean {
   const target = event.target as Element | null;
-  if (target?.closest(".ov-card-download, .ov-card-download-badge")) return;
+  return !!target?.closest(".ov-card-download, .ov-card-download-badge");
+}
+
+function onVideoClick(event: MouseEvent, card: VideoCardEntry): void {
+  if (isDownloadControl(event)) return;
   preview(card);
+}
+
+function onVideoDblClick(event: MouseEvent, card: VideoCardEntry): void {
+  if (isDownloadControl(event)) return;
+  play(card);
 }
 
 function play(card: VideoCardEntry): void {
@@ -851,12 +877,6 @@ watch(locale, () => {
   selection.value = { kind: "none" };
   search.value = "";
   void catalog.load(locale.value, true);
-});
-
-// A busca só faz sentido com um recorte; sem seleção, ela abre o catálogo
-// completo. O custo de montar a grade aparece aqui, por ação do operador.
-watch(query, (value) => {
-  if (value && selection.value.kind === "none") selection.value = { kind: "catalog-all" };
 });
 
 // A seleção sobrevive à troca de abas; se o canal/categoria saiu da coletânea

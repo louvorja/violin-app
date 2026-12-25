@@ -66,9 +66,6 @@ vi.mock("../LibraryMedia.vue", () => ({
 vi.mock("../LibraryOverlays.vue", () => ({
   default: { name: "LibraryOverlays", template: "<div />" },
 }));
-vi.mock("../LibraryNativeMedia.vue", () => ({
-  default: { name: "LibraryNativeMedia", template: "<div />" },
-}));
 
 import LibraryPanel from "../LibraryPanel.vue";
 import type { LibraryTab } from "../LibraryPanel.vue";
@@ -121,7 +118,7 @@ describe("LibraryPanel tabs", () => {
 
     expect(ids.slice(0, 2)).toEqual(["pm-library-tab-bible", "pm-library-tab-files"]);
     expect(ids.slice(2, 4)).toEqual(["pm-library-tab-media", "pm-library-tab-online_videos"]);
-    expect(ids).toHaveLength(10);
+    expect(ids).toHaveLength(9);
   });
 
   it("insere a aba nova depois de Mídia numa ordem já salva", () => {
@@ -150,7 +147,6 @@ describe("LibraryPanel tabs", () => {
       "files",
       "media",
       "online_videos",
-      "media_library",
       "audio",
       "background_sound",
       "background_projection",
@@ -174,7 +170,6 @@ describe("LibraryPanel tabs", () => {
       "pm-library-tab-files",
       "pm-library-tab-media",
       "pm-library-tab-online_videos",
-      "pm-library-tab-media_library",
       "pm-library-tab-audio",
       "pm-library-tab-background_sound",
       "pm-library-tab-background_projection",
@@ -188,7 +183,6 @@ describe("LibraryPanel tabs", () => {
         "files",
         "media",
         "online_videos",
-        "media_library",
         "audio",
         "background_sound",
         "background_projection",

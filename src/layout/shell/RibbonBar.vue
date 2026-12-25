@@ -643,6 +643,7 @@ interface LiturgyActionMap {
 }
 const LITURGY_ACTIONS: LiturgyActionMap = {
   lit_add_item: "add",
+  lit_add_block: "add_block",
   lit_check_all: "check_all",
   lit_uncheck_all: "uncheck_all",
   lit_invert: "invert",

@@ -28,7 +28,7 @@ async function loadAnnouncements(): Promise<{ id: string; title: string }[]> {
 /** A ponte entre o programa do dia e a liturgia: importar a escolhida, salvar o programa como uma. */
 export function useProgramLiturgy() {
   const { tm } = useModuleI18n(ModuleEnum.PRESENTATION_MODE);
-  const { date, program, setDate, setSessions, setPlannedStart } = useProgram();
+  const { date, program, setDate, setEntries, setPlannedStart } = useProgram();
 
   /** O dia de destino já tem programa? O operador confirma antes de trocar a data. */
   function confirmDateReplace(target: string): Promise<boolean> {
@@ -64,17 +64,17 @@ export function useProgramLiturgy() {
 
       if (changingDate) {
         const existing = await peekProgram(target);
-        if (existing?.sessions.length && !(await confirmDateReplace(target))) return;
+        if (existing?.entries.length && !(await confirmDateReplace(target))) return;
         // Conflito do programa aberto: `setDate` já avisa e devolve false.
         if (!(await setDate(target))) return;
       }
 
       const imported = importLiturgy(pick.items, {
         newId,
-        defaultSessionLabel: tm("program.default_session"),
+        defaultBlockLabel: tm("program.default_block"),
         announcements: await loadAnnouncements(),
       });
-      setSessions(imported.sessions);
+      setEntries(imported.entries);
       if (imported.plannedStart) setPlannedStart(imported.plannedStart);
       Telemetry.track("presentation_liturgy_imported", {
         items: pick.items.length,
@@ -90,7 +90,7 @@ export function useProgramLiturgy() {
 
   /** O programa do dia grava sozinho; "Salvar" guarda uma cópia como liturgia reutilizável. */
   function saveAsLiturgy(): void {
-    if (!program.value.sessions.length) {
+    if (!program.value.entries.length) {
       $alert.info({ text: alertKey("alerts.program_empty") });
       return;
     }

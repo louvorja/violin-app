@@ -21,7 +21,7 @@ vi.mock("../programStore", () => ({
     id: date,
     date,
     plannedStart: "09:00",
-    sessions: [],
+    entries: [],
     createdAt: "",
     updatedAt: "",
   }),

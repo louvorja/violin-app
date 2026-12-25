@@ -37,9 +37,9 @@
         "
         @preview="previewItem"
         @edit-item="openEditItem"
-        @edit-session="openEditSession"
+        @edit-block="openEditBlock"
         @new-item="openNewItem"
-        @new-session="openNewSession"
+        @new-block="openNewBlock"
         @duplicate-item="duplicateItem"
         @remove-item="(id: string) => confirmRemoveItem(id)"
         @import="openLiturgyPicker"
@@ -203,7 +203,7 @@
         @preview="stage.show"
         @play="(p: Playable, options?: PlayOptions) => dispatch(fromProgramFolder(p), options)"
         @close-program-folder="programFolder = null"
-        @add="(item: ProgramItem) => addItem(item, ensureSession())"
+        @add="(item: ProgramItem) => addItem(item, ensureBlock())"
         @stop="takeOff"
         @toggle-width="libraryLayout.toggleWidth"
         @toggle-height="libraryLayout.toggleHeight"
@@ -220,16 +220,29 @@
     <ProgramItemDialog
       v-model="itemDialogOpen"
       :item="editingItem"
-      :session-id="editingSessionId"
-      :sessions="program.sessions"
+      :block-id="editingBlockId"
+      :blocks="blockOptions"
       @save="onSaveItem"
       @remove="confirmRemoveItem(editingItem?.id ?? null)"
     />
-    <ProgramSessionDialog
-      v-model="sessionDialogOpen"
-      :initial-label="editingSession?.label ?? null"
-      @save="onSaveSession"
-      @remove="confirmRemoveSession"
+    <WorshipBlockDialog
+      v-model="blockDialogOpen"
+      :label="editingBlock?.label ?? ''"
+      :time="editingBlock?.time ?? ''"
+      :cor="editingBlock?.cor ?? DEFAULT_COLOR"
+      :is-new="!editingBlock"
+      show-color
+      :colors="COLORS"
+      :title-new="tm('block_dialog.new_title')"
+      :title-edit="tm('block_dialog.edit_title')"
+      :name-label="tm('block_dialog.label')"
+      :time-label="tm('settings_dialog.planned_start')"
+      :color-label="tm('block_dialog.color')"
+      :save-text="t('actions.save')"
+      :cancel-text="t('actions.cancel')"
+      :delete-text="t('actions.delete')"
+      @save="onSaveBlock"
+      @remove="confirmRemoveBlock"
     />
     <ProgramSettingsDialog
       v-model="settingsDialogOpen"
@@ -265,7 +278,7 @@ import type { ProgramItem } from "@/types/Presentation";
 import type { LiturgyOptionExtra, LiturgyPick } from "@/types/LiturgyLibrary";
 import ProgramPanel from "./ProgramPanel.vue";
 import ProgramItemDialog from "./ProgramItemDialog.vue";
-import ProgramSessionDialog from "./ProgramSessionDialog.vue";
+import WorshipBlockDialog from "@/components/WorshipBlockDialog.vue";
 import ProgramSettingsDialog from "./ProgramSettingsDialog.vue";
 import LiturgyLoadDialog from "@/modules/liturgy/components/LiturgyLoadDialog.vue";
 import OutputsPanel from "./OutputsPanel.vue";
@@ -330,7 +343,7 @@ import {
   startOutputs,
   stopOutputs,
 } from "../composables/useOutputs";
-import { formatHHMM, plannedStarts } from "../program/time";
+import { flattenItems, formatHHMM, plannedStarts } from "../program/time";
 import { newId, useProgram } from "../composables/useProgram";
 import { useAirHistory } from "../composables/useAirHistory";
 import { historyItem, type HistoryEntry } from "../program/history";
@@ -355,10 +368,11 @@ import { useStageHeader } from "../composables/useStageHeader";
 import ColumnResizeHandle from "./ColumnResizeHandle.vue";
 import { useProgramLiturgy } from "../composables/useProgramLiturgy";
 import { useProgramEditing } from "../composables/useProgramEditing";
+import { COLORS, DEFAULT_COLOR } from "@/modules/liturgy/itemForm";
 import { module as manifest } from "../manifest";
 
 const moduleId = ModuleEnum.PRESENTATION_MODE;
-const { tm, locale } = useModuleI18n(moduleId);
+const { t, tm, locale } = useModuleI18n(moduleId);
 /** O `$alert` traduz na hora de pintar: recebe a chave, não o texto. */
 const alertKey = (key: string) => `modules.${moduleId}.${key}`;
 
@@ -368,7 +382,7 @@ const {
   selectedItemId,
   ensureLoaded,
   setPlannedStart,
-  setSessions,
+  setEntries,
   addItem,
   duplicateItem,
   goLive,
@@ -383,6 +397,9 @@ const {
 const { execute, executeChild, projectPath, projectCanva, projectPdf, sendBible } =
   useProgramExecution();
 const { importFromLibrary, saveAsLiturgy } = useProgramLiturgy();
+const blockOptions = computed(() =>
+  program.value.entries.filter((entry) => entry.kind === "block")
+);
 const stage = useStage();
 const folders = useFolderItems();
 const playerMute = usePlayerMute();
@@ -439,11 +456,7 @@ function toggleExpand(): void {
 /* ─── Ao vivo ─── */
 
 function findItem(itemId: string): ProgramItem | null {
-  for (const session of program.value.sessions) {
-    const item = session.items.find((i) => i.id === itemId);
-    if (item) return item;
-  }
-  return null;
+  return flattenItems(program.value).find((item) => item.id === itemId) ?? null;
 }
 
 /** O item do programa por trás do que está no palco (o próprio, o momento, a pasta). */
@@ -914,9 +927,9 @@ useSeriesRecorder(() => pathOf(liveOrigin.value));
 // Arquivos do programa que estão só na nuvem descem antes do culto.
 const programNeededPaths = () => [
   ...programFilePaths(program.value),
-  ...program.value.sessions
-    .flatMap((s) => s.items)
-    .flatMap((i) => (i.kind === "folder" && i.folder ? folders.neededPathsOf(i.folder) : [])),
+  ...flattenItems(program.value).flatMap((i) =>
+    i.kind === "folder" && i.folder ? folders.neededPathsOf(i.folder) : []
+  ),
 ];
 useProgramDownloads(programNeededPaths);
 
@@ -1006,12 +1019,7 @@ const liveHistoryId = computed(() => {
 function saveHistoryAsProgram(): void {
   const list = airHistory.entries.value.map(historyItem).filter((i): i is ProgramItem => !!i);
   if (!list.length) return;
-  const sessions = program.value.sessions;
-  if (sessions.length) {
-    setSessions(sessions.map((s, i) => (i === 0 ? { ...s, items: [...s.items, ...list] } : s)));
-  } else {
-    setSessions([{ id: newId(), label: tm("history.session_label"), items: list }]);
-  }
+  setEntries([...program.value.entries, ...list]);
   Telemetry.track("presentation_history_saved", { items: list.length });
 }
 
@@ -1020,20 +1028,30 @@ function saveHistoryAsProgram(): void {
 const {
   itemDialogOpen,
   editingItem,
-  editingSessionId,
-  ensureSession,
+  editingBlockId,
+  ensureBlock,
   openNewItem,
   openEditItem,
   onSaveItem,
   confirmRemoveItem,
   duplicateSelected,
-  sessionDialogOpen,
-  editingSession,
-  openNewSession,
-  openEditSession,
-  onSaveSession,
-  confirmRemoveSession,
+  blockDialogOpen,
+  editingBlock,
+  openNewBlock,
+  openEditBlock,
+  onSaveBlock,
+  confirmRemoveBlock,
 } = useProgramEditing({ findItem, tm, alertKey });
+
+// O diálogo de item é o componente compartilhado da liturgia: as chaves do
+// módulo Liturgia precisam estar carregadas antes de ele pintar.
+watch(
+  itemDialogOpen,
+  (open) => {
+    if (open) void ModuleManager.ensureTranslations(ModuleEnum.LITURGY).catch(() => {});
+  },
+  { flush: "sync" }
+);
 
 /* ─── Programa ─── */
 
@@ -1048,7 +1066,7 @@ const liturgyExtra = computed<LiturgyOptionExtra | null>(() => {
   const [y, m, d] = date.value.split("-").map(Number);
   const day = new Date(y, m - 1, d);
   if (Number.isNaN(day.getTime())) return null;
-  const items = $liturgy.list(day.getDay());
+  const items = $liturgy.entries(day.getDay());
   if (!items.length) return null;
   const label = day.toLocaleDateString(locale.value, {
     weekday: "long",
@@ -1078,7 +1096,7 @@ const libraryTab = ref<LibraryTab>("files");
 
 const RIBBON_HANDLERS: Record<string, () => void> = {
   toggle_expand: toggleExpand,
-  new_session: openNewSession,
+  new_block: openNewBlock,
   new_item: openNewItem,
   duplicate: duplicateSelected,
   delete_item: () => confirmRemoveItem(selectedItemId.value),

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLiturgyImport, weekEntries } from "../useLiturgyImport";
+import { flattenLiturgyItems } from "../../entries";
 import { useLiturgyLibrary } from "../useLiturgyLibrary";
 import { buildPackage, type PackageEntry } from "../../package/format";
 import type { InstallDeps } from "../../package/install";
@@ -428,7 +429,7 @@ describe("useLiturgyImport — .json da semana do Classic", () => {
         color: "#AA0000",
         items: [expect.objectContaining({ item: "Abertura" })],
       },
-      { name: "Domingo", items: [expect.objectContaining({ tipo: "bloco" })] },
+      { name: "Domingo", items: [expect.objectContaining({ kind: "block", label: "Culto" })] },
     ]);
     expect(questions).toHaveLength(0);
     expect(success).toHaveBeenCalledOnce();
@@ -467,11 +468,11 @@ describe("useLiturgyImport — arquivo .ja do Delphi", () => {
     const saved = save.mock.calls[0][0] as { name: string; items: Array<Record<string, unknown>> };
     /* O nome de categoria do arquivo é ignorado: a posição manda (1ª = domingo). */
     expect(saved.name).toBe("Domingo");
-    expect(saved.items.map((i) => i.item)).toEqual([
-      "Culto Divino — Oração",
+    expect(saved.items[0]).toMatchObject({ kind: "block", label: "Culto Divino — Oração" });
+    expect(flattenLiturgyItems(saved.items as never).map((i) => i.item)).toEqual([
       "19h00: Vídeo de abertura",
     ]);
-    expect(JSON.stringify(saved.items[1])).toContain("João");
+    expect(JSON.stringify(saved.items)).toContain("João");
     expect(track).toHaveBeenCalledWith(
       "liturgy_import_completed",
       expect.objectContaining({ format: "ja", encoding: "utf8-bom", liturgy_count: 1 })

@@ -87,8 +87,9 @@ const program: Program = {
   plannedStart: "09:00",
   createdAt: "",
   updatedAt: "",
-  sessions: [
+  entries: [
     {
+      kind: "block",
       id: "s",
       label: "Culto",
       items: [

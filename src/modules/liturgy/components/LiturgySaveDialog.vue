@@ -35,11 +35,11 @@ import $alert, { escapeHtml } from "@/helpers/Alert";
 import $snackbar from "@/helpers/Snackbar";
 import $liturgy from "@/helpers/Liturgy";
 import { useLiturgyLibrary } from "../composables/useLiturgyLibrary";
-import type { LiturgyItem } from "@/types/Liturgy";
+import type { LiturgyEntry } from "@/types/Liturgy";
 
 const props = defineProps<{
   modelValue: boolean;
-  items: LiturgyItem[];
+  items: LiturgyEntry[];
 }>();
 const emit = defineEmits<{
   (e: "update:modelValue", v: boolean): void;

@@ -4,7 +4,7 @@ import { reactive } from "vue";
 import { LjChip, LjInput } from "@/components/ui";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { LiturgyItem } from "@/types/Liturgy";
-import LiturgyItemForm from "../LiturgyItemForm.vue";
+import LiturgyItemForm from "../WorshipItemDialog.vue";
 
 const mocks = vi.hoisted(() => ({
   fetchTitle: vi.fn(),
