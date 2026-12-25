@@ -8,92 +8,110 @@
     class="pm-library__body"
     :class="{ 'pm-library__body--details': !!details && !paneActive }"
   >
-    <nav class="pm-folders" :aria-label="tm('library.folders')">
-      <button
-        type="button"
-        class="pm-folder"
-        :class="{ 'pm-folder--active': !paneActive && lib.source.value === ALL }"
-        data-testid="pm-library-all"
-        @click="openSource(ALL)"
-      >
-        <LjIcon :icon="ICONS.UI.FOLDER_MULTIPLE" :size="15" />
-        <span class="pm-folder__label">{{ tm("library.all") }}</span>
-        <span class="pm-folder__count">{{ lib.counts.value[ALL] ?? "" }}</span>
-      </button>
-      <button
-        type="button"
-        class="pm-folder"
-        :class="{ 'pm-folder--active': !paneActive && lib.source.value === FAVORITES }"
-        data-testid="pm-library-favorites"
-        @click="openSource(FAVORITES)"
-      >
-        <LjIcon :icon="ICONS.UI.FOLDER_HEART" :size="15" />
-        <span class="pm-folder__label">{{ tm("library.favorites") }}</span>
-        <span class="pm-folder__count">{{ lib.counts.value[FAVORITES] ?? "" }}</span>
-      </button>
-      <!-- Mídia encaixa aqui os grupos Online e Biblioteca de mídia. -->
-      <slot name="nav-extra" />
-      <button
-        v-if="$slots['nav-extra']"
-        type="button"
-        class="pm-folders__group pm-folders__group--toggle"
-        :aria-expanded="foldersOpen"
-        @click="foldersOpen = !foldersOpen"
-      >
-        <LjIcon :icon="foldersOpen ? ICONS.UI.CHEVRON_UP : ICONS.UI.CHEVRON_RIGHT" :size="10" />
-        {{ tm("library.folders") }}
-      </button>
-      <!-- Todos e Favoritos ficam fixos no topo; as pastas do operador se arrastam. -->
-      <div class="pm-collapse" :class="{ 'pm-collapse--open': foldersOpen }" :inert="!foldersOpen">
-        <div class="pm-collapse__inner">
-          <draggable
-            :model-value="lib.folders.value"
-            item-key="path"
-            tag="div"
-            class="pm-folders__user"
-            :animation="150"
-            ghost-class="pm-folder--ghost"
-            @update:model-value="lib.reorderFolders"
-          >
-            <template #item="{ element: folder }">
-              <LjContextMenu v-bind="folderMenu(folder)">
-                <div
-                  class="pm-folder pm-folder--user"
-                  :class="{ 'pm-folder--active': !paneActive && lib.source.value === folder.path }"
-                  role="button"
-                  tabindex="0"
-                  :title="folder.path"
-                  @click="openSource(folder.path)"
-                  @keydown.enter.self="openSource(folder.path)"
-                >
-                  <LjIcon :icon="ICONS.UI.FOLDER" :size="15" />
-                  <span class="pm-folder__label">{{ folder.label }}</span>
-                  <span class="pm-folder__count">{{ lib.counts.value[folder.path] ?? "" }}</span>
-                  <button
-                    type="button"
-                    class="pm-folder__remove"
-                    :title="tm('library.remove_folder')"
-                    :aria-label="tm('library.remove_folder')"
-                    @click.stop="confirmRemove(folder.path)"
-                  >
-                    <LjIcon :icon="ICONS.ACTIONS.CLOSE" :size="11" />
-                  </button>
-                </div>
-              </LjContextMenu>
-            </template>
-          </draggable>
-          <button
-            type="button"
-            class="pm-folder pm-folder--add"
-            data-testid="pm-library-add-folder"
-            @click="addFolder"
-          >
-            <LjIcon :icon="ICONS.UI.FOLDER_PLUS" :size="15" />
-            <span class="pm-folder__label">{{ tm("library.add_folder") }}</span>
-          </button>
-        </div>
+    <aside class="pm-library__side">
+      <div v-if="!paneActive" class="pm-library__side-search">
+        <LjInput
+          v-model="search"
+          size="sm"
+          :icon="ICONS.ACTIONS.SEARCH"
+          :placeholder="t('components.ui.search_placeholder')"
+          clearable
+          data-testid="pm-files-search"
+        />
       </div>
-    </nav>
+      <nav class="pm-folders" :aria-label="tm('library.folders')">
+        <button
+          type="button"
+          class="pm-folder"
+          :class="{ 'pm-folder--active': !paneActive && lib.source.value === ALL }"
+          data-testid="pm-library-all"
+          @click="openSource(ALL)"
+        >
+          <LjIcon :icon="ICONS.UI.FOLDER_MULTIPLE" :size="15" />
+          <span class="pm-folder__label">{{ tm("library.all") }}</span>
+          <span class="pm-folder__count">{{ lib.counts.value[ALL] ?? "" }}</span>
+        </button>
+        <button
+          type="button"
+          class="pm-folder"
+          :class="{ 'pm-folder--active': !paneActive && lib.source.value === FAVORITES }"
+          data-testid="pm-library-favorites"
+          @click="openSource(FAVORITES)"
+        >
+          <LjIcon :icon="ICONS.UI.FOLDER_HEART" :size="15" />
+          <span class="pm-folder__label">{{ tm("library.favorites") }}</span>
+          <span class="pm-folder__count">{{ lib.counts.value[FAVORITES] ?? "" }}</span>
+        </button>
+        <!-- Mídia encaixa aqui os grupos Online e Biblioteca de mídia. -->
+        <slot name="nav-extra" />
+        <button
+          v-if="$slots['nav-extra']"
+          type="button"
+          class="pm-folders__group pm-folders__group--toggle"
+          :aria-expanded="foldersOpen"
+          @click="foldersOpen = !foldersOpen"
+        >
+          <LjIcon :icon="foldersOpen ? ICONS.UI.CHEVRON_UP : ICONS.UI.CHEVRON_RIGHT" :size="10" />
+          {{ tm("library.folders") }}
+        </button>
+        <!-- Todos e Favoritos ficam fixos no topo; as pastas do operador se arrastam. -->
+        <div
+          class="pm-collapse"
+          :class="{ 'pm-collapse--open': foldersOpen }"
+          :inert="!foldersOpen"
+        >
+          <div class="pm-collapse__inner">
+            <draggable
+              :model-value="lib.folders.value"
+              item-key="path"
+              tag="div"
+              class="pm-folders__user"
+              :animation="150"
+              ghost-class="pm-folder--ghost"
+              @update:model-value="lib.reorderFolders"
+            >
+              <template #item="{ element: folder }">
+                <LjContextMenu v-bind="folderMenu(folder)">
+                  <div
+                    class="pm-folder pm-folder--user"
+                    :class="{
+                      'pm-folder--active': !paneActive && lib.source.value === folder.path,
+                    }"
+                    role="button"
+                    tabindex="0"
+                    :title="folder.path"
+                    @click="openSource(folder.path)"
+                    @keydown.enter.self="openSource(folder.path)"
+                  >
+                    <LjIcon :icon="ICONS.UI.FOLDER" :size="15" />
+                    <span class="pm-folder__label">{{ folder.label }}</span>
+                    <span class="pm-folder__count">{{ lib.counts.value[folder.path] ?? "" }}</span>
+                    <button
+                      type="button"
+                      class="pm-folder__remove"
+                      :title="tm('library.remove_folder')"
+                      :aria-label="tm('library.remove_folder')"
+                      @click.stop="confirmRemove(folder.path)"
+                    >
+                      <LjIcon :icon="ICONS.ACTIONS.CLOSE" :size="11" />
+                    </button>
+                  </div>
+                </LjContextMenu>
+              </template>
+            </draggable>
+            <button
+              type="button"
+              class="pm-folder pm-folder--add"
+              data-testid="pm-library-add-folder"
+              @click="addFolder"
+            >
+              <LjIcon :icon="ICONS.UI.FOLDER_PLUS" :size="15" />
+              <span class="pm-folder__label">{{ tm("library.add_folder") }}</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+    </aside>
 
     <slot v-if="paneActive" name="pane" />
     <div v-else class="pm-files">
@@ -300,6 +318,7 @@ import {
   LjContextMenu,
   LjEmpty,
   LjIcon,
+  LjInput,
   LjTabs,
   type LjMenuItem,
   type LjTab,
@@ -308,6 +327,7 @@ import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import $alert from "@/helpers/Alert";
 import DateTime from "@/helpers/DateTime";
+import Strings from "@/helpers/Strings";
 import { useModuleI18n } from "@/composables/useModuleI18n";
 import {
   ALL,
@@ -365,6 +385,8 @@ const { t, tm, locale } = useModuleI18n(ModuleEnum.PRESENTATION_MODE);
 
 const lib = useFileLibrary(props.scope);
 const foldersOpen = ref(true);
+const search = ref("");
+const query = computed(() => Strings.fold(search.value.trim()));
 
 type MediaTypeFilter = "all" | "video" | "image" | "audio" | "document";
 const typeFilter = ref<MediaTypeFilter>("all");
@@ -384,9 +406,15 @@ function matchesType(entry: LibraryEntry, filter: Exclude<MediaTypeFilter, "all"
 }
 
 const visibleEntries = computed(() => {
-  if (!props.mediaTypeTabs || typeFilter.value === "all") return lib.entries.value;
-  const filter = typeFilter.value;
-  return lib.entries.value.filter((entry) => !entry.isDir && matchesType(entry, filter));
+  let list = lib.entries.value;
+  if (props.mediaTypeTabs && typeFilter.value !== "all") {
+    const filter = typeFilter.value;
+    list = list.filter((entry) => !entry.isDir && matchesType(entry, filter));
+  }
+  if (query.value) {
+    list = list.filter((entry) => Strings.fold(entry.name).includes(query.value));
+  }
+  return list;
 });
 
 const visibleFileCount = computed(
@@ -568,6 +596,9 @@ const emptyMessage = computed(() => {
   if (!lib.entries.value.length) {
     return lib.source.value === FAVORITES ? tm("library.no_favorites") : tm("library.empty");
   }
+  if (query.value && !visibleEntries.value.length) {
+    return tm("library.no_search_results");
+  }
   if (props.mediaTypeTabs && typeFilter.value !== "all" && !visibleEntries.value.length) {
     return tm("library.no_results");
   }
@@ -591,12 +622,29 @@ const emptyMessage = computed(() => {
   grid-template-columns: 168px minmax(0, 1fr) 222px;
 }
 
+.pm-library__side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--lj-surface-border);
+}
+
+.pm-library__side-search {
+  flex-shrink: 0;
+  padding: var(--lj-space-2) var(--lj-space-3) 0;
+}
+
+.pm-library__side-search :deep(.lj-input) {
+  width: 100%;
+  min-width: 0;
+}
+
 .pm-folders {
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  border-right: 1px solid var(--lj-surface-border);
 }
 
 .pm-folder {
