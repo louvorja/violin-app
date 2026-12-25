@@ -80,6 +80,7 @@ import ScheduledStore from "@/helpers/ScheduledStore";
 import ProjectionWindows from "@/helpers/ProjectionWindows";
 import Projection from "@/helpers/Projection";
 import {
+  getImage as getOverlayImage,
   readAllSlots as readAllOverlaySlots,
   writeSlot as writeOverlaySlot,
 } from "@/helpers/Overlay";
@@ -107,7 +108,7 @@ import { handleProjectionStateRequest } from "@/helpers/ProjectionStateRequests"
 import { listenForVideoStateRequests } from "@/helpers/VideoStateRequest";
 import { BiblePresentationAuthority } from "@/presentation/BiblePresentationState";
 import { ModulePresentationAuthority } from "@/presentation/ModulePresentationState";
-import { nextOverlayEpoch } from "@/presentation/OverlayVisibilityState";
+import { nextOverlayEpoch, serializeOverlayState } from "@/presentation/OverlayVisibilityState";
 import { canLinkOverlay, projectedFileKind, youtubeVideoId } from "@/modules/liturgy/overlayLink";
 import {
   ativarOverlayVinculado,
@@ -187,6 +188,37 @@ async function withDrawProjection(state) {
   return { ...state, projecting: drawProjection.aberto.value === true };
 }
 
+let overlayPublishGeneration = 0;
+
+/**
+ * Publica o snapshot canônico das sobreposições (chave geral + slots
+ * normalizados) para janelas locais e clientes SSE remotos (OBS/retorno).
+ */
+async function publishOverlayState() {
+  const generation = ++overlayPublishGeneration;
+  let slots;
+  try {
+    slots = await readAllOverlaySlots();
+  } catch (error) {
+    console.warn("[overlay] falha ao ler sobreposições:", error?.message || error);
+    if (generation !== overlayPublishGeneration) return;
+    Broadcast.send(BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED, {
+      enabled: UserData.get(KEYS.MODULES.OVERLAY.ENABLED, false) === true,
+      overlay_epoch: nextOverlayEpoch(),
+    });
+    return;
+  }
+  if (generation !== overlayPublishGeneration) return;
+  Broadcast.send(
+    BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED,
+    serializeOverlayState(
+      UserData.get(KEYS.MODULES.OVERLAY.ENABLED, false) === true,
+      nextOverlayEpoch(),
+      slots
+    )
+  );
+}
+
 // The primary shell owns Bible ordering for both Web/PWA and Electron. A
 // projection opened later asks this authority for the current snapshot.
 const announcementsAuthority = new AnnouncementsPresentationAuthority();
@@ -239,19 +271,13 @@ if (!isAuxiliaryRenderer) {
           KEYS.MODULES.OVERLAY.ENABLED,
           UserData.get(KEYS.MODULES.OVERLAY.ENABLED, false) !== true
         );
-        Broadcast.send(BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED, {
-          enabled: UserData.get(KEYS.MODULES.OVERLAY.ENABLED, false) === true,
-          overlay_epoch: nextOverlayEpoch(),
-        });
+        void publishOverlayState();
       } else if (
         message.type === BROADCAST_TYPE.REQUEST_OVERLAY_STATE ||
         (message.type === BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED &&
           !Number.isSafeInteger(message.payload?.overlay_epoch))
       ) {
-        Broadcast.send(BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED, {
-          enabled: UserData.get(KEYS.MODULES.OVERLAY.ENABLED, false) === true,
-          overlay_epoch: nextOverlayEpoch(),
-        });
+        void publishOverlayState();
       } else if (message.type === BROADCAST_TYPE.MEDIA_CLOSE) {
         const current = announcementsAuthority.current();
         if (current?.active) {
@@ -2391,6 +2417,55 @@ $storage.hydrate().then(async () => {
           }
           break;
         }
+        case "http:overlay-image": {
+          const requestId = data?.requestId;
+          if (!requestId || !Platform.httpServer?.respond) break;
+          const respond = (payload) => Platform.httpServer.respond(requestId, payload);
+          const id = typeof data?.id === "string" ? data.id.trim().slice(0, 256) : "";
+          if (!id) {
+            respond({ status: "ok", mime: "", data: null });
+            break;
+          }
+          try {
+            const record = await getOverlayImage(id);
+            if (!record) {
+              respond({ status: "ok", mime: "", data: null });
+              break;
+            }
+            const validMime = (value, fallback = "image/png") =>
+              typeof value === "string" && /^image\/[a-z0-9.+-]+$/i.test(value) ? value : fallback;
+            if (record.data instanceof ArrayBuffer || ArrayBuffer.isView(record.data)) {
+              respond({
+                status: "ok",
+                mime: validMime(record.mime),
+                data: record.data,
+              });
+              break;
+            }
+            if (typeof record.path === "string" && record.path) {
+              const response = await fetchWithTimeout(Path.local(record.path), {
+                timeout: NET_TIMEOUT.MEDIA,
+                source: "overlay-image",
+              });
+              if (!response.ok) {
+                respond({ status: "ok", mime: "", data: null });
+                break;
+              }
+              const blob = await response.blob();
+              respond({
+                status: "ok",
+                mime: validMime(blob.type || record.mime),
+                data: await blob.arrayBuffer(),
+              });
+              break;
+            }
+            respond({ status: "ok", mime: "", data: null });
+          } catch (error) {
+            console.warn("[http:overlay-image] falha:", error?.message || error);
+            respond({ status: "ok", mime: "", data: null });
+          }
+          break;
+        }
         case "http:drawing-name":
           Broadcast.send(BROADCAST_TYPE.DRAWING_TEXT, { text: String(data.name) });
           break;
@@ -2641,10 +2716,11 @@ $storage.hydrate().then(async () => {
     Platform.transmission?.onRequestState?.(() => {
       Broadcast.send(BROADCAST_TYPE.REQUEST_SLIDE_STATE);
       Broadcast.send(BROADCAST_TYPE.REQUEST_BIBLE_STATE);
+      Broadcast.send(BROADCAST_TYPE.REQUEST_OVERLAY_STATE);
       // Para módulos com LScreenBtn, REQUEST_MODULE_STATE espera um
       // module id; sem janela de projeção pedindo, reemitimos para os
       // ids conhecidos que têm captura.
-      const moduleIds = ["counter", "draw", "message_board", "stopwatch", "timer"];
+      const moduleIds = ["counter", "draw", "message_board", "stopwatch", "timer", "timer_worship"];
       for (const id of moduleIds) {
         Broadcast.send(BROADCAST_TYPE.REQUEST_MODULE_STATE, { module: id });
       }
@@ -2684,6 +2760,12 @@ $storage.hydrate().then(async () => {
 
     const [, indexeddbReady] = await Promise.all([moduleManagerReady, idbReady]);
     _bootStage("dependencies_ready", { indexeddb_ready: indexeddbReady });
+
+    // Publica as sobreposições salvas assim que o banco abre, para que o OBS
+    // conectado antes de qualquer edição já receba o estado no replay SSE.
+    if (!isAuxiliaryRenderer && indexeddbReady) {
+      void publishOverlayState();
+    }
 
     // Sincroniza devices do IndexedDB para o main process (cache em memória).
     // Deve rodar após $idb.init() e antes do app.mount() para garantir que

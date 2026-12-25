@@ -292,10 +292,10 @@
           data-testid="bible-select-bar"
         >
           <template v-if="hasPendingSelection">
-            <span class="bible-selbar__ref">
+            <span class="bible-selbar__ref" :title="pendingReference">
               <span class="bible-selbar__dot" />
               {{ route.length ? tm("selection.route") : tm("selection.marked") }}:
-              <strong>{{ pendingReference }}</strong>
+              <strong class="bible-selbar__ref-text">{{ pendingReference }}</strong>
             </span>
             <span v-if="route.length" class="bible-selbar__keys">
               <ShortcutKeys :parts="['←']" />
@@ -1923,14 +1923,16 @@ useBroadcastListener(BROADCAST_TYPE.BIBLE_VERSE, async (payload: any) => {
 .bible-selbar {
   flex-shrink: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: var(--lj-space-3) var(--lj-space-6);
-  padding: var(--lj-space-3) var(--lj-space-5);
+  gap: var(--lj-space-2) var(--lj-space-4);
+  min-height: 36px;
+  padding: var(--lj-space-2) var(--lj-space-4);
   border-top: 1px solid var(--lj-surface-border);
   color: var(--lj-text-subtle);
   font-size: var(--lj-text-xs);
+  overflow: hidden;
 }
 
 .bible-selbar--pending {
@@ -1942,8 +1944,15 @@ useBroadcastListener(BROADCAST_TYPE.BIBLE_VERSE, async (payload: any) => {
 .bible-selbar__ref {
   display: inline-flex;
   align-items: center;
-  gap: var(--lj-space-3);
+  gap: var(--lj-space-2);
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.bible-selbar__ref-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bible-selbar__dot {

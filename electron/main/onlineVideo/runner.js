@@ -65,6 +65,16 @@ const CERT_ERROR_RE = /CERTIFICATE_VERIFY_FAILED|certificate verify failed|unabl
 const SYSTEM_CERTS_ARGS = ["--compat-options", "no-certifi"];
 /** Vale para o processo todo: depois que o repositório do sistema resolveu, as chamadas já começam com ele. */
 const defaultCertTrust = { system: false };
+/**
+ * Clientes alternativos para quando o YouTube barra a extração padrão como robô
+ * ("Sign in to confirm you're not a bot"): `web_embedded`, `mweb` e `web_safari`
+ * usam o provedor de PO token (`bgutil-pot`) já instalado; `android_vr` entra
+ * como reserva sem token.
+ */
+const BOT_FALLBACK_PLAYER_CLIENT = "web_embedded,mweb,web_safari,android_vr";
+/** Janela em que o processo já tenta os clientes alternativos após vencer a barreira de robô. */
+const BOT_FALLBACK_TTL_MS = 15 * 60 * 1000;
+const defaultBotFallback = { until: 0 };
 
 function buildArgs({
   id,
@@ -243,6 +253,40 @@ async function withSystemCerts(attempt, opts) {
     trust.system = true;
     console.info(
       "[onlineVideo] o yt-dlp não reconheceu o certificado da conexão; passou a usar os certificados do sistema"
+    );
+    return result;
+  }
+}
+
+/**
+ * Quando o YouTube barra a extração padrão como robô ("Sign in to confirm you're not a bot"),
+ * repete uma vez com clientes que usam o provedor de PO token (`bgutil-pot`) e guarda a
+ * preferência por uma janela curta para não repetir a falha em todo vídeo do culto.
+ *
+ * @param {(opts: object) => Promise<any>} attempt
+ * @param {{ playerClient?: string, botFallback?: { until: number }, now?: () => number }} opts
+ */
+async function withBotFallback(attempt, opts) {
+  if (opts.playerClient) return attempt(opts);
+  const state = opts.botFallback || defaultBotFallback;
+  const nowFn = opts.now || Date.now;
+  if (state.until > nowFn()) {
+    try {
+      return await attempt({ ...opts, playerClient: BOT_FALLBACK_PLAYER_CLIENT });
+    } catch (error) {
+      if (error?.kind !== "bot") throw error;
+      state.until = 0;
+      return attempt(opts);
+    }
+  }
+  try {
+    return await attempt(opts);
+  } catch (error) {
+    if (error?.kind !== "bot") throw error;
+    const result = await attempt({ ...opts, playerClient: BOT_FALLBACK_PLAYER_CLIENT });
+    state.until = nowFn() + BOT_FALLBACK_TTL_MS;
+    console.info(
+      "[onlineVideo] o YouTube barrou a extração padrão como robô; passou a usar clientes alternativos"
     );
     return result;
   }
@@ -447,11 +491,12 @@ function runOnce(opts) {
 }
 
 /**
- * Como `runOnce`, mas se o yt-dlp recusar o certificado da conexão repete uma vez com o
- * repositório de certificados do sistema. `opts.certTrust` existe para os testes isolarem o estado.
+ * Como `runOnce`, mas se o yt-dlp recusar o certificado da conexão repete com o repositório
+ * do sistema, e se o YouTube barrar a extração padrão como robô repete com clientes
+ * alternativos. `opts.certTrust` e `opts.botFallback` existem para os testes isolarem o estado.
  */
 function run(opts) {
-  return withSystemCerts(runOnce, opts);
+  return withBotFallback((attemptOpts) => withSystemCerts(runOnce, attemptOpts), opts);
 }
 
 function buildResolveArgs({
@@ -905,6 +950,8 @@ module.exports = {
   OnlineVideoError,
   ALLOWED_HEIGHTS,
   DEFAULT_HEIGHT,
+  BOT_FALLBACK_PLAYER_CLIENT,
+  BOT_FALLBACK_TTL_MS,
   clampHeight,
   formatSelector,
   buildArgs,

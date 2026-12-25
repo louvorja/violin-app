@@ -45,6 +45,31 @@ interface OverlayStateReturn {
   animationExitClass: (_slot: OverlaySlot) => string;
 }
 
+function isRemoteClient(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    (window as { LJ_REMOTE_CLIENT?: boolean }).LJ_REMOTE_CLIENT === true
+  );
+}
+
+function remoteClientToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const fromQuery = new URLSearchParams(window.location.search).get("token");
+    if (fromQuery) return fromQuery;
+  } catch {
+    /* noop */
+  }
+  const fromBridge = (window as { LJ_REMOTE_TOKEN?: unknown }).LJ_REMOTE_TOKEN;
+  return typeof fromBridge === "string" ? fromBridge : "";
+}
+
+function remoteOverlayImageUrl(fileId: string): string {
+  const base = `/api/overlay/image?id=${encodeURIComponent(fileId)}`;
+  const token = remoteClientToken();
+  return token ? `${base}&token=${encodeURIComponent(token)}` : base;
+}
+
 /**
  * Estado das sobreposições para uma janela que as desenha.
  *
@@ -81,7 +106,14 @@ export function useOverlayState(
     }
   }
 
+  function applySlots(list: OverlaySlot[]): void {
+    ++refreshGeneration;
+    pruneImages(list);
+    slots.value = list;
+  }
+
   async function refresh() {
+    if (isRemoteClient()) return;
     const generation = ++refreshGeneration;
     const list = await readAllSlots();
     if (disposed || generation !== refreshGeneration) return;
@@ -92,15 +124,22 @@ export function useOverlayState(
 
   useBroadcastListener(BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED, (payload: unknown) => {
     const state = visibilityGate.accept(payload);
-    if (state) enabled.value = state.enabled;
-    void refresh();
+    if (state) {
+      enabled.value = state.enabled;
+      if (state.slots) {
+        applySlots(state.slots);
+        return;
+      }
+    }
+    if (!isRemoteClient()) void refresh();
   });
 
   useBroadcastListener(BROADCAST_TYPE.REQUEST_OVERLAY_STATE, () => {
-    refresh();
+    if (!isRemoteClient()) void refresh();
   });
 
   onMounted(() => {
+    if (isRemoteClient()) return;
     void refresh();
     $broadcast.send(BROADCAST_TYPE.REQUEST_OVERLAY_STATE);
   });
@@ -138,6 +177,7 @@ export function useOverlayState(
 
   async function slotImage(slot: OverlaySlot): Promise<string> {
     if (!slot.file_id) return slot.content || "";
+    if (isRemoteClient()) return remoteOverlayImageUrl(slot.file_id);
     const cacheKey = `${slot.id}:${slot.file_id}`;
     const cached = imageCache.get(cacheKey);
     if (cached) return cached;

@@ -32,6 +32,7 @@ import { BiblePresentationGate } from "@/presentation/BiblePresentationState";
 import { ModulePresentationGate } from "@/presentation/ModulePresentationState";
 import { AnnouncementsPresentationGate } from "@/presentation/AnnouncementsPresentationState";
 import { LibrasVisibilityGate } from "@/presentation/LibrasVisibilityState";
+import { isCanonicalOverlayPayload } from "@/presentation/OverlayVisibilityState";
 
 const CHANNEL_NAME = "louvorja";
 
@@ -163,6 +164,16 @@ function _deliverLocal(msg: BroadcastMessage): void {
       _lastByType.delete(BROADCAST_TYPE.SLIDES_DATA);
       _lastByType.delete(BROADCAST_TYPE.SLIDE_PROGRESS);
       _lastByType.set(msg.type, new Map([["__default__", msg]]));
+    } else if (msg.type === BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED) {
+      if (isCanonicalOverlayPayload(msg.payload)) {
+        const cached = _lastByType.get(msg.type)?.get("__default__")?.payload as
+          | { overlay_epoch?: number }
+          | undefined;
+        const prevEpoch = Number.isSafeInteger(cached?.overlay_epoch) ? cached!.overlay_epoch! : 0;
+        if (msg.payload.overlay_epoch >= prevEpoch) {
+          _lastByType.set(msg.type, new Map([["__default__", msg]]));
+        }
+      }
     } else if (STATEFUL_TYPES.has(msg.type)) {
       const key = _cacheKey(msg);
       let inner = _lastByType.get(msg.type);
@@ -253,7 +264,10 @@ export default {
     // só aceitar da janela principal — nas janelas auxiliares isso vira
     // no-op silencioso e nada é duplicado.
     let remoteRelay: BroadcastSendResult["remoteRelay"] = "not_required";
-    if (TRANSMISSION_TYPES.has(type)) {
+    const shouldRelay =
+      TRANSMISSION_TYPES.has(type) ||
+      (type === BROADCAST_TYPE.OVERLAY_CONFIG_CHANGED && isCanonicalOverlayPayload(payload));
+    if (shouldRelay) {
       if (Platform.isDesktop) remoteRelay = "unavailable";
       const t = Platform.transmission;
       if (t && typeof t.broadcast === "function") {

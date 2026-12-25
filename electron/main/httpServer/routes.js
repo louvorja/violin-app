@@ -105,6 +105,15 @@ function isLibrasBundleResponse(payload) {
 }
 
 
+/** Binário de imagem de sobreposição vindo do renderer (`http:overlay-image`). */
+function isOverlayImageResponse(payload) {
+  if (!isPlainObject(payload) || payload.status !== "ok") return false;
+  if (payload.data === null) return true;
+  if (!(payload.data instanceof ArrayBuffer) && !ArrayBuffer.isView(payload.data)) return false;
+  return typeof payload.mime === "string" && /^image\/[a-z0-9.+-]+$/i.test(payload.mime);
+}
+
+
 /**
  * Acervo pessoal vindo do renderer (`http:custom-music`).
  *
@@ -552,6 +561,7 @@ function setupRoutes(
     isSlideStateResponse,
     isAnnouncementsResponse,
     isLibrasBundleResponse,
+    isOverlayImageResponse,
     hasDevicePermission,
   });
   remoteRoutes.register(app, {
@@ -658,4 +668,5 @@ module.exports = {
   isMediaLibraryPlaylistAddResponse,
   isMediaLibraryCommandResponse,
   isMediaLibraryImageResponse,
+  isOverlayImageResponse,
 };

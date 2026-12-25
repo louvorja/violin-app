@@ -20,6 +20,7 @@ const { HARD_MAX_PAYLOAD_BYTES } = require("./rendererRequestRegistry.js");
 const SLIDE_STATE_MAX_BYTES = 8 * 1024 * 1024;
 
 const ANNOUNCEMENTS_MAX_BYTES = 2 * 1024 * 1024;
+const OVERLAY_IMAGE_MAX_BYTES = 16 * 1024 * 1024;
 
 
 /**
@@ -78,6 +79,7 @@ function register(app, ctx) {
     isSlideStateResponse,
     isAnnouncementsResponse,
     isLibrasBundleResponse,
+    isOverlayImageResponse,
     hasDevicePermission,
   } = ctx;
 
@@ -601,6 +603,55 @@ function register(app, ctx) {
       }
       console.error("[httpServer] /libras error:", e.message);
       if (!res.headersSent && !res.writableEnded) res.status(500).json({ error: e.message });
+    }
+  });
+
+
+
+  // ---------------------------------------------------------------
+  // GET /api/overlay/image?id=... — imagem de sobreposição para OBS/remotos
+  // ---------------------------------------------------------------
+  app.get("/api/overlay/image", async (req, res) => {
+    const id = typeof req.query.id === "string" ? req.query.id.trim() : "";
+    if (!id || id.length > 256) {
+      return res.status(400).json({ error: "id obrigatório" });
+    }
+
+    const mainWindow = getValidMainWindow();
+    if (!mainWindow) {
+      return res.status(503).json({ error: "Janela principal não disponível" });
+    }
+
+    try {
+      const image = await requestRenderer(
+        mainWindow,
+        res,
+        "http:overlay-image",
+        { id },
+        {
+          prefix: "overlay-image",
+          timeoutMs: 5_000,
+          maxPayloadBytes: OVERLAY_IMAGE_MAX_BYTES,
+          validatePayload: isOverlayImageResponse,
+        }
+      );
+      if (res.headersSent || res.writableEnded) return;
+      if (!image.data) {
+        return res.status(404).json({ error: "Imagem da sobreposição não encontrada" });
+      }
+      const bytes = ArrayBuffer.isView(image.data)
+        ? Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength)
+        : Buffer.from(image.data);
+      res.set("Content-Type", image.mime);
+      res.set("X-Content-Type-Options", "nosniff");
+      res.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      res.set("Cache-Control", "private, max-age=86400");
+      res.send(bytes);
+    } catch (error) {
+      console.warn(
+        `[httpServer] /api/overlay/image falhou: ${error?.code || error?.message || error}`
+      );
+      sendRendererError(res, error, "Timeout ao buscar a imagem da sobreposição");
     }
   });
 

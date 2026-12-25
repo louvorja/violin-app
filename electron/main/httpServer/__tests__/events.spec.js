@@ -402,3 +402,63 @@ describe("HTTP SSE — player de mídia e cronômetro", () => {
     ]);
   });
 });
+
+describe("HTTP SSE — sobreposições para OBS", () => {
+  const overlayState = (epoch, enabled = true, extra = {}) => ({
+    enabled,
+    overlay_epoch: epoch,
+    slots: [
+      {
+        id: "slot-obs",
+        name: "Aviso OBS",
+        enabled: true,
+        type: "text",
+        content: "Transmissão ao vivo",
+        file_id: "",
+        source_module: null,
+        position: { anchor: "top-right", offset_x: 0, offset_y: 0 },
+        style: { font: "DINCondensedBold", font_size: 5, color: "#FFFFFF" },
+        show_on_projection: false,
+        show_on_return: false,
+        show_on_obs: true,
+        order: 0,
+        version: 2,
+      },
+    ],
+    ...extra,
+  });
+
+  it("relaya sobreposições ao vivo e faz replay para um OBS conectado depois", () => {
+    const client = openClient();
+    const state = overlayState(100);
+    events.publish({ type: "overlay_config_changed", payload: state });
+
+    expect(messages(client.writes)).toEqual([{ type: "overlay_config_changed", payload: state }]);
+    expect(messages(openClient().writes)).toContainEqual({
+      type: "overlay_config_changed",
+      payload: state,
+    });
+  });
+
+  it("descarta payloads inválidos e épocas mais antigas de sobreposição", () => {
+    const client = openClient();
+    events.publish({ type: "overlay_config_changed", payload: {} });
+    events.publish({ type: "overlay_config_changed", payload: { enabled: true, overlay_epoch: 10 } });
+    events.publish({
+      type: "overlay_config_changed",
+      payload: overlayState(200, true, { slots: [{ id: "" }] }),
+    });
+    expect(messages(client.writes)).toEqual([]);
+
+    const newer = overlayState(200, true);
+    const older = overlayState(199, false);
+    events.publish({ type: "overlay_config_changed", payload: newer });
+    events.publish({ type: "overlay_config_changed", payload: older });
+
+    expect(messages(client.writes)).toEqual([{ type: "overlay_config_changed", payload: newer }]);
+    expect(messages(openClient().writes)).toContainEqual({
+      type: "overlay_config_changed",
+      payload: newer,
+    });
+  });
+});

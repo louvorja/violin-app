@@ -1074,3 +1074,120 @@ it.each([403, 429])("preserva status HTTP %s mesmo quando a última linha de std
   child.emit("close", 1);
   await expect(pending).rejects.toMatchObject({ kind: "forbidden", httpStatus: status });
 });
+
+describe("barreira de robô do YouTube (fallback de player_client)", () => {
+  const BOT_LINE = "ERROR: [youtube] T8YHfGrk3ok: Sign in to confirm you're not a bot\n";
+  const tools = { ytdlp: "/bin/yt-dlp", ffmpeg: "/bin/ffmpeg" };
+
+  function twoAttempts() {
+    const first = fakeChild();
+    const second = fakeChild();
+    let onSecond;
+    const secondSpawned = new Promise((resolve) => (onSecond = resolve));
+    const spawnImpl = vi
+      .fn()
+      .mockImplementationOnce(() => first)
+      .mockImplementationOnce(() => {
+        onSecond();
+        return second;
+      });
+    return { first, second, spawnImpl, secondSpawned: () => secondSpawned };
+  }
+
+  function clientOf(args) {
+    const idx = args.findIndex((a) => a.startsWith("youtube:player_client="));
+    return idx >= 0 ? args[idx].slice("youtube:player_client=".length) : null;
+  }
+
+  it("run repete com clientes alternativos quando o YouTube barra como robô e memoriza na janela", async () => {
+    const outDir = tmpDir();
+    const { first, second, spawnImpl, secondSpawned } = twoAttempts();
+    const botFallback = { until: 0 };
+    const now = () => 1_000_000;
+
+    const promise = runner.run({ tools, id: ID, outDir, spawnImpl, botFallback, now });
+    first.stderr.write(BOT_LINE);
+    first.emit("close", 1);
+    await secondSpawned();
+    fs.writeFileSync(path.join(outDir, `${ID}.mp4`), "video");
+    second.emit("close", 0);
+
+    const result = await promise;
+    expect(result.file).toBe(path.join(outDir, `${ID}.mp4`));
+    expect(clientOf(spawnImpl.mock.calls[0][1])).toBeNull();
+    expect(clientOf(spawnImpl.mock.calls[1][1])).toBe(runner.BOT_FALLBACK_PLAYER_CLIENT);
+    expect(botFallback.until).toBe(1_000_000 + runner.BOT_FALLBACK_TTL_MS);
+  });
+
+  it("dentro da janela ativa já começa pelos clientes alternativos sem gastar uma tentativa padrão", async () => {
+    const outDir = tmpDir();
+    const child = fakeChild();
+    const spawnImpl = vi.fn(() => child);
+    const botFallback = { until: 2_000_000 };
+
+    const promise = runner.run({ tools, id: ID, outDir, spawnImpl, botFallback, now: () => 1_500_000 });
+    fs.writeFileSync(path.join(outDir, `${ID}.mp4`), "video");
+    child.emit("close", 0);
+
+    await promise;
+    expect(spawnImpl).toHaveBeenCalledTimes(1);
+    expect(clientOf(spawnImpl.mock.calls[0][1])).toBe(runner.BOT_FALLBACK_PLAYER_CLIENT);
+  });
+
+  it("se os clientes alternativos também tomam bloqueio de robô na janela ativa, limpa e tenta o padrão uma vez", async () => {
+    const outDir = tmpDir();
+    const { first, second, spawnImpl, secondSpawned } = twoAttempts();
+    const botFallback = { until: 2_000_000 };
+
+    const promise = runner.run({ tools, id: ID, outDir, spawnImpl, botFallback, now: () => 1_500_000 });
+    first.stderr.write(BOT_LINE);
+    first.emit("close", 1);
+    await secondSpawned();
+    fs.writeFileSync(path.join(outDir, `${ID}.mp4`), "video");
+    second.emit("close", 0);
+
+    await promise;
+    expect(clientOf(spawnImpl.mock.calls[0][1])).toBe(runner.BOT_FALLBACK_PLAYER_CLIENT);
+    expect(clientOf(spawnImpl.mock.calls[1][1])).toBeNull();
+    expect(botFallback.until).toBe(0);
+  });
+
+  it("respeita playerClient explícito do chamador sem sobrescrever nem repetir", async () => {
+    const outDir = tmpDir();
+    const child = fakeChild();
+    const spawnImpl = vi.fn(() => child);
+    const botFallback = { until: 0 };
+
+    const promise = runner.run({
+      tools,
+      id: ID,
+      outDir,
+      playerClient: "mweb",
+      spawnImpl,
+      botFallback,
+    });
+    child.stderr.write(BOT_LINE);
+    child.emit("close", 1);
+
+    await expect(promise).rejects.toMatchObject({ kind: "bot" });
+    expect(spawnImpl).toHaveBeenCalledTimes(1);
+    expect(clientOf(spawnImpl.mock.calls[0][1])).toBe("mweb");
+  });
+
+  it("se o fallback também falhar como robô, não memoriza a preferência", async () => {
+    const outDir = tmpDir();
+    const { first, second, spawnImpl, secondSpawned } = twoAttempts();
+    const botFallback = { until: 0 };
+
+    const promise = runner.run({ tools, id: ID, outDir, spawnImpl, botFallback });
+    first.stderr.write(BOT_LINE);
+    first.emit("close", 1);
+    await secondSpawned();
+    second.stderr.write(BOT_LINE);
+    second.emit("close", 1);
+
+    await expect(promise).rejects.toMatchObject({ kind: "bot" });
+    expect(spawnImpl).toHaveBeenCalledTimes(2);
+    expect(botFallback.until).toBe(0);
+  });
+});

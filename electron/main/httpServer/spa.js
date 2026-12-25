@@ -146,7 +146,10 @@ function _bridgeScript(token, initialHash) {
   }
   let url = '/events';
   const t = tokenFromUrl() || token;
-  if (t) url += '?token=' + encodeURIComponent(t);
+  if (t) {
+    window.LJ_REMOTE_TOKEN = t;
+    url += '?token=' + encodeURIComponent(t);
+  }
   function deliver(msg) {
     if (!msg || typeof msg.type !== 'string') return;
     if (window.__ljSseDrained) {

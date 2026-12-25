@@ -2516,3 +2516,60 @@ describe("proveniência das falhas de YouTube", () => {
     expect(await manager.stream(B)).toMatchObject({ ok: false, error: { kind: "tools" }, diagnostic: { tools_ready: false, failure_phase: "tools" } });
   });
 });
+
+describe("barreira de robô do YouTube no gerenciador", () => {
+  const { BOT_FALLBACK_PLAYER_CLIENT, BOT_FALLBACK_TTL_MS } = require("../onlineVideo/runner.js");
+
+  it("quando a extração direta é barrada como robô, cai no yt-dlp com clientes alternativos em 1080p sem renovar yt-dlp", async () => {
+    let clock = 1_000_000;
+    const resolve = vi.fn(async () => {
+      throw new OnlineVideoError("bot", "Sign in to confirm you're not a bot");
+    });
+    const run = okRun();
+    const { manager, tools } = make({ resolve, run, now: () => clock });
+
+    const first = await manager.ensure(A);
+    expect(first).toMatchObject({ ok: true, id: A });
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][0]).toMatchObject({
+      playerClient: BOT_FALLBACK_PLAYER_CLIENT,
+      maxHeight: 1080,
+    });
+    expect(tools.refreshYtdlp).not.toHaveBeenCalled();
+
+    // Segundo vídeo dentro da janela vai direto aos clientes alternativos sem bater na barreira de novo
+    clock += 60_000;
+    const second = await manager.ensure(B);
+    expect(second).toMatchObject({ ok: true, id: B });
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1][0]).toMatchObject({
+      playerClient: BOT_FALLBACK_PLAYER_CLIENT,
+      maxHeight: 1080,
+    });
+
+    // Depois da janela expirar, volta a tentar o caminho direto rápido
+    clock += BOT_FALLBACK_TTL_MS;
+    const third = await manager.ensure(C);
+    expect(third).toMatchObject({ ok: true, id: C });
+    expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it("se o fallback também falhar como robô, limpa a janela e segue para o refresh de yt-dlp normal", async () => {
+    let clock = 1_000_000;
+    const resolve = vi.fn(async () => {
+      throw new OnlineVideoError("bot", "Sign in to confirm you're not a bot");
+    });
+    const run = vi.fn(async () => {
+      throw new OnlineVideoError("bot", "Sign in to confirm you're not a bot");
+    });
+    const { manager, tools } = make({ resolve, run, now: () => clock });
+
+    const res = await manager.ensure(A);
+    expect(res).toMatchObject({ ok: false, error: { kind: "bot" } });
+    expect(tools.refreshYtdlp).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+});

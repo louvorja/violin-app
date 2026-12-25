@@ -172,6 +172,8 @@ function createManager(cfg) {
   const cacheDir = path.join(workDir, ".ytdlp-cache");
   /** IDs cujo caminho direto tomou 403 recentemente: o próximo pedido vai direto ao yt-dlp. */
   const directBlocks = new Map();
+  /** Janela após o YouTube barrar o caminho direto como robô: evita repetir a falha em todo vídeo. */
+  let botFallbackUntil = 0;
   /** @type {Map<string, any>} */
   const jobs = new Map();
   /** Pedidos de URL direta em andamento (tocar já, sem baixar). */
@@ -238,6 +240,10 @@ function createManager(cfg) {
 
   function blockDirect(id) {
     directBlocks.set(id, now() + DIRECT_BLOCK_TTL_MS);
+  }
+
+  function isBotFallbackActive() {
+    return now() < botFallbackUntil;
   }
 
   const timeBucket = (ms) => {
@@ -542,11 +548,15 @@ function createManager(cfg) {
     const { id, controller } = job;
     const signal = controller.signal;
     let directAttempt = 0;
+    let botBlocked = isBotFallbackActive();
 
     // Uma URL assinada pode ser recusada por um edge mesmo com o vídeo válido.
     // Tenta o direto uma vez; se o CDN insistir no 403, bloqueia por um tempo e
     // vai direto ao yt-dlp completo (que re-resolve com o cliente dele).
-    while (!isDirectBlocked(id)) {
+    // Se o YouTube barrou a extração direta como robô, cai no yt-dlp completo com
+    // clientes alternativos (web_embedded/mweb/web_safari/android_vr) que mantêm
+    // 1080p via HLS/PO token em vez de cair para 360p ou rebaixar o yt-dlp.
+    while (!isDirectBlocked(id) && !botBlocked) {
       job.diagnostic.failure_phase = "extraction";
       const links = await resolveLinks(id, { maxHeight: job.maxHeight });
       if (signal.aborted) throw new OnlineVideoError("cancelled", "Download cancelado");
@@ -557,6 +567,10 @@ function createManager(cfg) {
             continue;
           }
           blockDirect(id);
+          break;
+        }
+        if (links.error.kind === "bot") {
+          botBlocked = true;
           break;
         }
         if (links.error.kind !== "format") {
@@ -607,27 +621,35 @@ function createManager(cfg) {
     job.settleReady(false);
     job.diagnostic.failure_phase = "ytdlp_download";
     job.diagnostic.delivery_path = "ytdlp_fallback";
-    return run({
-      tools: toolPaths,
-      ...potArgs(toolPaths),
-      id,
-      outDir: partial,
-      maxHeight: fallbackHeight,
-      cacheDir,
-      cookiesFile: cookies(),
-      jsRuntime: jsRuntime(),
-      signal,
-      onProgress: (p) =>
-        publish(job, {
-          phase: "downloading",
-          percent: overall(p.percent),
-          phasePercent: p.percent,
-          downloaded: p.downloaded,
-          total: p.total,
-          speed: p.speed,
-          eta: p.eta,
-        }),
-    });
+    try {
+      const downloaded = await run({
+        tools: toolPaths,
+        ...potArgs(toolPaths),
+        ...(botBlocked ? { playerClient: runner.BOT_FALLBACK_PLAYER_CLIENT } : {}),
+        id,
+        outDir: partial,
+        maxHeight: fallbackHeight,
+        cacheDir,
+        cookiesFile: cookies(),
+        jsRuntime: jsRuntime(),
+        signal,
+        onProgress: (p) =>
+          publish(job, {
+            phase: "downloading",
+            percent: overall(p.percent),
+            phasePercent: p.percent,
+            downloaded: p.downloaded,
+            total: p.total,
+            speed: p.speed,
+            eta: p.eta,
+          }),
+      });
+      if (botBlocked) botFallbackUntil = now() + runner.BOT_FALLBACK_TTL_MS;
+      return downloaded;
+    } catch (error) {
+      if (botBlocked && error?.kind === "bot") botFallbackUntil = 0;
+      throw error;
+    }
   }
 
   /** Espaço para as duas trilhas mais a cópia juntada; sem os tamanhos, o mínimo de sempre. */
