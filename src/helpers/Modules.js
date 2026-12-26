@@ -131,6 +131,34 @@ export default {
   },
 
   /**
+   * Pede para fechar várias abas de uma vez. Primeiro consulta todas as guardas
+   * e só fecha se nenhuma delas cancelar — assim "Fechar todos" não deixa um
+   * fechamento pela metade quando uma apresentação no ar pede confirmação.
+   *
+   * @param {string[]} ids
+   * @returns {Promise<boolean>}
+   */
+  async requestCloseMany(ids) {
+    const targets = (Array.isArray(ids) ? ids : []).filter((id) => this.check(id));
+    if (targets.length === 0) return true;
+
+    for (const id of targets) {
+      const guard = _closeGuards.get(id);
+      if (!guard) continue;
+      let ok = false;
+      try {
+        ok = (await guard()) !== false;
+      } catch {
+        ok = false;
+      }
+      if (!ok) return false;
+    }
+
+    for (const id of targets) this.close(id);
+    return true;
+  },
+
+  /**
    * Fecha um módulo (não importa se popup ou embedded).
    * @param {string} id
    */

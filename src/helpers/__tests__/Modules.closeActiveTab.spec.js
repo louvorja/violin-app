@@ -143,7 +143,41 @@ describe("guarda de fechamento (apresentação no ar)", () => {
   });
 });
 
-describe("Ctrl+Tab percorre a barra", () => {  it("avança e volta na ordem da barra, dando a volta nas pontas", () => {
+describe("fechamento em lote respeita as guardas", () => {
+  it("fecha as abas pedidas", async () => {
+    expect(await Modules.requestCloseMany(["hymnal", "bible"])).toBe(true);
+    expect(state.modules.hymnal.show).toBe(false);
+    expect(state.modules.bible.show).toBe(false);
+    expect(state.modules.musics.show).toBe(true);
+  });
+
+  it("não fecha nenhuma quando uma guarda cancela", async () => {
+    const off = setModuleCloseGuard("bible", async () => false);
+    try {
+      expect(await Modules.requestCloseMany(["hymnal", "bible"])).toBe(false);
+      expect(state.modules.hymnal.show).toBe(true);
+      expect(state.modules.bible.show).toBe(true);
+    } finally {
+      off();
+    }
+  });
+
+  it("consulta todas as guardas antes de fechar qualquer aba", async () => {
+    const offHymnal = setModuleCloseGuard("hymnal", async () => true);
+    const offBible = setModuleCloseGuard("bible", async () => false);
+    try {
+      expect(await Modules.requestCloseMany(["hymnal", "bible"])).toBe(false);
+      expect(state.modules.hymnal.show).toBe(true);
+      expect(state.modules.bible.show).toBe(true);
+    } finally {
+      offHymnal();
+      offBible();
+    }
+  });
+});
+
+describe("Ctrl+Tab percorre a barra", () => {
+  it("avança e volta na ordem da barra, dando a volta nas pontas", () => {
     Modules.cycleTab(1);
     expect(state.active_module).toBe("bible");
     Modules.cycleTab(1);

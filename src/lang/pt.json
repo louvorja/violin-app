@@ -1689,6 +1689,14 @@
     "bible_quick_search": "Busca bíblica rápida",
     "bible_quick_search_short": "Busca Bíblica",
     "open_modules": "Módulos abertos",
+    "open_modules_menu": {
+      "options": "Opções",
+      "close_module": "Fechar módulo",
+      "close_left": "Fechar módulos à esquerda",
+      "close_right": "Fechar módulos à direita",
+      "close_others": "Fechar os outros módulos",
+      "close_all": "Fechar todos os módulos"
+    },
     "ribbon_nav": "Navegação da Ribbon",
     "no_modules_open": "Nenhum módulo aberto",
     "empty_ribbon_page": "Selecione uma aba",

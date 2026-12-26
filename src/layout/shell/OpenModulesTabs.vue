@@ -1,6 +1,7 @@
 <template>
   <div
     v-if="openModules.length > 0"
+    ref="wrapper"
     class="subtabs-wrapper"
     :class="{ 'subtabs-wrapper--compact-web': isMobileWeb }"
     role="tablist"
@@ -30,6 +31,7 @@
           :data-tab="m.id"
           :aria-selected="isActive(m.id)"
           @click="focus(m.id)"
+          @contextmenu.prevent.stop="onTabContextMenu(m.id, $event)"
           @animationend="onTabAnimationEnd(m.id, $event)"
         >
           <LjIcon
@@ -54,11 +56,23 @@
         </button>
       </template>
     </draggable>
+
+    <LjMenu
+      v-model:open="contextOpen"
+      :items="contextItems"
+      side="bottom"
+      align="start"
+      lazy-content
+    >
+      <template #trigger>
+        <span class="subtab-ctx-anchor" aria-hidden="true" />
+      </template>
+    </LjMenu>
   </div>
 </template>
 
 <script setup>
-import { LjIcon } from "@/components/ui";
+import { LjIcon, LjMenu } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useViewport } from "@/composables/useViewport";
@@ -68,6 +82,7 @@ import draggable from "vuedraggable";
 import $appdata from "@/helpers/AppData";
 import $userdata from "@/helpers/UserData";
 import $modules from "@/helpers/Modules";
+import { optionsTabForModule } from "@/helpers/ModuleOptionsTab";
 import { getAllModules } from "@/config/modules";
 import { KEYS } from "@/constants/UserDataKeys";
 
@@ -117,6 +132,7 @@ function onReorder() {
  * é o Sortable.
  */
 const strip = ref(null);
+const wrapper = ref(null);
 const dragging = ref(false);
 const enteringTabs = reactive(new Set());
 const enterTimers = new Map();
@@ -283,11 +299,109 @@ function focus(id) {
 function close(id) {
   void $modules.requestClose(id);
 }
+
+/* ------------------------------------------------------------------ */
+/*  Menu de contexto (botão direito na aba)                            */
+/* ------------------------------------------------------------------ */
+
+const contextOpen = ref(false);
+const contextTargetId = ref(null);
+
+/**
+ * Abre o menu no ponto do clique. A âncora fica fora do `.subtabs` para não
+ * ser recortada pelo overflow horizontal da faixa.
+ */
+function onTabContextMenu(id, event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const anchor = wrapper.value?.querySelector(".subtab-ctx-anchor");
+  if (anchor) {
+    anchor.style.left = "0px";
+    anchor.style.top = "0px";
+    const base = anchor.getBoundingClientRect();
+    anchor.style.left = `${event.clientX - base.left}px`;
+    anchor.style.top = `${event.clientY - base.top}px`;
+  }
+  contextTargetId.value = id;
+  contextOpen.value = true;
+}
+
+function openOptionsFor(id) {
+  window.dispatchEvent(
+    new CustomEvent("louvorja:open-options", { detail: { tab: optionsTabForModule(id) } })
+  );
+}
+
+function closeMany(ids) {
+  if (!ids.length) return;
+  void $modules.requestCloseMany(ids);
+}
+
+const contextItems = computed(() => {
+  const id = contextTargetId.value;
+  if (!id) return [];
+
+  const tabs = openModules.value;
+  const index = tabs.findIndex((m) => m.id === id);
+  const left = index > 0 ? tabs.slice(0, index).map((m) => m.id) : [];
+  const right = index >= 0 ? tabs.slice(index + 1).map((m) => m.id) : [];
+  const others = tabs.filter((m) => m.id !== id).map((m) => m.id);
+  const all = tabs.map((m) => m.id);
+
+  return [
+    {
+      label: t("shell.open_modules_menu.options"),
+      icon: ICONS.UI.OPTIONS,
+      action: () => openOptionsFor(id),
+    },
+    { separator: true },
+    {
+      label: t("shell.open_modules_menu.close_module"),
+      icon: ICONS.ACTIONS.CLOSE,
+      action: () => void $modules.requestClose(id),
+    },
+    {
+      label: t("shell.open_modules_menu.close_left"),
+      icon: ICONS.ACTIONS.PREVIOUS_BOLD,
+      disabled: left.length === 0,
+      action: () => closeMany(left),
+    },
+    {
+      label: t("shell.open_modules_menu.close_right"),
+      icon: ICONS.ACTIONS.NEXT_BOLD,
+      disabled: right.length === 0,
+      action: () => closeMany(right),
+    },
+    {
+      label: t("shell.open_modules_menu.close_others"),
+      icon: ICONS.ACTIONS.CLEAN,
+      disabled: others.length === 0,
+      action: () => closeMany(others),
+    },
+    { separator: true },
+    {
+      label: t("shell.open_modules_menu.close_all"),
+      icon: ICONS.ACTIONS.CLOSE,
+      action: () => closeMany(all),
+    },
+  ];
+});
 </script>
 
 <style scoped>
 .subtabs-wrapper {
   flex-shrink: 0;
+}
+
+/* Âncora invisível do menu de contexto: posicionada no ponto do clique antes
+   de abrir, fora da faixa com overflow para o menu não ser recortado. */
+.subtab-ctx-anchor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
 }
 
 .subtabs {
