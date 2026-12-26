@@ -82,6 +82,8 @@ export const KEYS = {
       GRID_LAYOUT: `${MODULES_BIBLE}.grid_layout`,
       /** Clicar no versículo já projeta (padrão). Desligado: o clique só marca e o duplo clique ou o Enter projetam. */
       PROJECT_ON_CLICK: `${MODULES_BIBLE}.project_on_click`,
+      /** Versão escolhida no seletor do módulo — reabre nela ao iniciar. */
+      SELECTED_VERSION: `${MODULES_BIBLE}.selected_version`,
       DATA: {
         ROOT: `${MODULES_BIBLE_DATA}`,
         ID_BIBLE_VERSION: `${MODULES_BIBLE_DATA}.id_bible_version`,

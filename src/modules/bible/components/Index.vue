@@ -874,8 +874,17 @@ async function loadData(): Promise<void> {
       loading.value = false;
       return;
     }
-    if (!bible.id_bible_version) {
-      await selVersion(versions.value[0].id_bible_version);
+    const currentValid = versions.value.some(
+      (version) => version.id_bible_version === bible.id_bible_version
+    );
+    if (!currentValid) {
+      const saved = UserData.get<number | null>(KEYS.MODULES.BIBLE.SELECTED_VERSION, null);
+      const savedValid =
+        typeof saved === "number" &&
+        Number.isSafeInteger(saved) &&
+        saved > 0 &&
+        versions.value.some((version) => version.id_bible_version === saved);
+      await selVersion(savedValid ? saved : versions.value[0].id_bible_version);
       return;
     }
   }
@@ -919,6 +928,9 @@ async function selVersion(id_bible_version: number | null): Promise<void> {
   if (id_bible_version) bible.id_bible_version = id_bible_version;
   bible.version = version.value?.abbreviation ?? null;
   AppData.set(KEYS.MODULES.BIBLE.DATA.ID_BIBLE_VERSION, bible.id_bible_version);
+  if (bible.id_bible_version) {
+    UserData.set(KEYS.MODULES.BIBLE.SELECTED_VERSION, bible.id_bible_version);
+  }
   bible.verses = [];
   last_verse.value = 1;
   await loadData();
