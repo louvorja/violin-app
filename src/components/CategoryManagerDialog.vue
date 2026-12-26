@@ -6,6 +6,12 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="cat-toolbar">
+      <LjSwitch
+        class="cat-toolbar__sidebar"
+        :model-value="categoriesSidebar"
+        :label="$t('components.category_bar.sidebar')"
+        @update:model-value="$emit('update:categoriesSidebar', $event)"
+      />
       <LjButton size="sm" variant="primary" :icon="ICONS.ACTIONS.ADD" @click="openNewCategory">
         {{ $t("shell.category.new_category") }}
       </LjButton>
@@ -161,6 +167,7 @@ import {
   LjField,
   LjIcon,
   LjInput,
+  LjSwitch,
 } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { CATEGORY_COLOR_PRESETS, CATEGORY_ICON_OPTIONS } from "@/constants/CategoryOptions";
@@ -187,15 +194,19 @@ const props = withDefaults(
     iconOptions?: { value: string }[];
     colorPresets?: string[];
     moduleId: string;
+    /** Categorias na lateral esquerda do módulo em vez da faixa superior. */
+    categoriesSidebar?: boolean;
   }>(),
   {
     iconOptions: () => CATEGORY_ICON_OPTIONS,
     colorPresets: () => CATEGORY_COLOR_PRESETS,
+    categoriesSidebar: false,
   }
 );
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
+  "update:categoriesSidebar": [value: boolean];
   save: [category: CategoryFileData];
   delete: [id: string];
 }>();
@@ -333,7 +344,10 @@ defineExpose({ openEditCategory });
 
 .cat-toolbar {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--lj-space-3);
   margin-bottom: var(--lj-space-5);
 }
 

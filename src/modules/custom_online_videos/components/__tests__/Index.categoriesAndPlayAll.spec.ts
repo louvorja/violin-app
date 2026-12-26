@@ -21,6 +21,7 @@ const closeMedia = vi.fn(() => {
   stageEpoch.value++;
 });
 const viewModePref = ref<string>("grid");
+const categoriesSidebarPref = ref(false);
 const downloadState = vi.fn(() => "none");
 const exportFile = vi.fn(async () => ({ ok: true, path: "/tmp/video.mp4" }));
 
@@ -125,11 +126,16 @@ vi.mock("@/helpers/Snackbar", () => ({
 vi.mock("@/helpers/UserData", () => ({
   default: {
     get: (key: string, fallback?: unknown) =>
-      key === "options.online_video_view_mode" ? viewModePref.value : fallback,
+      key === "options.online_video_view_mode"
+        ? viewModePref.value
+        : key === "modules.custom_online_videos.categories_sidebar"
+          ? categoriesSidebarPref.value
+          : fallback,
   },
 }));
 
 const { default: Index } = await import("../Index.vue");
+const { default: CategoryChipsBar } = await import("@/components/CategoryChipsBar.vue");
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -219,6 +225,7 @@ describe("custom_online_videos — categorias visíveis e Tocar Todas (#51, #67)
     snackbarSuccess.mockClear();
     snackbarError.mockClear();
     viewModePref.value = "grid";
+    categoriesSidebarPref.value = false;
     downloadState.mockReset().mockReturnValue("none");
     exportFile.mockClear();
   });
@@ -233,11 +240,33 @@ describe("custom_online_videos — categorias visíveis e Tocar Todas (#51, #67)
     expect(scroll.exists()).toBe(true);
     expect(scroll.element.contains(chips.element)).toBe(false);
     expect(chips.classes()).not.toContain("cv-chips--dragging");
+    expect(wrapper.find(".cv-workspace--sidebar").exists()).toBe(false);
+    expect(wrapper.findComponent(CategoryChipsBar).props("layout")).toBe("bar");
 
     draggingId.value = "v1";
     await flush();
 
     expect(wrapper.find(".cv-chips").classes()).toContain("cv-chips--dragging");
+    expect(wrapper.find(".cv-chips-drag-hint").exists()).toBe(true);
+  });
+
+  it("categorias na lateral ficam à esquerda da lista e continuam aceitando arraste", async () => {
+    categoriesSidebarPref.value = true;
+    const wrapper = mountView();
+    await flush();
+
+    expect(wrapper.find(".cv-workspace--sidebar").exists()).toBe(true);
+    expect(wrapper.find(".cv-chips--sidebar").exists()).toBe(true);
+    expect(wrapper.findComponent(CategoryChipsBar).props("layout")).toBe("sidebar");
+    const workspace = wrapper.find(".cv-workspace").element;
+    const children = Array.from(workspace.children);
+    expect(children.indexOf(wrapper.find(".cv-chips").element)).toBeLessThan(
+      children.indexOf(wrapper.find(".cv-scroll").element)
+    );
+
+    draggingId.value = "v1";
+    await flush();
+    expect(wrapper.find(".cv-chips--dragging").exists()).toBe(true);
     expect(wrapper.find(".cv-chips-drag-hint").exists()).toBe(true);
   });
 

@@ -44,4 +44,19 @@ describe("layout de rolagem dos módulos com grade", () => {
     expect(rule(css, ".bgm-root")).toMatch(/display:\s*flex/);
     expectScrollableGrid(css, ".bgs-audio-grid");
   });
+
+  it("categorias na lateral têm altura limitada em todos os módulos para a lista rolar", () => {
+    const cases: Array<[string, string]> = [
+      ["background_projection/components/Index.vue", ".bg-category-chips--sidebar"],
+      ["background_sound/components/Index.vue", ".bgs-chips--sidebar"],
+      ["media_library/components/Index.vue", ".media-category-sidebar"],
+      ["custom_online_videos/components/Index.vue", ".cv-chips--sidebar"],
+    ];
+    for (const [file, selector] of cases) {
+      const sidebar = rule(cssOf(file), selector);
+      expect(sidebar).toMatch(/height:\s*100%/);
+      expect(sidebar).toMatch(/min-height:\s*0/);
+      expect(sidebar).toMatch(/overflow:\s*hidden/);
+    }
+  });
 });

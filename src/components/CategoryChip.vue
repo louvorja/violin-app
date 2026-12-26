@@ -7,6 +7,7 @@
         :class="{
           'lj-category-chip--active': active,
           'lj-category-chip--drop-target': dropTarget,
+          'lj-category-chip--sidebar': layout === 'sidebar',
         }"
         :style="{ '--category-chip-color': color }"
         role="button"
@@ -93,6 +94,8 @@ const props = withDefaults(
     editable?: boolean;
     /** Em contextos de filtro, o chip não abre o menu de ações. */
     showMenu?: boolean;
+    /** `chip` = pílula horizontal; `sidebar` = linha vertical da lateral. */
+    layout?: "chip" | "sidebar";
   }>(),
   {
     categoryId: "",
@@ -110,6 +113,7 @@ const props = withDefaults(
     editLabel: "",
     editable: true,
     showMenu: true,
+    layout: "chip",
   }
 );
 
@@ -203,9 +207,82 @@ defineEmits<{
   line-height: 16px;
 }
 
+/* Linha vertical na lateral: mesmo desenho das categorias das abas do Modo
+   apresentação (ícone colorido, nome e contador; ativo com faixa laranja). */
+.lj-category-chip--sidebar {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 27px;
+  flex-shrink: 0;
+  padding: 0 8px 0 9px;
+  border: none;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--lj-text);
+  opacity: 1;
+  gap: 6px;
+  line-height: normal;
+  white-space: nowrap;
+  transition:
+    background var(--lj-transition-fast),
+    border-color var(--lj-transition-fast);
+}
+
+.lj-category-chip--sidebar .lj-category-chip__img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.lj-category-chip--sidebar:hover {
+  background: var(--lj-hover-bg);
+  opacity: 1;
+}
+
+.lj-category-chip--sidebar.lj-category-chip--active {
+  background: var(--lj-live-active-bg);
+  border-left-color: var(--lj-orange);
+}
+
+.lj-category-chip--sidebar.lj-category-chip--drop-target {
+  outline: 2px dashed var(--lj-ui-accent);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--lj-ui-accent-soft);
+  opacity: 1;
+}
+
+.lj-category-chip--sidebar .lj-category-chip__icon {
+  width: 16px;
+  height: 16px;
+  color: var(--category-chip-color);
+}
+
+.lj-category-chip--sidebar .lj-category-chip__name {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.lj-category-chip--sidebar .lj-category-chip__count {
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--lj-text-subtle);
+  font-family: var(--lj-font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
 @media (pointer: coarse) {
   .lj-category-chip {
     min-height: 44px;
+  }
+
+  .lj-category-chip--sidebar {
+    height: 44px;
   }
 }
 </style>

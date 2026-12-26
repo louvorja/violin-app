@@ -67,6 +67,8 @@ export const KEYS = {
       FADE_DURATION: `${MODULES}.${ModuleEnum.BACKGROUND_PROJECTION}.fade_duration`,
       LOOP_FADE: `${MODULES}.${ModuleEnum.BACKGROUND_PROJECTION}.loop_fade`,
       IS_PLAYING: `${MODULES}.${ModuleEnum.BACKGROUND_PROJECTION}.is_playing`,
+      /** Categorias na lateral esquerda do módulo (desligado = topo). */
+      CATEGORIES_SIDEBAR: `${MODULES}.${ModuleEnum.BACKGROUND_PROJECTION}.categories_sidebar`,
     },
     BIBLE: {
       SHOW_RETURN: `${MODULES_BIBLE}.show_return`,
@@ -96,6 +98,8 @@ export const KEYS = {
       SORT_MODE: `${MODULES}.${ModuleEnum.BACKGROUND_SOUND}.sort_mode`,
       /** Som marcado como padrão (id do arquivo da biblioteca) — ponteiro único. */
       DEFAULT_ID: `${MODULES}.${ModuleEnum.BACKGROUND_SOUND}.default_id`,
+      /** Categorias na lateral esquerda do módulo (desligado = topo). */
+      CATEGORIES_SIDEBAR: `${MODULES}.${ModuleEnum.BACKGROUND_SOUND}.categories_sidebar`,
     },
     LITURGY: {
       ACTIVE_DAY: `${MODULES_LITURGY}.active_day`,
@@ -226,6 +230,8 @@ export const KEYS = {
       INTERCESSORY_BACKGROUND: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.intercessory_background`,
       TRANSITION_TYPE: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.transition_type`,
       TRANSITION_DURATION: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.transition_duration`,
+      /** Categorias na lateral esquerda do módulo (desligado = topo). */
+      CATEGORIES_SIDEBAR: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.categories_sidebar`,
       /** Parâmetros da transição — folhas por efeito (via tabela) + `EASE` compartilhado. */
       TRANSITION_OPTIONS: {
         ROOT: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.transition_options`,
@@ -264,6 +270,8 @@ export const KEYS = {
     },
     CUSTOM_ONLINE_VIDEOS: {
       SORT_MODE: `${MODULES}.${ModuleEnum.CUSTOM_ONLINE_VIDEOS}.sort_mode`,
+      /** Categorias na lateral esquerda do módulo (desligado = topo). */
+      CATEGORIES_SIDEBAR: `${MODULES}.${ModuleEnum.CUSTOM_ONLINE_VIDEOS}.categories_sidebar`,
     },
     OVERLAY: {
       ENABLED: `${MODULES}.${ModuleEnum.OVERLAY}.enabled`,

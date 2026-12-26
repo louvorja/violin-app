@@ -116,7 +116,8 @@
       "alpha_desc": "Ordem alfabética (Z–A)",
       "custom": "Personalizada",
       "show_all": "Mostrar todas as categorias",
-      "hide_all": "Ocultar todas as categorias"
+      "hide_all": "Ocultar todas as categorias",
+      "sidebar": "Categorias na lateral"
     },
 
     "customization": {

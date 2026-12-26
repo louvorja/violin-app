@@ -57,7 +57,19 @@
       <LjDivider v-show="!mobileLayout || mobileView === 'library'" />
 
       <!-- Split -->
-      <div class="media-split">
+      <div class="media-split" :class="{ 'media-split--sidebar': categoriesSidebarEffective }">
+        <!-- Categorias à esquerda do módulo inteiro (biblioteca + playlist) -->
+        <aside
+          v-if="categoriesSidebarEffective && showCategoryFilter"
+          class="media-category-sidebar"
+        >
+          <CategoryChipsBar
+            layout="sidebar"
+            v-bind="categoryBarProps"
+            v-on="categoryBarListeners"
+          />
+        </aside>
+
         <!-- Library -->
         <div v-show="!mobileLayout || mobileView === 'library'" class="media-library">
           <!-- Aba Canva: conteúdo remoto, navegação por pastas, sem busca local. -->
@@ -99,34 +111,11 @@
             </div>
 
             <!-- Chips de categorias (filtro) -->
-            <div v-if="categories.length || uncategorizedCount > 0" class="media-chips">
+            <div v-if="!categoriesSidebarEffective && showCategoryFilter" class="media-chips">
               <CategoryChipsBar
-                :title="tm('categories')"
-                :categories="categories"
-                :selected-ids="selectedCategoryIds"
-                :uncategorized-label="tm('uncategorized')"
-                :uncategorized-icon="ICONS.UI.FILE_MULTIPLE"
-                uncategorized-color="var(--lj-text-subtle)"
-                :uncategorized-count="uncategorizedCount"
-                :count-for="categoryCount"
-                :drop-target-id="dropTargetId"
-                :add-item-label="t('ribbon.btn.add_item')"
-                :add-all-label="tm('add_all_to_playlist')"
-                :edit-label="t('shell.category.edit_category')"
-                :sort-mode="sortMode"
-                :sort-options="sortOptions"
-                :sort-label="t('components.category_bar.sort')"
-                :show-all-label="t('components.category_bar.show_all')"
-                :hide-all-label="t('components.category_bar.hide_all')"
-                @update:selected-ids="selectedCategoryIds = $event"
-                @update:sort-mode="sortMode = $event"
-                @select="onCategoryChipClick"
-                @add="onCategoryAddClick"
-                @add-all="onCategoryAddAllClick"
-                @edit="editCategoryFromChip"
-                @dragover="onCategoryDragOver"
-                @dragleave="onCategoryDragLeave"
-                @drop="onCategoryDrop"
+                layout="bar"
+                v-bind="categoryBarProps"
+                v-on="categoryBarListeners"
               />
             </div>
             <div v-if="filteredFiles.length" class="media-grid">
@@ -430,6 +419,7 @@
       <CategoryManagerDialog
         ref="categoryManagerRef"
         v-model="showManageDialog"
+        v-model:categories-sidebar="categoriesSidebar"
         :categories="categories"
         :saving="saving"
         module-id="media_library"
@@ -494,7 +484,8 @@ import { hasMediaCategoryDrag } from "@/helpers/MediaCategoryDrag";
 import { useCategoryDrag } from "@/composables/useCategoryDrag";
 import { useCardReorder } from "@/composables/useCardReorder";
 import { useItemSortMode } from "@/composables/useItemSortMode";
-import { sortByMode } from "@/helpers/ItemSort";
+import { useCategorySidebar } from "@/composables/useCategorySidebar";
+import { sortByMode, type ItemSortMode } from "@/helpers/ItemSort";
 import CategoryDragGhost from "@/components/CategoryDragGhost.vue";
 import CategoryChipsBar from "@/components/CategoryChipsBar.vue";
 import CategoryItemIcon from "@/components/CategoryItemIcon.vue";
@@ -544,6 +535,13 @@ const showIntercessoryBackground = ref(false);
 const { width: viewportWidth } = useViewport();
 const mobileLayout = computed(() => !Platform.isDesktop && viewportWidth.value <= 1000);
 const mobileView = ref<"library" | "playlist">("library");
+const categoriesSidebar = useCategorySidebar(KEYS.MODULES.MEDIA_LIBRARY.CATEGORIES_SIDEBAR);
+const categoriesSidebarEffective = computed(
+  () =>
+    categoriesSidebar.value &&
+    !mobileLayout.value &&
+    !(viewportWidth.value > 0 && viewportWidth.value <= 900)
+);
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -776,6 +774,42 @@ function editCategoryFromChip(categoryId: string): void {
   // diálogos sobrepostos e o primeiro clique caía no backdrop do de baixo.
   categoryManagerRef.value?.openEditCategory(category);
 }
+
+const categoryBarProps = computed(() => ({
+  title: tm("categories"),
+  categories: categories.value,
+  selectedIds: selectedCategoryIds.value,
+  uncategorizedLabel: tm("uncategorized"),
+  uncategorizedIcon: ICONS.UI.FILE_MULTIPLE,
+  uncategorizedColor: "var(--lj-text-subtle)",
+  uncategorizedCount: uncategorizedCount.value,
+  countFor: categoryCount,
+  dropTargetId: dropTargetId.value,
+  addItemLabel: t("ribbon.btn.add_item"),
+  addAllLabel: tm("add_all_to_playlist"),
+  editLabel: t("shell.category.edit_category"),
+  sortMode: sortMode.value,
+  sortOptions: sortOptions.value,
+  sortLabel: t("components.category_bar.sort"),
+  showAllLabel: t("components.category_bar.show_all"),
+  hideAllLabel: t("components.category_bar.hide_all"),
+}));
+
+const categoryBarListeners = {
+  "update:selected-ids": (ids: Set<string>) => {
+    selectedCategoryIds.value = ids;
+  },
+  "update:sort-mode": (mode: ItemSortMode) => {
+    sortMode.value = mode;
+  },
+  select: onCategoryChipClick,
+  add: onCategoryAddClick,
+  "add-all": onCategoryAddAllClick,
+  edit: editCategoryFromChip,
+  dragover: onCategoryDragOver,
+  dragleave: onCategoryDragLeave,
+  drop: onCategoryDrop,
+};
 
 const uncategorizedCount = computed(() => {
   const ids = new Set(categories.value.map((c) => c.id));
@@ -1578,6 +1612,14 @@ const painelVisivel = computed(
     (pdfNoPalco.value || nativoAtivo.value || nativoAbrindo.value) &&
     !painelOculto.value &&
     libraryFilter.value !== "canva"
+);
+
+/** Filtro de categorias: some na aba Canva e no painel do PDF, como os chips. */
+const showCategoryFilter = computed(
+  () =>
+    (categories.value.length > 0 || uncategorizedCount.value > 0) &&
+    libraryFilter.value !== "canva" &&
+    !painelVisivel.value
 );
 const arquivoNoPalco = computed(() =>
   palco.value?.fileId ? (files.value.find((f) => f.id === palco.value?.fileId) ?? null) : null
@@ -2807,6 +2849,19 @@ onDeactivated(() => {
   display: flex;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+}
+
+.media-category-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 224px;
+  min-width: 200px;
+  height: 100%;
+  min-height: 0;
+  padding: var(--lj-space-4) var(--lj-space-2) var(--lj-space-4) var(--lj-space-3);
+  border-right: 1px solid var(--lj-surface-border);
   overflow: hidden;
 }
 

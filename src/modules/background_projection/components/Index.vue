@@ -19,134 +19,147 @@
         <span class="lj-u-spacer" />
       </div>
 
-      <!-- Category chips -->
-      <div v-if="categories.length || uncategorizedCount > 0" class="bg-category-chips">
-        <CategoryChipsBar
-          :title="tm('categories')"
-          :categories="categories"
-          :selected-ids="selectedCategoryIds"
-          :uncategorized-label="tm('uncategorized')"
-          :uncategorized-icon="ICONS.MEDIA.IMAGE_MULTIPLE"
-          :uncategorized-color="'var(--lj-gray-500)'"
-          :uncategorized-count="uncategorizedCount"
-          :count-for="categoryCount"
-          :drop-target-id="dropTargetId"
-          :add-item-label="t('ribbon.btn.add_item')"
-          :edit-label="t('shell.category.edit_category')"
-          :sort-mode="sortMode"
-          :sort-options="sortOptions"
-          :sort-label="t('components.category_bar.sort')"
-          :show-all-label="t('components.category_bar.show_all')"
-          :hide-all-label="t('components.category_bar.hide_all')"
-          @update:selected-ids="selectedCategoryIds = $event"
-          @update:sort-mode="sortMode = $event"
-          @select="onCategoryChipClick"
-          @add="addItemsToCategory"
-          @edit="editCategoryFromChip"
-          @dragover="onCategoryDragOver"
-          @dragleave="onCategoryDragLeave"
-          @drop="onCategoryDrop"
-        />
-      </div>
+      <div class="bg-workspace" :class="{ 'bg-workspace--sidebar': categoriesSidebarEffective }">
+        <!-- Category chips: faixa no topo ou lateral esquerda -->
+        <aside
+          v-if="categories.length || uncategorizedCount > 0"
+          class="bg-category-chips"
+          :class="{ 'bg-category-chips--sidebar': categoriesSidebarEffective }"
+        >
+          <CategoryChipsBar
+            :layout="categoriesSidebarEffective ? 'sidebar' : 'bar'"
+            :title="tm('categories')"
+            :categories="categories"
+            :selected-ids="selectedCategoryIds"
+            :uncategorized-label="tm('uncategorized')"
+            :uncategorized-icon="ICONS.MEDIA.IMAGE_MULTIPLE"
+            :uncategorized-color="'var(--lj-gray-500)'"
+            :uncategorized-count="uncategorizedCount"
+            :count-for="categoryCount"
+            :drop-target-id="dropTargetId"
+            :add-item-label="t('ribbon.btn.add_item')"
+            :edit-label="t('shell.category.edit_category')"
+            :sort-mode="sortMode"
+            :sort-options="sortOptions"
+            :sort-label="t('components.category_bar.sort')"
+            :show-all-label="t('components.category_bar.show_all')"
+            :hide-all-label="t('components.category_bar.hide_all')"
+            @update:selected-ids="selectedCategoryIds = $event"
+            @update:sort-mode="sortMode = $event"
+            @select="onCategoryChipClick"
+            @add="addItemsToCategory"
+            @edit="editCategoryFromChip"
+            @dragover="onCategoryDragOver"
+            @dragleave="onCategoryDragLeave"
+            @drop="onCategoryDrop"
+          />
+        </aside>
 
-      <LjDivider />
+        <div class="bg-content">
+          <LjDivider v-if="!categoriesSidebarEffective" />
 
-      <!-- Grid -->
-      <div v-if="filteredFiles.length" class="bg-grid">
-        <LjContextMenu v-for="file in filteredFiles" :key="file.id" :items="fileMenuItems(file)">
-          <div
-            class="bg-grid-item"
-            :class="{ 'lj-u-order-target': orderTargetId === file.id }"
-            :style="{ '--card-category-color': getCategoryColor(file.categoryId) }"
-            draggable="true"
-            @mouseenter="onHoverStart(file)"
-            @mouseleave="onHoverEnd"
-            @dragstart="onCardDragStart($event, file)"
-            @dragend="onCardDragEnd"
-            @dragover="onCardOrderDragOver($event, file.id)"
-            @dragleave="onCardOrderDragLeave($event, file.id)"
-            @drop="onCardOrderDrop($event, file.id)"
-            @touchstart.passive="onCardTouchStart($event, file)"
-          >
-            <button
-              type="button"
-              class="bg-grid-thumb"
-              draggable="true"
-              :class="{
-                'bg-grid-thumb--selected': selectedId === file.id,
-                'bg-grid-thumb--playing': selectedId === file.id && isPlaying,
-              }"
-              :title="file.name"
-              @click="onCardClick(file)"
-              @dragstart.stop="onCardDragStart($event, file)"
-              @dragend="onCardDragEnd"
+          <!-- Grid -->
+          <div v-if="filteredFiles.length" class="bg-grid">
+            <LjContextMenu
+              v-for="file in filteredFiles"
+              :key="file.id"
+              :items="fileMenuItems(file)"
             >
-              <img
-                v-if="file.thumb"
-                :src="file.thumb"
-                class="bg-grid-img"
-                alt=""
-                draggable="false"
-              />
-              <video
-                v-else-if="hoverFile?.id === file.id && file.type === 'video' && file.path"
-                ref="hoverVideoRef"
-                :src="resolvePath(file.path)"
-                class="bg-grid-img"
-                muted
-                autoplay
-                draggable="false"
-              />
-              <span v-else class="bg-grid-icon">
-                <LjIcon
-                  :icon="file.type === 'image' ? ICONS.MEDIA.IMAGE : ICONS.MEDIA.VIDEO_FILE"
-                  :size="32"
-                />
-              </span>
-              <CategoryItemIcon
-                v-if="getCategory(file.categoryId)"
-                placement="top-left"
-                translucent
-                :icon="getCategory(file.categoryId)?.icon || ''"
-                :icon-type="getCategory(file.categoryId)?.iconType || 'icon'"
-                :color="getCategory(file.categoryId)?.color || 'var(--lj-gray-500)'"
-                :label="getCategory(file.categoryId)?.name || ''"
-              />
-              <span class="bg-grid-badge">{{ fileBadge(file) }}</span>
-              <span v-if="selectedId === file.id && !isPlaying" class="bg-grid-check">
-                <LjIcon :icon="ICONS.UI.CHECK_CIRCLE" :size="22" class="bg-grid-check__icon" />
-              </span>
-              <span v-if="selectedId === file.id && isPlaying" class="bg-grid-playing">
-                <LjIcon :icon="ICONS.PLAYER.PLAY" :size="20" class="bg-grid-playing__icon" />
-              </span>
-            </button>
-            <div class="bg-grid-name">{{ file.name }}</div>
-            <div class="bg-grid-actions" data-no-category-drag @dragstart.stop.prevent>
-              <LjButton
-                size="sm"
-                variant="ghost"
-                icon-only
-                :icon="ICONS.ACTIONS.EDIT"
-                :aria-label="tm('rename')"
-                :title="tm('rename')"
-                @click.stop="startRename(file)"
-              />
-              <LjButton
-                size="sm"
-                variant="ghost"
-                icon-only
-                class="bg-grid-actions__danger"
-                :icon="ICONS.ACTIONS.DELETE"
-                :aria-label="tm('delete')"
-                :title="tm('delete')"
-                @click.stop="removeFile(file)"
-              />
-            </div>
+              <div
+                class="bg-grid-item"
+                :class="{ 'lj-u-order-target': orderTargetId === file.id }"
+                :style="{ '--card-category-color': getCategoryColor(file.categoryId) }"
+                draggable="true"
+                @mouseenter="onHoverStart(file)"
+                @mouseleave="onHoverEnd"
+                @dragstart="onCardDragStart($event, file)"
+                @dragend="onCardDragEnd"
+                @dragover="onCardOrderDragOver($event, file.id)"
+                @dragleave="onCardOrderDragLeave($event, file.id)"
+                @drop="onCardOrderDrop($event, file.id)"
+                @touchstart.passive="onCardTouchStart($event, file)"
+              >
+                <button
+                  type="button"
+                  class="bg-grid-thumb"
+                  draggable="true"
+                  :class="{
+                    'bg-grid-thumb--selected': selectedId === file.id,
+                    'bg-grid-thumb--playing': selectedId === file.id && isPlaying,
+                  }"
+                  :title="file.name"
+                  @click="onCardClick(file)"
+                  @dragstart.stop="onCardDragStart($event, file)"
+                  @dragend="onCardDragEnd"
+                >
+                  <img
+                    v-if="file.thumb"
+                    :src="file.thumb"
+                    class="bg-grid-img"
+                    alt=""
+                    draggable="false"
+                  />
+                  <video
+                    v-else-if="hoverFile?.id === file.id && file.type === 'video' && file.path"
+                    ref="hoverVideoRef"
+                    :src="resolvePath(file.path)"
+                    class="bg-grid-img"
+                    muted
+                    autoplay
+                    draggable="false"
+                  />
+                  <span v-else class="bg-grid-icon">
+                    <LjIcon
+                      :icon="file.type === 'image' ? ICONS.MEDIA.IMAGE : ICONS.MEDIA.VIDEO_FILE"
+                      :size="32"
+                    />
+                  </span>
+                  <CategoryItemIcon
+                    v-if="getCategory(file.categoryId)"
+                    placement="top-left"
+                    translucent
+                    :icon="getCategory(file.categoryId)?.icon || ''"
+                    :icon-type="getCategory(file.categoryId)?.iconType || 'icon'"
+                    :color="getCategory(file.categoryId)?.color || 'var(--lj-gray-500)'"
+                    :label="getCategory(file.categoryId)?.name || ''"
+                  />
+                  <span class="bg-grid-badge">{{ fileBadge(file) }}</span>
+                  <span v-if="selectedId === file.id && !isPlaying" class="bg-grid-check">
+                    <LjIcon :icon="ICONS.UI.CHECK_CIRCLE" :size="22" class="bg-grid-check__icon" />
+                  </span>
+                  <span v-if="selectedId === file.id && isPlaying" class="bg-grid-playing">
+                    <LjIcon :icon="ICONS.PLAYER.PLAY" :size="20" class="bg-grid-playing__icon" />
+                  </span>
+                </button>
+                <div class="bg-grid-name">{{ file.name }}</div>
+                <div class="bg-grid-actions" data-no-category-drag @dragstart.stop.prevent>
+                  <LjButton
+                    size="sm"
+                    variant="ghost"
+                    icon-only
+                    :icon="ICONS.ACTIONS.EDIT"
+                    :aria-label="tm('rename')"
+                    :title="tm('rename')"
+                    @click.stop="startRename(file)"
+                  />
+                  <LjButton
+                    size="sm"
+                    variant="ghost"
+                    icon-only
+                    class="bg-grid-actions__danger"
+                    :icon="ICONS.ACTIONS.DELETE"
+                    :aria-label="tm('delete')"
+                    :title="tm('delete')"
+                    @click.stop="removeFile(file)"
+                  />
+                </div>
+              </div>
+            </LjContextMenu>
           </div>
-        </LjContextMenu>
-      </div>
-      <div v-else class="bg-empty">
-        <LjEmpty :icon="ICONS.MEDIA.IMAGE_MULTIPLE" :title="tm('empty_library')" />
+          <div v-else class="bg-empty">
+            <LjEmpty :icon="ICONS.MEDIA.IMAGE_MULTIPLE" :title="tm('empty_library')" />
+          </div>
+        </div>
       </div>
 
       <!-- Rename dialog -->
@@ -183,6 +196,7 @@
       <CategoryManagerDialog
         ref="categoryManagerRef"
         v-model="showManageDialog"
+        v-model:categories-sidebar="categoriesSidebar"
         :categories="categories"
         :saving="saving"
         :module-id="'background_projection'"
@@ -286,6 +300,8 @@ import { hasMediaCategoryDrag } from "@/helpers/MediaCategoryDrag";
 import { useCategoryDrag } from "@/composables/useCategoryDrag";
 import { useCardReorder } from "@/composables/useCardReorder";
 import { useItemSortMode } from "@/composables/useItemSortMode";
+import { useCategorySidebar } from "@/composables/useCategorySidebar";
+import { useViewport } from "@/composables/useViewport";
 import { sortByMode } from "@/helpers/ItemSort";
 import CategoryDragGhost from "@/components/CategoryDragGhost.vue";
 import CategoryChipsBar from "@/components/CategoryChipsBar.vue";
@@ -415,6 +431,11 @@ const categoryManagerRef = ref<{
   openEditCategory: (_category: BgCategory) => void;
 } | null>(null);
 const sortMode = useItemSortMode(KEYS.MODULES.BACKGROUND_PROJECTION.SORT_MODE);
+const { width: viewportWidth } = useViewport();
+const categoriesSidebar = useCategorySidebar(KEYS.MODULES.BACKGROUND_PROJECTION.CATEGORIES_SIDEBAR);
+const categoriesSidebarEffective = computed(
+  () => categoriesSidebar.value && !(viewportWidth.value > 0 && viewportWidth.value <= 900)
+);
 const sortOptions = computed(() => [
   { value: "custom" as const, label: t("components.category_bar.custom") },
   { value: "alpha_asc" as const, label: t("components.category_bar.alpha_asc") },
@@ -1082,12 +1103,40 @@ onMounted(async () => {
 /* ── Chips de categoria ──
    O desenho é o CategoryChip compartilhado; aqui fica só o espaçamento da
    faixa que agrupa os chips. */
+.bg-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.bg-workspace--sidebar {
+  flex-direction: row;
+}
+.bg-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
 .bg-category-chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--lj-space-3);
   padding: var(--lj-space-4) var(--lj-space-6);
   flex-shrink: 0;
+}
+.bg-category-chips--sidebar {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  width: 224px;
+  min-width: 200px;
+  height: 100%;
+  min-height: 0;
+  padding: var(--lj-space-4) var(--lj-space-2) var(--lj-space-4) var(--lj-space-3);
+  border-right: 1px solid var(--lj-surface-border);
+  overflow: hidden;
 }
 
 /* ── Grade da biblioteca ── */

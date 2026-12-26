@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import CategoryChipsBar from "@/components/CategoryChipsBar.vue";
 import { mountUi } from "@/components/ui/__tests__/mountUi";
+
+function cssRule(file: string, selector: string): string {
+  const source = readFileSync(resolve(__dirname, file), "utf8");
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return source.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+}
 
 const CATEGORIES = [
   { id: "cat-1", name: "Culto", icon: "bible", iconType: "icon" as const, color: "#4CAF50" },
@@ -36,10 +44,10 @@ function montar(overrides: Record<string, unknown> = {}) {
     global: {
       stubs: {
         CategoryChip: {
-          props: ["categoryId", "name", "active", "addAllLabel"],
+          props: ["categoryId", "name", "active", "addAllLabel", "layout"],
           emits: ["add-all"],
           template:
-            '<button class="stub-chip" :data-cat="categoryId" :data-add-all="addAllLabel" @click="$emit(\'add-all\')">{{ name }}</button>',
+            '<button class="stub-chip" :data-cat="categoryId" :data-add-all="addAllLabel" :data-layout="layout" @click="$emit(\'add-all\')">{{ name }}</button>',
         },
         LjSelect: {
           props: ["modelValue", "items"],
@@ -102,5 +110,42 @@ describe("CategoryChipsBar", () => {
     const wrapper = montar();
 
     expect(wrapper.find(".stub-chip").attributes("data-add-all")).toBe("");
+  });
+
+  it("no modo lateral aplica as classes verticais e repassa o layout aos chips", () => {
+    const wrapper = montar({ layout: "sidebar" });
+
+    expect(wrapper.find(".category-bar").classes()).toContain("category-bar--sidebar");
+    expect(wrapper.find(".category-bar__chips").classes()).toContain(
+      "category-bar__chips--sidebar"
+    );
+    expect(wrapper.findAll(".stub-chip").map((chip) => chip.attributes("data-layout"))).toEqual([
+      "sidebar",
+      "sidebar",
+      "sidebar",
+    ]);
+  });
+
+  it("no modo padrão mantém a faixa horizontal", () => {
+    const wrapper = montar();
+
+    expect(wrapper.find(".category-bar").classes()).not.toContain("category-bar--sidebar");
+    expect(wrapper.find(".category-bar__chips").classes()).not.toContain(
+      "category-bar__chips--sidebar"
+    );
+    expect(wrapper.find(".stub-chip").attributes("data-layout")).toBe("chip");
+  });
+
+  it("na lateral os chips não encolhem e a lista rola na vertical", () => {
+    const chipSidebar = cssRule("../CategoryChip.vue", ".lj-category-chip--sidebar");
+    const barSidebar = cssRule("../CategoryChipsBar.vue", ".category-bar--sidebar");
+    const chipsSidebar = cssRule("../CategoryChipsBar.vue", ".category-bar__chips--sidebar");
+
+    expect(chipSidebar).toMatch(/flex-shrink:\s*0/);
+    expect(chipSidebar).toMatch(/height:\s*27px/);
+    expect(barSidebar).toMatch(/min-height:\s*0/);
+    expect(chipsSidebar).toMatch(/flex:\s*1/);
+    expect(chipsSidebar).toMatch(/min-height:\s*0/);
+    expect(chipsSidebar).toMatch(/overflow-y:\s*auto/);
   });
 });

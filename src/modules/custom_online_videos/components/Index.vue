@@ -50,199 +50,113 @@
     <div class="cv-body">
       <OnlineVideoDownloadsBar :items="libraryItems" />
 
-      <!-- Chips de categorias (filtro) + dica durante arrasto -->
-      <div
-        v-if="categories.length || uncategorizedCount > 0"
-        class="cv-chips"
-        :class="{ 'cv-chips--dragging': draggingId !== null }"
-      >
-        <CategoryChipsBar
-          :dragging="draggingId !== null"
-          :title="tm('categories')"
-          :categories="categories"
-          :selected-ids="selectedCategoryIds"
-          :uncategorized-label="tm('uncategorized')"
-          :uncategorized-icon="ICONS.MEDIA.YOUTUBE"
-          uncategorized-color="var(--lj-text-muted)"
-          :uncategorized-count="uncategorizedCount"
-          :count-for="categoryCount"
-          :drop-target-id="dropTargetId"
-          :add-item-label="t('ribbon.btn.add_item')"
-          :edit-label="t('shell.category.edit_category')"
-          :play-label="tm('play_category')"
-          :playable="canPlayCategory"
-          :sort-mode="sortMode"
-          :sort-options="sortOptions"
-          :sort-label="t('components.category_bar.sort')"
-          :show-all-label="t('components.category_bar.show_all')"
-          :hide-all-label="t('components.category_bar.hide_all')"
-          @update:selected-ids="selectedCategoryIds = $event"
-          @update:sort-mode="sortMode = $event"
-          @select="onCategoryChipClick"
-          @add="onAddCategoryClick"
-          @edit="editCategoryFromChip"
-          @play="playCategoryVideos"
-          @dragover="onCategoryDragOver"
-          @dragleave="onCategoryDragLeave"
-          @drop="onCategoryDrop"
+      <div class="cv-workspace" :class="{ 'cv-workspace--sidebar': categoriesSidebarEffective }">
+        <!-- Chips de categorias (filtro) + dica durante arrasto -->
+        <div
+          v-if="categories.length || uncategorizedCount > 0"
+          class="cv-chips"
+          :class="{
+            'cv-chips--dragging': draggingId !== null,
+            'cv-chips--sidebar': categoriesSidebarEffective,
+          }"
         >
-          <template #hint>
-            <span v-if="draggingId !== null" class="cv-chips-drag-hint">
-              {{ tm("drop_category_hint") }}
-            </span>
-          </template>
-        </CategoryChipsBar>
-      </div>
-
-      <div class="cv-scroll">
-        <LjEmpty
-          v-if="!filteredVideos.length"
-          class="cv-empty"
-          :icon="ICONS.MEDIA.YOUTUBE"
-          :title="
-            videos.length
-              ? tm('search_empty')
-              : categories.length
-                ? tm('empty')
-                : tm('no_categories')
-          "
-        />
-
-        <!-- List view -->
-        <div v-else-if="viewMode === 'list'" class="cv-list">
-          <template v-for="v in filteredVideos" :key="v.id">
-            <!-- O mesmo menu do botão de opções, também no botão direito do card. -->
-            <LjContextMenu :items="videoMenuItems(v)">
-              <div
-                class="cv-list-item"
-                :class="{
-                  'cv-list-item--active': projectingId === v.id,
-                  'cv-list-item--dragging': draggingId === v.id,
-                  'lj-u-order-target': orderTargetId === v.id,
-                }"
-                :style="{ '--card-category-color': categoryColor(v.categoryId) }"
-                draggable="true"
-                @dragstart="onCardDragStart($event, v)"
-                @dragend="onCardDragEnd"
-                @dragover="onCardOrderDragOver($event, v.id)"
-                @dragleave="onCardOrderDragLeave($event, v.id)"
-                @drop="onCardOrderDrop($event, v.id)"
-                @touchstart.passive="onCardTouchStart($event, v)"
-              >
-                <LjIcon :icon="ICONS.MEDIA.YOUTUBE" :size="20" class="cv-youtube" />
-                <span class="cv-list-name">{{ v.name }}</span>
-                <span v-if="categoryName(v.categoryId)" class="cv-list-category">
-                  {{ categoryName(v.categoryId) }}
-                </span>
-                <span class="lj-u-spacer" />
-                <OnlineVideoDownload
-                  :video-id="extractYoutubeId(v.url)"
-                  :name="v.name"
-                  data-no-category-drag
-                  @dragstart.stop.prevent
-                  @cancelled="stopIfProjecting(v)"
-                />
-                <LjButton
-                  size="sm"
-                  variant="primary"
-                  :disabled="projectingId == v.id"
-                  data-no-category-drag
-                  @dragstart.stop.prevent
-                  @click="projectVideo(v)"
-                >
-                  {{ tm("project") }}
-                </LjButton>
-                <LjButton
-                  size="sm"
-                  variant="ghost"
-                  icon-only
-                  :icon="ICONS.ACTIONS.EDIT"
-                  :title="tm('edit')"
-                  :aria-label="tm('edit')"
-                  data-no-category-drag
-                  @dragstart.stop.prevent
-                  @click="openEdit(v)"
-                />
-                <LjMenu :items="videoMenuItems(v)" align="end">
-                  <template #trigger>
-                    <LjButton
-                      size="sm"
-                      variant="ghost"
-                      icon-only
-                      :icon="ICONS.UI.DOTS_VERTICAL"
-                      :title="tm('more_actions')"
-                      :aria-label="tm('more_actions')"
-                      data-no-category-drag
-                      @dragstart.stop.prevent
-                      @click.stop
-                    />
-                  </template>
-                </LjMenu>
-              </div>
-            </LjContextMenu>
-          </template>
+          <CategoryChipsBar
+            :layout="categoriesSidebarEffective ? 'sidebar' : 'bar'"
+            :dragging="draggingId !== null"
+            :title="tm('categories')"
+            :categories="categories"
+            :selected-ids="selectedCategoryIds"
+            :uncategorized-label="tm('uncategorized')"
+            :uncategorized-icon="ICONS.MEDIA.YOUTUBE"
+            uncategorized-color="var(--lj-text-muted)"
+            :uncategorized-count="uncategorizedCount"
+            :count-for="categoryCount"
+            :drop-target-id="dropTargetId"
+            :add-item-label="t('ribbon.btn.add_item')"
+            :edit-label="t('shell.category.edit_category')"
+            :play-label="tm('play_category')"
+            :playable="canPlayCategory"
+            :sort-mode="sortMode"
+            :sort-options="sortOptions"
+            :sort-label="t('components.category_bar.sort')"
+            :show-all-label="t('components.category_bar.show_all')"
+            :hide-all-label="t('components.category_bar.hide_all')"
+            @update:selected-ids="selectedCategoryIds = $event"
+            @update:sort-mode="sortMode = $event"
+            @select="onCategoryChipClick"
+            @add="onAddCategoryClick"
+            @edit="editCategoryFromChip"
+            @play="playCategoryVideos"
+            @dragover="onCategoryDragOver"
+            @dragleave="onCategoryDragLeave"
+            @drop="onCategoryDrop"
+          >
+            <template #hint>
+              <span v-if="draggingId !== null" class="cv-chips-drag-hint">
+                {{ tm("drop_category_hint") }}
+              </span>
+            </template>
+          </CategoryChipsBar>
         </div>
 
-        <!-- Grid / Thumbnail view -->
-        <div v-else class="cv-grid">
-          <template v-for="v in filteredVideos" :key="v.id">
-            <LjContextMenu :items="videoMenuItems(v)">
-              <LjCard
-                flush
-                class="cv-grid-card"
-                :class="{
-                  'cv-grid-card--active': projectingId === v.id,
-                  'cv-grid-card--dragging': draggingId === v.id,
-                  'lj-u-order-target': orderTargetId === v.id,
-                }"
-                :style="{ '--card-category-color': categoryColor(v.categoryId) }"
-                draggable="true"
-                @click="onCardClick(v)"
-                @dragstart="onCardDragStart($event, v)"
-                @dragend="onCardDragEnd"
-                @dragover="onCardOrderDragOver($event, v.id)"
-                @dragleave="onCardOrderDragLeave($event, v.id)"
-                @drop="onCardOrderDrop($event, v.id)"
-                @touchstart="onCardTouchStart($event, v)"
-              >
-                <div class="cv-grid-thumb">
-                  <img
-                    v-if="thumbUrls[v.id]"
-                    :src="thumbUrls[v.id]"
-                    alt=""
-                    class="cv-grid-img"
-                    draggable="false"
-                  />
-                  <div v-else class="cv-grid-placeholder">
-                    <LjIcon :icon="ICONS.MEDIA.YOUTUBE" :size="40" class="cv-youtube" />
-                  </div>
-                  <div class="cv-grid-overlay">
-                    <LjIcon :icon="ICONS.PLAYER.PLAY" :size="36" class="cv-grid-play" />
-                  </div>
-                  <CategoryItemIcon
-                    v-if="categoryFor(v.categoryId)"
-                    placement="top-left"
-                    translucent
-                    :icon="categoryFor(v.categoryId)?.icon || ''"
-                    :icon-type="categoryFor(v.categoryId)?.iconType || 'icon'"
-                    :color="categoryFor(v.categoryId)?.color || 'var(--lj-text-muted)'"
-                    :label="categoryFor(v.categoryId)?.name || ''"
-                  />
-                </div>
-                <div class="cv-grid-name">{{ v.name }}</div>
-                <div v-if="categoryName(v.categoryId)" class="cv-grid-category">
-                  {{ categoryName(v.categoryId) }}
-                </div>
-                <div class="cv-grid-actions" data-no-category-drag @dragstart.stop.prevent>
-                  <span class="cv-grid-size-badge">
-                    <OnlineVideoDownloadBadge :video-id="extractYoutubeId(v.url)" compact />
+        <div class="cv-scroll">
+          <LjEmpty
+            v-if="!filteredVideos.length"
+            class="cv-empty"
+            :icon="ICONS.MEDIA.YOUTUBE"
+            :title="
+              videos.length
+                ? tm('search_empty')
+                : categories.length
+                  ? tm('empty')
+                  : tm('no_categories')
+            "
+          />
+
+          <!-- List view -->
+          <div v-else-if="viewMode === 'list'" class="cv-list">
+            <template v-for="v in filteredVideos" :key="v.id">
+              <!-- O mesmo menu do botão de opções, também no botão direito do card. -->
+              <LjContextMenu :items="videoMenuItems(v)">
+                <div
+                  class="cv-list-item"
+                  :class="{
+                    'cv-list-item--active': projectingId === v.id,
+                    'cv-list-item--dragging': draggingId === v.id,
+                    'lj-u-order-target': orderTargetId === v.id,
+                  }"
+                  :style="{ '--card-category-color': categoryColor(v.categoryId) }"
+                  draggable="true"
+                  @dragstart="onCardDragStart($event, v)"
+                  @dragend="onCardDragEnd"
+                  @dragover="onCardOrderDragOver($event, v.id)"
+                  @dragleave="onCardOrderDragLeave($event, v.id)"
+                  @drop="onCardOrderDrop($event, v.id)"
+                  @touchstart.passive="onCardTouchStart($event, v)"
+                >
+                  <LjIcon :icon="ICONS.MEDIA.YOUTUBE" :size="20" class="cv-youtube" />
+                  <span class="cv-list-name">{{ v.name }}</span>
+                  <span v-if="categoryName(v.categoryId)" class="cv-list-category">
+                    {{ categoryName(v.categoryId) }}
                   </span>
+                  <span class="lj-u-spacer" />
                   <OnlineVideoDownload
                     :video-id="extractYoutubeId(v.url)"
                     :name="v.name"
-                    :show-status="false"
+                    data-no-category-drag
+                    @dragstart.stop.prevent
                     @cancelled="stopIfProjecting(v)"
                   />
+                  <LjButton
+                    size="sm"
+                    variant="primary"
+                    :disabled="projectingId == v.id"
+                    data-no-category-drag
+                    @dragstart.stop.prevent
+                    @click="projectVideo(v)"
+                  >
+                    {{ tm("project") }}
+                  </LjButton>
                   <LjButton
                     size="sm"
                     variant="ghost"
@@ -250,7 +164,9 @@
                     :icon="ICONS.ACTIONS.EDIT"
                     :title="tm('edit')"
                     :aria-label="tm('edit')"
-                    @click.stop="openEdit(v)"
+                    data-no-category-drag
+                    @dragstart.stop.prevent
+                    @click="openEdit(v)"
                   />
                   <LjMenu :items="videoMenuItems(v)" align="end">
                     <template #trigger>
@@ -261,14 +177,104 @@
                         :icon="ICONS.UI.DOTS_VERTICAL"
                         :title="tm('more_actions')"
                         :aria-label="tm('more_actions')"
+                        data-no-category-drag
+                        @dragstart.stop.prevent
                         @click.stop
                       />
                     </template>
                   </LjMenu>
                 </div>
-              </LjCard>
-            </LjContextMenu>
-          </template>
+              </LjContextMenu>
+            </template>
+          </div>
+
+          <!-- Grid / Thumbnail view -->
+          <div v-else class="cv-grid">
+            <template v-for="v in filteredVideos" :key="v.id">
+              <LjContextMenu :items="videoMenuItems(v)">
+                <LjCard
+                  flush
+                  class="cv-grid-card"
+                  :class="{
+                    'cv-grid-card--active': projectingId === v.id,
+                    'cv-grid-card--dragging': draggingId === v.id,
+                    'lj-u-order-target': orderTargetId === v.id,
+                  }"
+                  :style="{ '--card-category-color': categoryColor(v.categoryId) }"
+                  draggable="true"
+                  @click="onCardClick(v)"
+                  @dragstart="onCardDragStart($event, v)"
+                  @dragend="onCardDragEnd"
+                  @dragover="onCardOrderDragOver($event, v.id)"
+                  @dragleave="onCardOrderDragLeave($event, v.id)"
+                  @drop="onCardOrderDrop($event, v.id)"
+                  @touchstart="onCardTouchStart($event, v)"
+                >
+                  <div class="cv-grid-thumb">
+                    <img
+                      v-if="thumbUrls[v.id]"
+                      :src="thumbUrls[v.id]"
+                      alt=""
+                      class="cv-grid-img"
+                      draggable="false"
+                    />
+                    <div v-else class="cv-grid-placeholder">
+                      <LjIcon :icon="ICONS.MEDIA.YOUTUBE" :size="40" class="cv-youtube" />
+                    </div>
+                    <div class="cv-grid-overlay">
+                      <LjIcon :icon="ICONS.PLAYER.PLAY" :size="36" class="cv-grid-play" />
+                    </div>
+                    <CategoryItemIcon
+                      v-if="categoryFor(v.categoryId)"
+                      placement="top-left"
+                      translucent
+                      :icon="categoryFor(v.categoryId)?.icon || ''"
+                      :icon-type="categoryFor(v.categoryId)?.iconType || 'icon'"
+                      :color="categoryFor(v.categoryId)?.color || 'var(--lj-text-muted)'"
+                      :label="categoryFor(v.categoryId)?.name || ''"
+                    />
+                  </div>
+                  <div class="cv-grid-name">{{ v.name }}</div>
+                  <div v-if="categoryName(v.categoryId)" class="cv-grid-category">
+                    {{ categoryName(v.categoryId) }}
+                  </div>
+                  <div class="cv-grid-actions" data-no-category-drag @dragstart.stop.prevent>
+                    <span class="cv-grid-size-badge">
+                      <OnlineVideoDownloadBadge :video-id="extractYoutubeId(v.url)" compact />
+                    </span>
+                    <OnlineVideoDownload
+                      :video-id="extractYoutubeId(v.url)"
+                      :name="v.name"
+                      :show-status="false"
+                      @cancelled="stopIfProjecting(v)"
+                    />
+                    <LjButton
+                      size="sm"
+                      variant="ghost"
+                      icon-only
+                      :icon="ICONS.ACTIONS.EDIT"
+                      :title="tm('edit')"
+                      :aria-label="tm('edit')"
+                      @click.stop="openEdit(v)"
+                    />
+                    <LjMenu :items="videoMenuItems(v)" align="end">
+                      <template #trigger>
+                        <LjButton
+                          size="sm"
+                          variant="ghost"
+                          icon-only
+                          :icon="ICONS.UI.DOTS_VERTICAL"
+                          :title="tm('more_actions')"
+                          :aria-label="tm('more_actions')"
+                          @click.stop
+                        />
+                      </template>
+                    </LjMenu>
+                  </div>
+                </LjCard>
+              </LjContextMenu>
+            </template>
+          </div>
         </div>
       </div>
     </div>
@@ -313,6 +319,7 @@
     <CategoryManagerDialog
       ref="categoryManagerRef"
       v-model="showManageDialog"
+      v-model:categories-sidebar="categoriesSidebar"
       :categories="categories"
       :saving="saving"
       module-id="custom_online_videos"
@@ -367,6 +374,8 @@ import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import { useCategoryDrag } from "@/composables/useCategoryDrag";
 import { useCardReorder } from "@/composables/useCardReorder";
 import { useItemSortMode } from "@/composables/useItemSortMode";
+import { useCategorySidebar } from "@/composables/useCategorySidebar";
+import { useViewport } from "@/composables/useViewport";
 import { sortByMode } from "@/helpers/ItemSort";
 import CategoryDragGhost from "@/components/CategoryDragGhost.vue";
 import CategoryChipsBar from "@/components/CategoryChipsBar.vue";
@@ -436,6 +445,11 @@ const categoryManagerRef = ref<{
   openEditCategory: (_category: CategoryFileData) => void;
 } | null>(null);
 const sortMode = useItemSortMode(KEYS.MODULES.CUSTOM_ONLINE_VIDEOS.SORT_MODE);
+const { width: viewportWidth } = useViewport();
+const categoriesSidebar = useCategorySidebar(KEYS.MODULES.CUSTOM_ONLINE_VIDEOS.CATEGORIES_SIDEBAR);
+const categoriesSidebarEffective = computed(
+  () => categoriesSidebar.value && !(viewportWidth.value > 0 && viewportWidth.value <= 900)
+);
 const sortOptions = computed(() => [
   { value: "custom" as const, label: t("components.category_bar.custom") },
   { value: "alpha_asc" as const, label: t("components.category_bar.alpha_asc") },
@@ -1089,9 +1103,23 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
+.cv-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--lj-space-3);
+}
+
+.cv-workspace--sidebar {
+  flex-direction: row;
+}
+
 .cv-scroll {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   padding-bottom: var(--lj-space-3);
 }
@@ -1117,6 +1145,29 @@ onBeforeUnmount(() => {
     border-color var(--lj-transition-fast),
     box-shadow var(--lj-transition-fast),
     background var(--lj-transition-fast);
+}
+
+.cv-chips--sidebar {
+  position: static;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 224px;
+  min-width: 200px;
+  height: 100%;
+  min-height: 0;
+  padding: var(--lj-space-2) var(--lj-space-2) var(--lj-space-2) var(--lj-space-3);
+  border-bottom: none;
+  border-right: 1px solid var(--lj-surface-border);
+  overflow: hidden;
+}
+
+.cv-chips--sidebar.cv-chips--dragging {
+  padding-inline: var(--lj-space-2) var(--lj-space-3);
+  border-bottom-color: transparent;
+  border-right-color: var(--lj-ui-accent);
+  border-radius: 0;
+  box-shadow: var(--lj-shadow-2);
 }
 
 .cv-chips--dragging {
