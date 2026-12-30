@@ -1,5 +1,7 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { ICONS } from "@/config/Icons";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { canvaSiteItem, fileItem, fileTitle, onlineItem, bibleItem, songItem } from "./items";
 import { kindOfPath } from "@/modules/liturgy/item";
 import { KIND_ICONS } from "./kinds";
@@ -84,7 +86,7 @@ export function historyIcon(playable: Playable): string {
 }
 
 /** A linha do histórico como item do programa ("Guardar o que passou como programa"). */
-export function historyItem(entry: HistoryEntry): ProgramItem | null {
+export function historyItem(entry: HistoryEntry): LiturgyItem | null {
   const p = entry.playable;
   switch (p.type) {
     case "file":

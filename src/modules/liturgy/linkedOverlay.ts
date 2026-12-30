@@ -1,3 +1,4 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 /**
  * Ciclo de vida da sobreposição vinculada a um item da liturgia.
  *
@@ -19,7 +20,7 @@ import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import { KEYS } from "@/constants/UserDataKeys";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import Telemetry from "@/helpers/Telemetry";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 
 interface SessaoOverlayVinculado {
   itemId: string;

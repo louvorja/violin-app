@@ -80,6 +80,17 @@ describe("churchFolder", () => {
     expect(fs.existsSync(path.join(programsDir(), "2026-10-17.json"))).toBe(true);
   });
 
+  it("remove o arquivo do programa e as cópias em conflito da mesma data", async () => {
+    await church.write(root, "program", "2026-10-10", doc(1));
+    await church.write(root, "program", "2026-10-17", doc(9));
+    fs.writeFileSync(path.join(programsDir(), "2026-10-10-IGREJA-PC.json"), JSON.stringify(doc(2)));
+    expect(await church.remove(root, "program", "2026-10-10")).toEqual({ ok: true });
+    expect(fs.existsSync(path.join(programsDir(), "2026-10-10.json"))).toBe(false);
+    expect(fs.existsSync(path.join(programsDir(), "2026-10-10-IGREJA-PC.json"))).toBe(false);
+    expect(fs.existsSync(path.join(programsDir(), "2026-10-17.json"))).toBe(true);
+    expect((await church.remove(root, "program", "../../x")).ok).toBe(false);
+  });
+
   it("lista os nomes válidos, sem cópias nem temporários", async () => {
     await church.write(root, "model", "sabado", { name: "Sábado" });
     await church.write(root, "model", "quarta", { name: "Quarta" });

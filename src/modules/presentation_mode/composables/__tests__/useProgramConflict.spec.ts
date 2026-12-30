@@ -28,6 +28,7 @@ vi.mock("../programStore", () => ({
   saveProgram: () => undefined,
   checkRemote: async () => null,
   hasPendingConflict: () => hasPendingConflict(),
+  setActiveDate: vi.fn(),
 }));
 
 const { useProgram } = await import("../useProgram");

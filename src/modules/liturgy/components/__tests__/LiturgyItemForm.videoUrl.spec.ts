@@ -1,9 +1,10 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, shallowMount, type VueWrapper } from "@vue/test-utils";
 import { reactive } from "vue";
 import { LjChip, LjInput } from "@/components/ui";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import LiturgyItemForm from "../WorshipItemDialog.vue";
 
 const mocks = vi.hoisted(() => ({

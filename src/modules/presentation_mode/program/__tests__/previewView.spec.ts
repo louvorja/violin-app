@@ -1,20 +1,18 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { newItem } from "@/modules/liturgy/item";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { programView } from "../previewView";
 
-function onlineVideo(url: string): ProgramItem {
-  return {
+function onlineVideo(url: string): LiturgyItem {
+  return newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
     id: "item-1",
-    kind: "online_video",
-    title: "Vídeo do culto",
-    plannedMinutes: 5,
-    liturgyItem: newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, {
-      url,
-      item: "Vídeo do culto",
-    }),
-  };
+    url,
+    item: "Vídeo do culto",
+    duration: 5,
+  });
 }
 
 describe("prévia do item do programa", () => {

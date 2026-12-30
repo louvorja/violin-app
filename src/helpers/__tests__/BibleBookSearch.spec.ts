@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
 import type { BibleBook } from "@/types/Bible";
+import { describe, expect, it } from "vitest";
+
 import { buscarLivros, dividirOrdinal, interpretarReferencia } from "../BibleBookSearch";
 
 /** Recorte real do pt_bible_book.json, já na ordem canônica. */

@@ -65,6 +65,7 @@ import Broadcast from "@/helpers/Broadcast";
 import Database from "@/helpers/Database";
 import { readRemoteMusicAlbum } from "@/helpers/RemoteMusicAlbum";
 import Liturgy from "@/helpers/Liturgy";
+import { initWorshipDocs } from "@/helpers/WorshipDocs";
 import { AUDIO_EXT } from "@/constants/FileTypes";
 import { openSlja, SLJA_EXT } from "@/helpers/SljaPlayer";
 import { heicToJpeg, isHeic } from "@/helpers/ImageConvert";
@@ -2761,6 +2762,22 @@ $storage.hydrate().then(async () => {
     const [, indexeddbReady] = await Promise.all([moduleManagerReady, idbReady]);
     _bootStage("dependencies_ready", { indexeddb_ready: indexeddbReady });
 
+    // Os documentos do culto (liturgias, dias, programas, modelos) são lidos
+    // de forma síncrona pelo módulo de liturgia já no primeiro render; o cache
+    // precisa estar hidratado — e a migração única, concluída — antes do mount.
+    if (!isAuxiliaryRenderer) {
+      await $docs
+        .migrarDoIndexedDB([
+          DB_TABLE.LITURGY_LIBRARY,
+          DB_TABLE.PRESENTATION_PROGRAMS,
+          DB_TABLE.PRESENTATION_MODELS,
+        ])
+        .catch(() => 0);
+      await initWorshipDocs().catch((e) =>
+        console.warn("[main] falha ao carregar documentos do culto:", e)
+      );
+    }
+
     // Publica as sobreposições salvas assim que o banco abre, para que o OBS
     // conectado antes de qualquer edição já receba o estado no replay SSE.
     if (!isAuxiliaryRenderer && indexeddbReady) {
@@ -2846,20 +2863,6 @@ $storage.hydrate().then(async () => {
           {
             id: "scheduled_store_hydrate",
             run: () => ScheduledStore.hydrate(),
-          },
-          {
-            id: "liturgy_migration",
-            run: async () => {
-              const legacyItems = UserData.get("modules.liturgy.items");
-              if (Array.isArray(legacyItems) && legacyItems.length > 0) {
-                AppData.set("loading", i18n.global.t("alert.migrating"));
-              }
-              try {
-                await Liturgy.migrate();
-              } finally {
-                AppData.set("loading", false);
-              }
-            },
           },
         ])
         .then(() => _bootStage("post_paint_maintenance_ready"));

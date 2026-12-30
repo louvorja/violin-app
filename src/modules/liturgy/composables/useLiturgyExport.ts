@@ -1,3 +1,4 @@
+import type { LiturgyEntry } from "@/types/Liturgy";
 import { useLiturgyI18n } from "../i18n";
 import { buildPackage, MAX_PACKAGE_FILES, PACKAGE_EXT, safeFileName } from "../package/format";
 import {
@@ -20,7 +21,7 @@ import Telemetry from "@/helpers/Telemetry";
 import { assertWebQuota, maxPackageBytes, usesLargeFileLimit } from "@/helpers/StorageLimits";
 import { libraryFileInfo, openOpfsLibraryFile } from "@/helpers/LibraryFiles";
 import { createExportSink } from "@/helpers/ExportSink";
-import type { LiturgyEntry } from "@/types/Liturgy";
+
 import { flattenLiturgyItems } from "../entries";
 
 type Report = (_error: unknown, _operation: string, _properties?: Record<string, unknown>) => void;

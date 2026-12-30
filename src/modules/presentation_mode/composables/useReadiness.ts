@@ -1,3 +1,5 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
 import { computed, reactive } from "vue";
 import $database from "@/helpers/Database";
 import { fetchWithTimeout, NET_TIMEOUT } from "@/helpers/Http";
@@ -11,10 +13,11 @@ import { useOnlineVideoDownloads } from "@/composables/useOnlineVideoDownloads";
 import { downloadAvailable, videoIdFromUrl } from "@/helpers/OnlineVideo";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { Music } from "@/types/Music";
-import type { Program, ProgramItem } from "@/types/Presentation";
+
 import { isUrl, programFilePaths } from "../program/paths";
 import { flattenItems } from "../program/time";
 import { pendingItems } from "../program/models";
+import { kindOf } from "@/modules/liturgy/item";
 import { allPaths, isInside, isPortable } from "../program/portable";
 import { readFolder } from "./useFileLibrary";
 import { useChurchFolder } from "./useChurchFolder";
@@ -29,7 +32,7 @@ import { useCloudFiles } from "./useCloudFiles";
  */
 
 interface SongNeed {
-  item: ProgramItem;
+  item: LiturgyItem;
   /** Caminho remoto (`/musics/pt/…`) e endereço para baixar. */
   remote: string;
   url: string;
@@ -38,7 +41,7 @@ interface SongNeed {
 }
 
 interface VideoNeed {
-  item: ProgramItem;
+  item: LiturgyItem;
   /** ID do YouTube; é a chave do arquivo no cache de vídeos. */
   videoId: string;
   /** URL original do programa. */
@@ -58,22 +61,22 @@ const state = reactive({
   checking: false,
   preparing: false,
   checkedAt: 0,
-  pending: [] as ProgramItem[],
+  pending: [] as LiturgyItem[],
   songs: [] as SongNeed[],
   videos: [] as VideoNeed[],
   cloud: [] as string[],
   /** Caminho na nuvem → título do item do programa que o usa. */
   cloudOwners: {} as Record<string, string>,
   missing: [] as string[],
-  empty: [] as ProgramItem[],
+  empty: [] as LiturgyItem[],
   outside: [] as string[],
   /** Programa sem pasta da igreja configurada: tudo vale só neste computador. */
   noFolder: false,
 });
 
 /** Os arquivos de áudio que a versão escolhida usa; "escolher na hora" precisa dos dois. */
-function songUrls(item: ProgramItem, music: Music): { mode: "sung" | "pb"; url: string }[] {
-  const mode = item.liturgyItem?.subtipo ?? "";
+function songUrls(item: LiturgyItem, music: Music): { mode: "sung" | "pb"; url: string }[] {
+  const mode = item.subtipo ?? "";
   const sung = music.url_music ?? "";
   const pb = music.url_instrumental_music ?? "";
   if (mode === "lyric") return [];
@@ -90,20 +93,16 @@ async function videosToDownload(program: Program): Promise<VideoNeed[]> {
 
   const candidates = new Map<string, VideoNeed>();
   for (const item of flattenItems(program)) {
-    if (item.liturgyItem?.tipo !== LiturgyItemTypeEnum.VIDEO_ONLINE) continue;
-    const url = String(item.liturgyItem.url || item.liturgyItem.subitem || "");
+    if (item.tipo !== LiturgyItemTypeEnum.VIDEO_ONLINE) continue;
+    const url = String(item.url || item.subitem || "");
     const videoId = videoIdFromUrl(url);
     if (!videoId || candidates.has(videoId)) continue;
-    const subitem = String(item.liturgyItem.subitem || "")
+    const subitem = String(item.subitem || "")
       .replace(/^URL:\s*/i, "")
       .trim();
     // Na liturgia o `item` é o título do momento; o nome real do vídeo fica no
     // `subitem`. Nos itens da coletânea é o contrário.
-    const title =
-      (subitem && !isUrl(subitem) ? subitem : "") ||
-      item.liturgyItem.item?.trim() ||
-      item.title ||
-      videoId;
+    const title = (subitem && !isUrl(subitem) ? subitem : "") || item.item?.trim() || videoId;
     candidates.set(videoId, { item, videoId, url, title });
   }
   if (!candidates.size) return [];
@@ -123,14 +122,11 @@ async function songsToDownload(program: Program): Promise<SongNeed[]> {
   const checkLocal = Platform.storage?.checkLocal;
   if (!checkLocal) return [];
   const items = flattenItems(program).filter(
-    (i) =>
-      i.liturgyItem?.tipo === LiturgyItemTypeEnum.MUSICA && Number(i.liturgyItem.id_music) > 0
+    (i) => i.tipo === LiturgyItemTypeEnum.MUSICA && Number(i.id_music) > 0
   );
   const needs: SongNeed[] = [];
   for (const item of items) {
-    const music = await $database
-      .get<Music>(`music_${item.liturgyItem!.id_music}`)
-      .catch(() => null);
+    const music = await $database.get<Music>(`music_${item.id_music}`).catch(() => null);
     if (!music) continue;
     for (const { mode, url } of songUrls(item, music)) {
       const remote = resolveMediaReference(url)?.relativePath;
@@ -171,7 +167,7 @@ async function check(program: Program): Promise<void> {
     const folders = [
       ...new Set(
         flattenItems(program)
-          .map((i) => i.folder)
+          .map((i) => (kindOf(i) === "folder" ? i.dir : undefined))
           .filter((f): f is string => !!f)
       ),
     ];
@@ -195,24 +191,29 @@ async function check(program: Program): Promise<void> {
     const owners = new Map<string, string>();
     for (const item of flattenItems(program)) {
       if (
-        item.liturgyItem?.tipo === LiturgyItemTypeEnum.ARQUIVO &&
-        item.liturgyItem.dir &&
-        !isUrl(item.liturgyItem.dir)
+        item.tipo === LiturgyItemTypeEnum.ARQUIVO &&
+        kindOf(item) !== "folder" &&
+        item.dir &&
+        !isUrl(item.dir)
       ) {
-        owners.set(item.liturgyItem.dir, item.title);
+        owners.set(item.dir, item.item);
       }
       for (const child of item.children ?? []) {
-        if (child.path && !isUrl(child.path)) owners.set(child.path, item.title);
+        if (child.path && !isUrl(child.path)) owners.set(child.path, item.item);
       }
-      if (item.folder) {
-        for (const path of folderFiles.get(item.folder) ?? []) owners.set(path, item.title);
+      if (kindOf(item) === "folder" && item.dir) {
+        for (const path of folderFiles.get(item.dir) ?? []) owners.set(path, item.item);
       }
     }
     state.cloudOwners = Object.fromEntries(owners);
     state.cloud = toCheck.filter((p) => cloud.stateOf(p) === "cloud");
     state.missing = Platform.isDesktop ? await missingPaths(local) : [];
     state.empty = flattenItems(program).filter(
-      (i) => i.folder && !state.missing.includes(i.folder) && !folderFiles.get(i.folder)?.length
+      (i) =>
+        kindOf(i) === "folder" &&
+        !!i.dir &&
+        !state.missing.includes(i.dir) &&
+        !folderFiles.get(i.dir)?.length
     );
     state.noFolder = !root;
     state.outside = root

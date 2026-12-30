@@ -68,7 +68,8 @@
     "anuncios": "Anúncios",
     "overlay": "Sobreposição",
     "biblia": "Bíblia",
-    "utilitario": "Utilitário"
+    "utilitario": "Utilitário",
+    "momento": "Momento"
   },
   "inputs": {
     "type": "Tipo",
@@ -255,8 +256,8 @@
     "save_overwrite_confirm": "Já existe uma liturgia com este nome. Deseja sobrescrevê-la?",
     "load_title": "Carregar Liturgia",
     "load_search": "Pesquisar por nome...",
-    "load_empty": "Nenhuma liturgia salva.",
-    "load_confirm": "Carregar esta liturgia? Os itens atuais serão substituídos.",
+    "load_empty": "Nenhuma liturgia ou programa salvo.",
+    "load_confirm": "Carregar este documento? Os itens atuais serão substituídos.",
     "manage_title": "Gerenciar Liturgia",
     "manage_name": "Nome",
     "manage_color": "Cor",
@@ -317,7 +318,13 @@
     "import_too_large_desktop": "O arquivo da liturgia é grande demais (mais de 5 GB).",
     "import_too_large_web": "No navegador o pacote é limitado a 500 MB. Abra este pacote no aplicativo desktop.",
     "import_video_not_started": "O vídeo \"{name}\" entrou na lista, mas o download automático não foi iniciado.",
-    "import_unsupported_version": "Este arquivo foi feito numa versão mais nova do LouvorJA. Atualize o app para abrir."
+    "import_unsupported_version": "Este arquivo foi feito numa versão mais nova do LouvorJA. Atualize o app para abrir.",
+    "kind_liturgy": "Liturgia",
+    "kind_program": "Programa",
+    "manage_binding_day_required": "Selecione o dia.",
+    "manage_binding_date_required": "Informe uma data.",
+    "duplicate_program_success": "Programa copiado como liturgia \"{name}\".",
+    "delete_confirm_program": "Excluir o programa \"<b>{name}</b>\"?"
   },
   "alerts": {
     "file_choose_again_web": "Este arquivo está vinculado a uma pasta do computador. Edite o item da liturgia e use Escolher arquivo para abri-lo neste navegador.",

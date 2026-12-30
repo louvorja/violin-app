@@ -117,7 +117,9 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { nextTick, ref, watch } from "vue";
+import { kindOf } from "@/modules/liturgy/item";
 import { LjContextMenu, LjIcon, LjInput, LjTooltip, type LjMenuItem } from "@/components/ui";
 import $snackbar from "@/helpers/Snackbar";
 import { ICONS } from "@/config/Icons";
@@ -126,7 +128,7 @@ import DateTime from "@/helpers/DateTime";
 import Platform from "@/helpers/Platform";
 import { useModuleI18n } from "@/composables/useModuleI18n";
 import { useHasStageMonitor } from "../composables/useOutputs";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { fileKind, useFileLibrary, type LibraryEntry } from "../composables/useFileLibrary";
 import { useMediaMeta } from "../composables/useMediaMeta";
 import { useCloudFiles } from "../composables/useCloudFiles";
@@ -171,7 +173,7 @@ const emit = defineEmits<{
   play: [entry: LibraryEntry, options?: PlayOptions];
   stop: [];
   details: [entry: LibraryEntry];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
   /** Imagem ou vídeo só no retorno de palco; `null` tira. */
   "show-on-return": [entry: LibraryEntry | null];
 }>();
@@ -438,7 +440,7 @@ function momentMenu(entry: LibraryEntry): LjMenuItem[] {
       icon: ICONS.MEDIA.PLAYLIST,
       children: [
         ...momentTargets.moments.value.map((m) => ({
-          label: m.title,
+          label: m.item,
           icon: ICONS.MEDIA.PLAYLIST,
           action: () => momentTargets.addTo(m, [entry.path]),
         })),

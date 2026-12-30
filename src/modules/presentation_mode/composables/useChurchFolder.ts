@@ -58,6 +58,7 @@ export const churchFiles = {
     ),
   resolve: (kind: ChurchKind, name: string, keep: string) =>
     call<{ ok: true; mtimeMs: number | null }>("resolve", kind, name, keep),
+  remove: (kind: ChurchKind, name: string) => call<{ ok: true }>("remove", kind, name),
 };
 
 let _computer: Promise<string> | null = null;

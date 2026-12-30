@@ -39,12 +39,13 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, nextTick, ref, watch } from "vue";
 import { LjIcon } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { useModuleI18n } from "@/composables/useModuleI18n";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { useMediaMeta } from "../composables/useMediaMeta";
 import { KIND_ICONS } from "../program/kinds";
 
@@ -55,7 +56,7 @@ import { KIND_ICONS } from "../program/kinds";
  */
 
 const props = defineProps<{
-  item: ProgramItem;
+  item: LiturgyItem;
   liveChildId: string | null;
   locked: boolean;
   /** Uma linha só, abaixo do vídeo no ar. */

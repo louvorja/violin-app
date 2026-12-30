@@ -176,6 +176,19 @@ function resolve(root, kind, name, keep) {
   });
 }
 
+/** Remove o arquivo e as cópias em conflito da mesma data. */
+function remove(root, kind, name) {
+  if (!validRoot(root) || !validTarget(kind, name)) return Promise.resolve({ ok: false, error: "invalid" });
+  const target = fileOf(root, kind, name);
+  return serialize(target, async () => {
+    if (!(await fs.pathExists(root))) return { ok: false, error: "missing_root" };
+    await fs.remove(target);
+    const copies = await conflictNames(root, kind, name);
+    await Promise.all(copies.map((c) => fs.remove(path.join(dirOf(root, kind), c)).catch(() => {})));
+    return { ok: true };
+  });
+}
+
 let _computerName = null;
 /**
  * O nome deste computador, para "salvo no computador X": o que o sistema
@@ -198,4 +211,4 @@ function computerName() {
   return _computerName;
 }
 
-module.exports = { stat, read, write, list, conflicts, resolve, computerName, conflictRe, BASE, DIRS };
+module.exports = { stat, read, write, list, conflicts, resolve, remove, computerName, conflictRe, BASE, DIRS };

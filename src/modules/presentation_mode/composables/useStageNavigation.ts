@@ -1,6 +1,9 @@
+import type { BiblePassage } from "@/types/Bible";
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { onScopeDispose, type Ref } from "vue";
 import { useSlides } from "@/composables/useSlides";
-import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
+
 import { expectationOf, filePathOf, type Playable } from "../program/playable";
 import { useBibleLibrary } from "./useBibleLibrary";
 import { useFileLibrary } from "./useFileLibrary";
@@ -26,7 +29,7 @@ import { kindOfPath } from "@/modules/liturgy/item";
  */
 export function useStageNavigation(deps: {
   liveKind: Ref<LiveKind | null>;
-  findItem: (itemId: string) => ProgramItem | null;
+  findItem: (itemId: string) => LiturgyItem | null;
   dispatch: (playable: Playable) => void;
   projectPath: (path: string, name: string) => void;
   outputLocked: Ref<boolean>;
@@ -45,7 +48,7 @@ export function useStageNavigation(deps: {
     return kind && kinds.includes(kind) ? (stage.sent.value?.playable ?? null) : null;
   }
 
-  function sentBible(): ProgramBibleRef | null {
+  function sentBible(): BiblePassage | null {
     const sent = sentWhile(["bible"]);
     if (sent?.type === "bible") return sent.ref;
     return sent?.type === "program" ? (findItem(sent.itemId)?.bible ?? null) : null;

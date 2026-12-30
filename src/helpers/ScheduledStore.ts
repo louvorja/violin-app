@@ -1,3 +1,4 @@
+import type { ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
 /**
  * ScheduledStore.ts — Armazenamento em IndexedDB das categorias e itens
  * agendados usados pela Liturgia e pelo módulo Itens Agendados.
@@ -16,7 +17,7 @@ import $docs from "@/helpers/DocStore";
 import { DB_TABLE } from "@/constants/DbTables";
 import { KEYS } from "@/constants/UserDataKeys";
 import $userdata from "@/helpers/UserData";
-import type { ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
+
 
 const TABLE_CATEGORIES = DB_TABLE.SCHEDULED_CATEGORIES;
 const TABLE_ITEMS = DB_TABLE.SCHEDULED_ITEMS;

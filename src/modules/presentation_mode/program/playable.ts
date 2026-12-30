@@ -1,10 +1,13 @@
+import type { BiblePassage } from "@/types/Bible";
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
+
 import type { LibraryEntry } from "../composables/useFileLibrary";
 import type { LiveKind } from "../composables/useLiveContent";
 import { isMusicMode, type MusicMode } from "./musicModes";
 import { videoIdFromUrl } from "@/helpers/OnlineVideo";
-import { samePassage, type BiblePassage } from "./bible";
+import { samePassage } from "./bible";
 import { kindOfPath } from "@/modules/liturgy/item";
 
 /**
@@ -21,7 +24,7 @@ export type Playable =
   | { type: "file"; entry: LibraryEntry }
   /** `customId`: música personalizada — o `id_music` dela é só um número provisório da lista. */
   | { type: "song"; id_music: number; title: string; subtitle?: string; customId?: string }
-  | { type: "bible"; ref: ProgramBibleRef }
+  | { type: "bible"; ref: BiblePassage }
   | { type: "online"; videoId: string; title: string; channel?: string }
   /** Design do Canva aberto no navegador (a página ao vivo). Como PDF, ele é um `file`. */
   | { type: "canva"; designId: string; title: string; thumb: string | null }
@@ -115,26 +118,25 @@ function fromCustomMusic(
  * O arquivo do disco por trás do que está no palco, se houver. `item` é o
  * item do programa de `program`/`child`.
  */
-export function filePathOf(playable: Playable | null, item: ProgramItem | null): string | null {
+export function filePathOf(playable: Playable | null, item: LiturgyItem | null): string | null {
   if (playable?.type === "file" || playable?.type === "folderFile") return playable.entry.path;
   if (playable?.type === "child")
     return item?.children?.find((c) => c.id === playable.childId)?.path ?? null;
-  if (playable?.type === "program") return item?.liturgyItem?.dir ?? null;
+  if (playable?.type === "program") return item?.dir ?? null;
   return null;
 }
 
 /** O que vai ao ar é um vídeo (do disco ou on-line) — e ocupa a vez do único vídeo. */
-export function playsVideo(playable: Playable, item: ProgramItem | null): boolean {
+export function playsVideo(playable: Playable, item: LiturgyItem | null): boolean {
   if (playable.type === "online") return true;
-  if (playable.type === "program" && item?.liturgyItem?.tipo === LiturgyItemTypeEnum.VIDEO_ONLINE)
-    return true;
+  if (playable.type === "program" && item?.tipo === LiturgyItemTypeEnum.VIDEO_ONLINE) return true;
   const path = filePathOf(playable, item);
   return !!path && (kindOfPath(path) === "video" || !!videoIdFromUrl(path));
 }
 
 export function expectationOf(
   playable: Playable,
-  item: ProgramItem | null,
+  item: LiturgyItem | null,
   mode?: MusicMode
 ): LiveExpectation {
   if (playable.type === "file" || playable.type === "folderFile")
@@ -155,22 +157,21 @@ export function expectationOf(
   }
   if (!item) return { kind: null };
   if (item.bible) return { kind: "bible", passage: item.bible };
-  const src = item.liturgyItem;
-  switch (src?.tipo) {
+  switch (item.tipo) {
     case LiturgyItemTypeEnum.MUSICA:
-      if (src.escolha || !src.id_music) return { kind: null };
-      if (src.id_music < 0) {
-        return src.ref_id
-          ? fromCustomMusic(src.ref_id, isMusicMode(src.subtipo) ? src.subtipo : mode)
+      if (item.escolha || !item.id_music) return { kind: null };
+      if (item.id_music < 0) {
+        return item.ref_id
+          ? fromCustomMusic(item.ref_id, isMusicMode(item.subtipo) ? item.subtipo : mode)
           : { kind: null };
       }
-      return fromMusic(src.id_music, isMusicMode(src.subtipo) ? src.subtipo : mode);
+      return fromMusic(item.id_music, isMusicMode(item.subtipo) ? item.subtipo : mode);
     case LiturgyItemTypeEnum.ARQUIVO:
-      return src.dir ? fromPath(src.dir) : { kind: null };
+      return item.dir ? fromPath(item.dir) : { kind: null };
     case LiturgyItemTypeEnum.ANUNCIOS:
       return { kind: "announcements" };
     case LiturgyItemTypeEnum.VIDEO_ONLINE: {
-      const videoId = videoIdFromUrl(src.url);
+      const videoId = videoIdFromUrl(item.url);
       return videoId ? { kind: "online_video", videoId } : { kind: "online_video" };
     }
     default:

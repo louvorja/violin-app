@@ -1093,6 +1093,9 @@ GET /api/liturgy?day=6
 ```
 
 - `day`: `0..6` (0 = domingo). Sem o parâmetro, o desktop usa o dia atual.
+- Os itens vêm do `DayDoc` da coleção unificada `liturgy.library` (o mesmo
+  documento que o app grava no desktop/web); se a migração ainda não rodou,
+  a rota cai para `modules.liturgy.days` no UserData.
 
 ```json
 {

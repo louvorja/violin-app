@@ -324,6 +324,10 @@ export const BROADCAST_TYPE = Object.freeze({
    *  Payload: { path: string, value: unknown, _src?: string } */
   USERDATA_PATCH: "userdata:patch",
 
+  /** Documentos do culto (`liturgy.library`) mudaram em outra janela.
+   *  Payload: { from: string }. Emitido por `helpers/WorshipDocs`. */
+  WORSHIP_DOCS_CHANGED: "worship_docs_changed",
+
   // ─── YouTube projection bidirectional sync ────────────────────────────────
 
   /** Estado atual do YouTube na projeção (broadcast da janela de projeção para

@@ -1,8 +1,11 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { computed } from "vue";
 import Telemetry from "@/helpers/Telemetry";
 import { videoIdFromUrl, youtubeEmbedUrl } from "@/helpers/OnlineVideo";
 import Media from "@/composables/useMedia";
-import type { ProgramItem } from "@/types/Presentation";
+
+import { kindOf } from "@/modules/liturgy/item";
 import type { Playable } from "../program/playable";
 import { useOnlineLibrary, type OnlineEntry } from "./useOnlineLibrary";
 import { queuePosition, type NavigableSource } from "./useLiveNavigation";
@@ -23,8 +26,8 @@ export function openOnline(videoId: string, title: string): void {
   });
 }
 
-export function itemVideoId(item: ProgramItem | null | undefined): string | null {
-  return item?.kind === "online_video" ? videoIdFromUrl(item.liturgyItem?.url) : null;
+export function itemVideoId(item: LiturgyItem | null | undefined): string | null {
+  return item && kindOf(item) === "online_video" ? videoIdFromUrl(item.url) : null;
 }
 
 /**

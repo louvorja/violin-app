@@ -1,4 +1,5 @@
-import type { ProgramBibleRef } from "@/types/Presentation";
+import type { BiblePassage } from "@/types/Bible";
+
 
 /** Um capítulo carregado: os versículos pelo número, e o que é preciso para nomeá-lo. */
 export interface BibleChapter {
@@ -41,7 +42,9 @@ export function bibleReference(chapter: BibleChapter, verses: number[]): string 
 export function versesText(chapter: BibleChapter, verses: number[]): string {
   const sorted = [...verses].sort((a, b) => a - b);
   return sorted
-    .map((n, i) => (i > 0 && n - sorted[i - 1] > 1 ? "[...] " : "") + (chapter.verses[String(n)] ?? ""))
+    .map(
+      (n, i) => (i > 0 && n - sorted[i - 1] > 1 ? "[...] " : "") + (chapter.verses[String(n)] ?? "")
+    )
     .join(" ");
 }
 
@@ -51,7 +54,7 @@ export function verseNumbers(chapter: BibleChapter): number[] {
     .sort((a, b) => a - b);
 }
 
-export function bibleRefOf(chapter: BibleChapter, verses: number[]): ProgramBibleRef {
+export function bibleRefOf(chapter: BibleChapter, verses: number[]): BiblePassage {
   const sorted = [...new Set(verses)].sort((a, b) => a - b);
   return {
     reference: bibleReference(chapter, sorted),

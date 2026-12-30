@@ -42,7 +42,7 @@ vi.mock("@/helpers/Alert", () => ({
   },
 }));
 
-const list = vi.fn();
+const listAll = vi.fn();
 const track = vi.fn();
 vi.mock("@/helpers/Telemetry", () => ({
   default: { track: (...args: unknown[]) => track(...args) },
@@ -171,15 +171,15 @@ function deferred() {
 }
 
 const save = vi.fn();
-const getByName = vi.fn();
+const getByNameAny = vi.fn();
 const report = vi.fn();
 
 function setup() {
   const library = {
     parseImport: useLiturgyLibrary().parseImport,
-    getByName: (name: string) => getByName(name),
+    getByNameAny: (name: string) => getByNameAny(name),
     save: (data: unknown) => save(data),
-    list: () => list(),
+    listAll: () => listAll(),
   } as unknown as Parameters<typeof useLiturgyImport>[0];
   return useLiturgyImport(library, report);
 }
@@ -193,8 +193,8 @@ beforeEach(() => {
   report.mockReset();
   questions = [];
   save.mockReset().mockResolvedValue(undefined);
-  getByName.mockReset().mockResolvedValue(undefined);
-  list.mockReset().mockResolvedValue([]);
+  getByNameAny.mockReset().mockResolvedValue(undefined);
+  listAll.mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -225,7 +225,7 @@ describe("useLiturgyImport — o loader durante o import", () => {
     expect(success).toHaveBeenCalledOnce();
     expect(success).toHaveBeenCalledWith("library.import_success");
     expect(busyWhenToasted).toEqual([false]);
-    expect(save).toHaveBeenCalledWith({ name: "Culto de domingo", items: expect.any(Array) });
+    expect(save).toHaveBeenCalledWith({ name: "Culto de domingo", entries: expect.any(Array) });
   });
 
   it("arquivo inválido: o aviso de erro também vem depois do loader, e nada é gravado", async () => {
@@ -284,7 +284,7 @@ describe("useLiturgyImport — o loader durante o import", () => {
 
 describe("useLiturgyImport — liturgia que já existe na biblioteca", () => {
   beforeEach(() => {
-    getByName.mockResolvedValue({ id: "abc", name: "Culto de domingo" });
+    getByNameAny.mockResolvedValue({ id: "abc", kind: "liturgy", name: "Culto de domingo" });
   });
 
   /** Começa o import e espera a pergunta aparecer. */
@@ -310,6 +310,41 @@ describe("useLiturgyImport — liturgia que já existe na biblioteca", () => {
     expect(success).not.toHaveBeenCalled();
     questions[0].answer("cancel");
     await done;
+  });
+
+  it("nome usado por um programa da biblioteca só oferece cancelar ou importar como cópia", async () => {
+    getByNameAny.mockResolvedValue({
+      id: "prog-1",
+      kind: "program",
+      name: "Culto de domingo",
+    });
+    const { done } = await untilAsked();
+
+    expect(questions[0].options.buttons?.map((b) => b.value)).toEqual(["cancel", "copy"]);
+    // Mesmo que alguém responda "replace", não troca um programa por liturgia.
+    questions[0].answer("replace");
+    await vi.advanceTimersByTimeAsync(500);
+    await done;
+
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("nome usado por programa importa como cópia numerada", async () => {
+    getByNameAny.mockResolvedValue({
+      id: "prog-1",
+      kind: "program",
+      name: "Culto de domingo",
+    });
+    listAll.mockResolvedValue([{ kind: "program", name: "Culto de domingo" }]);
+    const { done } = await untilAsked();
+    questions[0].answer("copy");
+    await vi.advanceTimersByTimeAsync(500);
+    await done;
+
+    expect(save).toHaveBeenCalledWith({
+      name: "Culto de domingo (2)",
+      entries: expect.any(Array),
+    });
   });
 
   it("cancelar descarta o arquivo sem gravar nem avisar", async () => {
@@ -344,7 +379,7 @@ describe("useLiturgyImport — liturgia que já existe na biblioteca", () => {
     expect(save).toHaveBeenCalledWith({
       id: "abc",
       name: "Culto de domingo",
-      items: expect.any(Array),
+      entries: expect.any(Array),
     });
     expect(busyWhenToasted).toEqual([false]);
     expect(track).toHaveBeenCalledWith(
@@ -354,13 +389,13 @@ describe("useLiturgyImport — liturgia que já existe na biblioteca", () => {
   });
 
   it("importar como cópia grava com outro nome, sem mexer na que existe", async () => {
-    list.mockResolvedValue([{ name: "Culto de domingo" }, { name: "Culto de domingo (2)" }]);
+    listAll.mockResolvedValue([{ name: "Culto de domingo" }, { name: "Culto de domingo (2)" }]);
     const { done } = await untilAsked();
     questions[0].answer("copy");
     await vi.advanceTimersByTimeAsync(500);
     await done;
 
-    expect(save).toHaveBeenCalledWith({ name: "Culto de domingo (3)", items: expect.any(Array) });
+    expect(save).toHaveBeenCalledWith({ name: "Culto de domingo (3)", entries: expect.any(Array) });
     expect(track).toHaveBeenCalledWith(
       "liturgy_import_completed",
       expect.objectContaining({ overwritten: false, as_copy: true })
@@ -386,9 +421,9 @@ describe("useLiturgyImport — depois de importar", () => {
     save.mockImplementation(async (data: object) => ({ id: "novo", ...data }));
     const library = {
       parseImport: useLiturgyLibrary().parseImport,
-      getByName: (name: string) => getByName(name),
+      getByNameAny: (name: string) => getByNameAny(name),
       save: (data: unknown) => save(data),
-      list: () => list(),
+      listAll: () => listAll(),
     } as unknown as Parameters<typeof useLiturgyImport>[0];
     const { importFile } = useLiturgyImport(library, report, { onImported });
     const json = JSON.stringify({ ...JSON.parse(JSON_LITURGY), color: "#AA0000" });
@@ -403,7 +438,7 @@ describe("useLiturgyImport — depois de importar", () => {
 
 describe("useLiturgyImport — .json da semana do Classic", () => {
   it("cada liturgia de `liturgies` entra com o nome que trouxe, numerado se repetir", async () => {
-    list.mockResolvedValue([{ name: "Sábado" }]);
+    listAll.mockResolvedValue([{ name: "Sábado" }]);
     const semana = JSON.stringify({
       schema: 1,
       exportedAt: "2026-11-05T23:07:04",
@@ -427,9 +462,9 @@ describe("useLiturgyImport — .json da semana do Classic", () => {
       {
         name: "Sábado 1",
         color: "#AA0000",
-        items: [expect.objectContaining({ item: "Abertura" })],
+        entries: [expect.objectContaining({ item: "Abertura" })],
       },
-      { name: "Domingo", items: [expect.objectContaining({ kind: "block", label: "Culto" })] },
+      { name: "Domingo", entries: [expect.objectContaining({ kind: "block", label: "Culto" })] },
     ]);
     expect(questions).toHaveLength(0);
     expect(success).toHaveBeenCalledOnce();
@@ -465,14 +500,17 @@ describe("useLiturgyImport — arquivo .ja do Delphi", () => {
 
     expect(error).not.toHaveBeenCalled();
     expect(save).toHaveBeenCalledOnce();
-    const saved = save.mock.calls[0][0] as { name: string; items: Array<Record<string, unknown>> };
+    const saved = save.mock.calls[0][0] as {
+      name: string;
+      entries: Array<Record<string, unknown>>;
+    };
     /* O nome de categoria do arquivo é ignorado: a posição manda (1ª = domingo). */
     expect(saved.name).toBe("Domingo");
-    expect(saved.items[0]).toMatchObject({ kind: "block", label: "Culto Divino — Oração" });
-    expect(flattenLiturgyItems(saved.items as never).map((i) => i.item)).toEqual([
+    expect(saved.entries[0]).toMatchObject({ kind: "block", label: "Culto Divino — Oração" });
+    expect(flattenLiturgyItems(saved.entries as never).map((i) => i.item)).toEqual([
       "19h00: Vídeo de abertura",
     ]);
-    expect(JSON.stringify(saved.items)).toContain("João");
+    expect(JSON.stringify(saved.entries)).toContain("João");
     expect(track).toHaveBeenCalledWith(
       "liturgy_import_completed",
       expect.objectContaining({ format: "ja", encoding: "utf8-bom", liturgy_count: 1 })
@@ -597,7 +635,7 @@ describe("useLiturgyImport — nome do .ja pela posição", () => {
   });
 
   it("nome já usado na biblioteca ganha número", async () => {
-    list.mockResolvedValue([{ name: "Domingo" }]);
+    listAll.mockResolvedValue([{ name: "Domingo" }]);
     const { importFile } = setup();
     const done = importFile(file("liturgia.ja", JA_TWO_LITURGIES));
     await vi.advanceTimersByTimeAsync(500);
@@ -608,7 +646,7 @@ describe("useLiturgyImport — nome do .ja pela posição", () => {
 
   it("importar duas vezes no mesmo dia continua numerando", async () => {
     /* A biblioteca devolve o que o primeiro import gravou. */
-    list.mockResolvedValue([{ name: "Domingo" }, { name: "Segunda" }, { name: "Domingo 1" }]);
+    listAll.mockResolvedValue([{ name: "Domingo" }, { name: "Segunda" }, { name: "Domingo 1" }]);
     const { importFile } = setup();
     const done = importFile(file("liturgia.ja", JA_TWO_LITURGIES));
     await vi.advanceTimersByTimeAsync(500);
@@ -664,9 +702,9 @@ describe("useLiturgyImport — pacote .llja", () => {
     save.mockImplementation(async (data: object) => ({ id: "novo", ...data }));
     const library = {
       parseImport: useLiturgyLibrary().parseImport,
-      getByName: (name: string) => getByName(name),
+      getByNameAny: (name: string) => getByNameAny(name),
       save: (data: unknown) => save(data),
-      list: () => list(),
+      listAll: () => listAll(),
     } as unknown as Parameters<typeof useLiturgyImport>[0];
     const { importFile } = useLiturgyImport(library, report, {
       installDeps,
@@ -702,7 +740,7 @@ describe("useLiturgyImport — pacote .llja", () => {
       expect.objectContaining({
         name: "Culto",
         color: "#AA0000",
-        items: [
+        entries: [
           expect.objectContaining({ ref_id: media[0].id }),
           expect.not.objectContaining({ ref_id: "sumiu" }),
           expect.objectContaining({ tipo: "video-online" }),
@@ -729,9 +767,9 @@ describe("useLiturgyImport — pacote .llja", () => {
     save.mockRejectedValue(new Error("disco cheio"));
     const library = {
       parseImport: useLiturgyLibrary().parseImport,
-      getByName: (name: string) => getByName(name),
+      getByNameAny: (name: string) => getByNameAny(name),
       save: (data: unknown) => save(data),
-      list: () => list(),
+      listAll: () => listAll(),
     } as unknown as Parameters<typeof useLiturgyImport>[0];
     const { importFile } = useLiturgyImport(library, report, { installDeps });
     const blob = await pack({
@@ -757,9 +795,9 @@ describe("useLiturgyImport — várias liturgias vão para a semana", () => {
     save.mockImplementation(async (data: object) => ({ id: `lit-${++n}`, ...data }));
     const library = {
       parseImport: useLiturgyLibrary().parseImport,
-      getByName: (name: string) => getByName(name),
+      getByNameAny: (name: string) => getByNameAny(name),
       save: (data: unknown) => save(data),
-      list: () => list(),
+      listAll: () => listAll(),
     } as unknown as Parameters<typeof useLiturgyImport>[0];
     const api = useLiturgyImport(library, report, { onImported, onImportedWeek });
     return { ...api, onImported, onImportedWeek };
@@ -831,9 +869,9 @@ describe("useLiturgyImport — várias liturgias vão para a semana", () => {
     save.mockImplementation(async (data: object) => ({ id: `lit-${++n}`, ...data }));
     const library = {
       parseImport: useLiturgyLibrary().parseImport,
-      getByName: (name: string) => getByName(name),
+      getByNameAny: (name: string) => getByNameAny(name),
       save: (data: unknown) => save(data),
-      list: () => list(),
+      listAll: () => listAll(),
     } as unknown as Parameters<typeof useLiturgyImport>[0];
     const { importFile } = useLiturgyImport(library, report, {
       installDeps,
@@ -857,7 +895,7 @@ describe("useLiturgyImport — várias liturgias vão para a semana", () => {
 
     expect(table(DB_TABLE.CUSTOM_ONLINE_VIDEOS).size).toBe(1);
     expect(startVideoDownload).toHaveBeenCalledWith("DDDDDDDDDDD", "Clipe");
-    const savedItems = (save.mock.calls[0][0] as { items: Record<string, unknown>[] }).items;
+    const savedItems = (save.mock.calls[0][0] as { entries: Record<string, unknown>[] }).entries;
     expect(savedItems[1].ref_id).toBeUndefined();
   });
 });

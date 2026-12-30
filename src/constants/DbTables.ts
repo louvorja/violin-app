@@ -52,6 +52,12 @@ export const DB_TABLE = {
   AUDIO_LIBRARY: "audio_library",
   IMAGE_LIBRARY: "image_library",
   LITURGY_LIBRARY: ModuleEnum.LITURGY + ".library",
+  /**
+   * Backup da biblioteca anterior à migração para os documentos unificados.
+   * TODO(remoção futura): ver docs/pending-removals.md#liturgy_library_v1.
+   * Remover quando a migração legada não for mais necessária.
+   */
+  LITURGY_LIBRARY_V1: ModuleEnum.LITURGY + ".library.v1",
   LITURGY_FILES: ModuleEnum.LITURGY + ".files",
   SCHEDULED_CATEGORIES: ModuleEnum.LITURGY + ".scheduled_categories",
   SCHEDULED_ITEMS: ModuleEnum.LITURGY + ".scheduled_items",

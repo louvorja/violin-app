@@ -1,3 +1,7 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
+import { isWorshipBlock } from "@/types/WorshipBlock";
+import type { ModelDoc } from "@/types/WorshipDoc";
 import { computed, ref, watch } from "vue";
 import $userdata from "@/helpers/UserData";
 import $alert from "@/helpers/Alert";
@@ -5,17 +9,19 @@ import { KEYS } from "@/constants/UserDataKeys";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import Telemetry from "@/helpers/Telemetry";
-import type {
-  Program,
-  ProgramEntry,
-  ProgramItem,
-  ProgramModel,
-  ProgramBlock,
-} from "@/types/Presentation";
-import { isCultoBloco } from "@/types/Worship";
+
+
+import { DEFAULT_COLOR } from "@/modules/liturgy/item";
 import { flattenItems, minutesOfDate } from "../program/time";
 import { entriesFromModel } from "../program/models";
-import { checkRemote, hasPendingConflict, loadProgram, saveProgram } from "./programStore";
+import {
+  checkRemote,
+  flushProgram,
+  hasPendingConflict,
+  loadProgram,
+  saveProgram,
+  setActiveDate,
+} from "./programStore";
 import { useChurchFolder } from "./useChurchFolder";
 
 /** O `$alert` traduz na hora de pintar: recebe a chave, não o texto. */
@@ -38,8 +44,9 @@ function _blockedByConflict(): boolean {
  * `programStore`.
  *
  * `entries` mistura blocos (objetos com seus itens) e itens soltos, na ordem
- * visual. O documento é trabalho do operador — grava a cada mudança; o estado
- * ao vivo (item no ar, concluídos, seleção) é da sessão.
+ * visual. O estado ao vivo (item no ar, concluídos, seleção) é da sessão.
+ * Um `ProgramDoc` salvo grava a cada mudança; rascunho sem id e liturgia
+ * carregada no Modo apresentação só são gravados pelo "Salvar programa".
  */
 
 export function newId(): string {
@@ -53,14 +60,28 @@ export function todayIso(date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+/** Rascunho sem documento salvo: `id` vazio até o primeiro "Salvar programa". */
 function emptyProgram(date: string): Program {
   const now = new Date().toISOString();
-  return { id: date, date, plannedStart: "09:00", entries: [], createdAt: now, updatedAt: now };
+  return {
+    id: "",
+    kind: "program",
+    name: "",
+    color: DEFAULT_COLOR,
+    binding: null,
+    date,
+    plannedStart: "09:00",
+    entries: [],
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 const _date = ref(todayIso());
 const _program = ref<Program>(emptyProgram(_date.value));
 const _loaded = ref(false);
+/** Alterações de rascunho ou de liturgia carregada ainda não gravadas por "Salvar". */
+const _dirty = ref(false);
 
 const _selectedItemId = ref<string | null>(null);
 const _liveItemId = ref<string | null>(null);
@@ -77,11 +98,26 @@ const _outputLocked = computed(
 
 let _loadSeq = 0;
 
+/** Pedir confirmação antes de descartar alterações ainda não salvas. */
+function _confirmDiscardChanges(): Promise<boolean> {
+  if (!_dirty.value) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    $alert.yesno(
+      {
+        title: alertKey("alerts.discard_title"),
+        text: alertKey("alerts.discard_text"),
+        destructive: true,
+      },
+      (resp?: string) => resolve(resp === "yes")
+    );
+  });
+}
+
 /** O item que entra no ar não fica escondido: o bloco dele reabre. */
 function _expandBlockOf(itemId: string): void {
   const block = _program.value.entries.find(
-    (entry): entry is ProgramBlock =>
-      isCultoBloco<ProgramItem>(entry) && entry.items.some((i) => i.id === itemId)
+    (entry): entry is LiturgyBlock =>
+      isWorshipBlock<LiturgyItem>(entry) && entry.items.some((i) => i.id === itemId)
   );
   if (block && _collapsedBlocks.value[block.id]) {
     _collapsedBlocks.value = { ..._collapsedBlocks.value, [block.id]: false };
@@ -109,18 +145,30 @@ async function _load(date: string): Promise<void> {
     Telemetry.captureException(e, { source: "presentation_program_load" });
     _program.value = emptyProgram(date);
   }
+  _dirty.value = false;
   _loaded.value = true;
 }
 
-/** Toda mudança no documento passa por aqui: carimba e grava. */
+/**
+ * Toda mudança no documento passa por aqui: carimba e grava.
+ * Rascunho (sem id) e liturgia carregada no Modo apresentação não são
+ * gravados automaticamente: o programa salvo grava a cada edição; a liturgia
+ * só é sobrescrita no "Salvar programa".
+ */
 function _commit(next: Omit<Program, "updatedAt">): void {
   const program: Program = { ...next, updatedAt: new Date().toISOString() };
   _program.value = program;
-  saveProgram(program);
+  if (program.id && program.kind === "program") {
+    _dirty.value = false;
+    saveProgram(program);
+  } else {
+    _dirty.value = true;
+  }
 }
 
 /** Outro computador salvou: o documento muda, a execução ao vivo continua. */
 function _replace(program: Program): void {
+  _dirty.value = false;
   _program.value = program;
   const ids = new Set(flattenItems(program).map((i) => i.id));
   if (_selectedItemId.value && !ids.has(_selectedItemId.value)) _selectedItemId.value = null;
@@ -135,13 +183,17 @@ function _watchFolder(): void {
     () => useChurchFolder().root.value,
     () => {
       if (!_loaded.value) return;
+      if (_program.value.kind === "liturgy") return;
+      // Rascunho com itens ainda não salvos não pode ser trocado pelo programa
+      // que porventura exista na pasta recém-configurada.
+      if (!_program.value.id && _program.value.entries.length) return;
       if (_blockedByConflict()) return;
       void _load(_date.value);
     }
   );
 }
 
-function _mapEntries(fn: (_entries: ProgramEntry[]) => ProgramEntry[]): void {
+function _mapEntries(fn: (_entries: LiturgyEntry[]) => LiturgyEntry[]): void {
   _commit({ ..._program.value, entries: fn(_program.value.entries) });
 }
 
@@ -156,7 +208,7 @@ function _locate(itemId: string): ItemLocation | null {
   const entries = _program.value.entries;
   for (let e = 0; e < entries.length; e++) {
     const entry = entries[e];
-    if (isCultoBloco<ProgramItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       const i = entry.items.findIndex((item) => item.id === itemId);
       if (i >= 0) return { entryIndex: e, blockId: entry.id, itemIndex: i, blockIndex: e };
     } else if (entry.id === itemId) {
@@ -179,7 +231,7 @@ const nextItemId = computed(() => {
   return i >= 0 ? (list[i + 1]?.id ?? null) : null;
 });
 
-const upNextItem = computed<ProgramItem | null>(() => {
+const upNextItem = computed<LiturgyItem | null>(() => {
   const list = items.value;
   if (_preparedItemId.value) return list.find((i) => i.id === _preparedItemId.value) ?? null;
   if (_liveItemId.value) {
@@ -189,7 +241,7 @@ const upNextItem = computed<ProgramItem | null>(() => {
   return list.find((item) => !_doneIds.value.has(item.id)) ?? null;
 });
 
-const previousItem = computed<ProgramItem | null>(() => {
+const previousItem = computed<LiturgyItem | null>(() => {
   const list = items.value;
   const anchor = _liveItemId.value ?? upNextItem.value?.id ?? null;
   const i = anchor ? list.findIndex((item) => item.id === anchor) : -1;
@@ -205,13 +257,13 @@ const skippedIds = computed<ReadonlySet<string>>(() => {
 });
 
 function _replaceItem(
-  entries: ProgramEntry[],
+  entries: LiturgyEntry[],
   loc: ItemLocation,
-  updated: ProgramItem
-): ProgramEntry[] {
+  updated: LiturgyItem
+): LiturgyEntry[] {
   return entries.map((entry, index) => {
     if (index !== loc.entryIndex) return entry;
-    if (loc.blockId && isCultoBloco<ProgramItem>(entry)) {
+    if (loc.blockId && isWorshipBlock<LiturgyItem>(entry)) {
       return {
         ...entry,
         items: entry.items.map((item, i) => (i === loc.itemIndex ? updated : item)),
@@ -221,23 +273,23 @@ function _replaceItem(
   });
 }
 
-function _removeItemFromEntries(entries: ProgramEntry[], itemId: string): ProgramEntry[] {
+function _removeItemFromEntries(entries: LiturgyEntry[], itemId: string): LiturgyEntry[] {
   return entries
-    .filter((entry) => !(!isCultoBloco(entry) && entry.id === itemId))
+    .filter((entry) => !(!isWorshipBlock(entry) && entry.id === itemId))
     .map((entry) =>
-      isCultoBloco<ProgramItem>(entry) && entry.items.some((i) => i.id === itemId)
+      isWorshipBlock<LiturgyItem>(entry) && entry.items.some((i) => i.id === itemId)
         ? { ...entry, items: entry.items.filter((i) => i.id !== itemId) }
         : entry
     );
 }
 
 function _appendToBlock(
-  entries: ProgramEntry[],
+  entries: LiturgyEntry[],
   blockId: string,
-  item: ProgramItem
-): ProgramEntry[] {
+  item: LiturgyItem
+): LiturgyEntry[] {
   return entries.map((entry) =>
-    isCultoBloco<ProgramItem>(entry) && entry.id === blockId
+    isWorshipBlock<LiturgyItem>(entry) && entry.id === blockId
       ? { ...entry, items: [...entry.items, item] }
       : entry
   );
@@ -249,6 +301,7 @@ export function useProgram() {
     date: _date,
     program: _program,
     loaded: _loaded,
+    dirty: _dirty,
     items,
     selectedItemId: _selectedItemId,
     selectedItem,
@@ -278,6 +331,7 @@ export function useProgram() {
     },
 
     async syncFromChurch(): Promise<boolean> {
+      if (_program.value.kind !== "program" || !_program.value.id) return false;
       const remote = await checkRemote();
       if (!remote || remote.date !== _date.value) return false;
       _replace(remote);
@@ -288,7 +342,25 @@ export function useProgram() {
       if (program.date === _date.value) _replace(program);
     },
 
-    applyModel(model: ProgramModel): void {
+    /** Sobe um documento escolhido no seletor (liturgia ou programa) como atual. */
+    adoptDocument(program: Program, opts: { resetRuntime?: boolean; dirty?: boolean } = {}): void {
+      if (opts.resetRuntime !== false) _resetRuntime();
+      setActiveDate(program.date);
+      _date.value = program.date;
+      _program.value = program;
+      _dirty.value = opts.dirty ?? false;
+      _loaded.value = true;
+    },
+
+    confirmDiscardChanges(): Promise<boolean> {
+      return _confirmDiscardChanges();
+    },
+
+    markClean(): void {
+      _dirty.value = false;
+    },
+
+    applyModel(model: ModelDoc): void {
       _resetRuntime();
       _commit({
         ..._program.value,
@@ -297,12 +369,25 @@ export function useProgram() {
       });
     },
 
-    async setDate(date: string): Promise<boolean> {
-      if (date === _date.value && _loaded.value) return true;
+    async setDate(date: string, force = false, skipDirtyCheck = false): Promise<boolean> {
+      if (date === _date.value && _loaded.value && !force) return true;
       if (_blockedByConflict()) return false;
+      if (!skipDirtyCheck && !(await _confirmDiscardChanges())) return false;
       _date.value = date;
       _resetRuntime();
       await _load(date);
+      return true;
+    },
+
+    /** Limpa o programa atual e começa um rascunho em branco na mesma data. */
+    async newProgram(): Promise<boolean> {
+      if (_blockedByConflict()) return false;
+      if (!(await _confirmDiscardChanges())) return false;
+      await flushProgram();
+      _resetRuntime();
+      _program.value = emptyProgram(_date.value);
+      _dirty.value = false;
+      _loaded.value = true;
       return true;
     },
 
@@ -311,15 +396,15 @@ export function useProgram() {
     },
 
     /** Troca todas as entradas (blocos e itens soltos) — importação e arrastar. */
-    setEntries(entries: ProgramEntry[]): void {
+    setEntries(entries: LiturgyEntry[]): void {
       _mapEntries(() => entries);
     },
 
     addBlock(
       label: string,
-      fields: Partial<Omit<ProgramBlock, "kind" | "id" | "items" | "label">> = {}
-    ): ProgramBlock {
-      const block: ProgramBlock = {
+      fields: Partial<Omit<LiturgyBlock, "kind" | "id" | "items" | "label">> = {}
+    ): LiturgyBlock {
+      const block: LiturgyBlock = {
         kind: "block",
         id: newId(),
         label,
@@ -338,11 +423,13 @@ export function useProgram() {
 
     updateBlock(
       blockId: string,
-      patch: Partial<Omit<ProgramBlock, "kind" | "id" | "items">>
+      patch: Partial<Omit<LiturgyBlock, "kind" | "id" | "items">>
     ): void {
       _mapEntries((entries) =>
         entries.map((entry) =>
-          isCultoBloco<ProgramItem>(entry) && entry.id === blockId ? { ...entry, ...patch } : entry
+          isWorshipBlock<LiturgyItem>(entry) && entry.id === blockId
+            ? { ...entry, ...patch }
+            : entry
         )
       );
     },
@@ -350,12 +437,12 @@ export function useProgram() {
     /** Remove o bloco; os itens dele voltam a ser itens soltos no mesmo ponto. */
     removeBlock(blockId: string): void {
       const block = _program.value.entries.find(
-        (entry): entry is ProgramBlock => isCultoBloco<ProgramItem>(entry) && entry.id === blockId
+        (entry): entry is LiturgyBlock => isWorshipBlock<LiturgyItem>(entry) && entry.id === blockId
       );
       _mapEntries((entries) => {
-        const next: ProgramEntry[] = [];
+        const next: LiturgyEntry[] = [];
         for (const entry of entries) {
-          if (isCultoBloco<ProgramItem>(entry) && entry.id === blockId) next.push(...entry.items);
+          if (isWorshipBlock<LiturgyItem>(entry) && entry.id === blockId) next.push(...entry.items);
           else next.push(entry);
         }
         return next;
@@ -363,7 +450,7 @@ export function useProgram() {
     },
 
     /** Novo item; `blockId` vazio/null coloca o item solto no array. */
-    addItem(item: ProgramItem, blockId?: string | null): void {
+    addItem(item: LiturgyItem, blockId?: string | null): void {
       const at = _selectedItemId.value ? _locate(_selectedItemId.value) : null;
       _mapEntries((entries) => {
         if (!blockId) {
@@ -373,11 +460,11 @@ export function useProgram() {
           return next;
         }
         const blockIndex = entries.findIndex(
-          (entry) => isCultoBloco<ProgramItem>(entry) && entry.id === blockId
+          (entry) => isWorshipBlock<LiturgyItem>(entry) && entry.id === blockId
         );
         if (blockIndex < 0) return [...entries, item];
         return entries.map((entry, index) => {
-          if (index !== blockIndex || !isCultoBloco<ProgramItem>(entry)) return entry;
+          if (index !== blockIndex || !isWorshipBlock<LiturgyItem>(entry)) return entry;
           const nextItems = [...entry.items];
           const pos =
             at && at.blockId === blockId && at.blockIndex === index
@@ -393,7 +480,7 @@ export function useProgram() {
     /** Atualiza o item; `blockId` (string, `null`, ou omitido = não mover). */
     updateItem(
       itemId: string,
-      patch: Partial<Omit<ProgramItem, "id">>,
+      patch: Partial<Omit<LiturgyItem, "id">>,
       blockId?: string | null
     ): void {
       const at = _locate(itemId);
@@ -401,17 +488,7 @@ export function useProgram() {
       const currentList = items.value;
       const original = currentList.find((i) => i.id === itemId);
       if (!original) return;
-      const updated: ProgramItem = { ...original, ...patch };
-      if (
-        patch.children &&
-        updated.kind === "announcements" &&
-        updated.liturgyItem?.tipo === LiturgyItemTypeEnum.ANUNCIOS
-      ) {
-        const ids = (updated.children ?? [])
-          .map((c) => c.ref)
-          .filter((ref): ref is string => !!ref);
-        updated.liturgyItem = { ...updated.liturgyItem, anuncios_ids: ids };
-      }
+      const updated: LiturgyItem = { ...original, ...patch };
       if (blockId === undefined || (blockId ?? null) === at.blockId) {
         _mapEntries((entries) => _replaceItem(entries, at, updated));
         return;
@@ -420,27 +497,27 @@ export function useProgram() {
         const removed = _removeItemFromEntries(entries, itemId);
         const hasBlock =
           !!blockId &&
-          removed.some((entry) => isCultoBloco<ProgramItem>(entry) && entry.id === blockId);
+          removed.some((entry) => isWorshipBlock<LiturgyItem>(entry) && entry.id === blockId);
         return hasBlock
           ? _appendToBlock(removed, blockId as string, updated)
           : [...removed, updated];
       });
     },
 
-    duplicateItem(itemId: string): ProgramItem | null {
+    duplicateItem(itemId: string): LiturgyItem | null {
       const at = _locate(itemId);
       if (!at) return null;
       const original = items.value.find((item) => item.id === itemId);
       if (!original) return null;
-      const copy: ProgramItem = {
-        ...(JSON.parse(JSON.stringify(original)) as ProgramItem),
+      const copy: LiturgyItem = {
+        ...(JSON.parse(JSON.stringify(original)) as LiturgyItem),
         id: newId(),
       };
       copy.children = copy.children?.map((c) => ({ ...c, id: newId() }));
       _mapEntries((entries) => {
         if (at.blockId) {
           return entries.map((entry, index) => {
-            if (index !== at.entryIndex || !isCultoBloco<ProgramItem>(entry)) return entry;
+            if (index !== at.entryIndex || !isWorshipBlock<LiturgyItem>(entry)) return entry;
             const next = [...entry.items];
             next.splice(at.itemIndex + 1, 0, copy);
             return { ...entry, items: next };
@@ -464,11 +541,11 @@ export function useProgram() {
       _mapEntries((entries) => _removeItemFromEntries(entries, itemId));
     },
 
-    blockOf(itemId: string): ProgramBlock | null {
+    blockOf(itemId: string): LiturgyBlock | null {
       const at = _locate(itemId);
       if (!at?.blockId) return null;
       const entry = _program.value.entries[at.entryIndex];
-      return entry && isCultoBloco<ProgramItem>(entry) ? entry : null;
+      return entry && isWorshipBlock<LiturgyItem>(entry) ? entry : null;
     },
 
     select(itemId: string | null): void {

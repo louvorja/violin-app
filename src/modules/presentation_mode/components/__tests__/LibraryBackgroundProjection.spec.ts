@@ -78,7 +78,8 @@ function mount() {
         LjInput: {
           props: ["modelValue"],
           emits: ["update:modelValue"],
-          template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+          template:
+            '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
         },
         LjButton: { template: '<button v-bind="$attrs"><slot /></button>' },
         LjContextMenu: {
@@ -144,9 +145,7 @@ describe("LibraryBackgroundProjection", () => {
 
     const video = wrapper.find('[data-testid="pm-bgp-card-p2"]');
     expect(video.attributes("style")).toContain("--pm-bgp-card-color: #607d8b");
-    expect(video.find(".pm-bgp__category").text()).toContain(
-      "shell.category.uncategorized"
-    );
+    expect(video.find(".pm-bgp__category").text()).toContain("shell.category.uncategorized");
     expect(video.find(".pm-bgp__play-badge").exists()).toBe(true);
   });
 
@@ -163,9 +162,11 @@ describe("LibraryBackgroundProjection", () => {
 
     const added = wrapper.emitted("add")?.[0]?.[0] as Record<string, unknown>;
     expect(added).toMatchObject({
-      kind: "image",
-      title: "Culto",
+      tipo: "projecao-de-fundo",
+      item: "Culto",
       subtitle: "Natureza",
+      subtipo: "image",
+      ref_id: "p1",
     });
   });
 
@@ -289,9 +290,7 @@ describe("LibraryBackgroundProjection", () => {
     const wrapper = mount();
     await flushPromises();
 
-    const categoryIcon = wrapper.find(
-      '[data-testid="pm-bgp-card-p1"] .pm-bgp__category-icon'
-    );
+    const categoryIcon = wrapper.find('[data-testid="pm-bgp-card-p1"] .pm-bgp__category-icon');
     expect(categoryIcon.attributes("src")).toBe("blob:categoria");
 
     const chip = wrapper.find('.pm-category-item[data-category-id="c1"]');

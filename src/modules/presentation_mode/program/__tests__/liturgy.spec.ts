@@ -1,9 +1,12 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { describe, it, expect } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { isCultoBloco } from "@/types/Worship";
-import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
-import type { Program, ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
-import { newItem } from "@/modules/liturgy/item";
+
+
+
+import { kindOf, newItem } from "@/modules/liturgy/item";
 import { normalizeLiturgyEntries } from "@/modules/liturgy/entries";
 import { importLiturgy, programToLiturgy } from "../liturgy";
 
@@ -30,9 +33,9 @@ const block = (
 const pblock = (
   id: string,
   label: string,
-  items: ProgramItem[],
-  extra: Partial<ProgramBlock> = {}
-): ProgramBlock => ({ kind: "block", id, label, items, ...extra });
+  items: LiturgyItem[],
+  extra: Partial<LiturgyBlock> = {}
+): LiturgyBlock => ({ kind: "block", id, label, items, ...extra });
 
 describe("importar liturgia", () => {
   const announcements = [
@@ -70,7 +73,10 @@ describe("importar liturgia", () => {
         newItem(T.ANUNCIOS, {
           id: "n1",
           item: "Anúncios da semana",
-          anuncios_ids: ["an3", "an1"],
+          children: [
+            { id: "c3", title: "Ofertas", kind: "announcements", ref: "an3" },
+            { id: "c1", title: "Semana da Família", kind: "announcements", ref: "an1" },
+          ],
           duration: 6,
         }),
       ],
@@ -78,7 +84,7 @@ describe("importar liturgia", () => {
     ),
   ];
 
-  it("vira blocos e itens soltos, guardando o item de origem", () => {
+  it("vira blocos e itens soltos no item único", () => {
     const result = importLiturgy(entries, {
       newId: ids(),
       defaultBlockLabel: "Geral",
@@ -86,13 +92,33 @@ describe("importar liturgia", () => {
     });
 
     expect(result.plannedStart).toBe("09:00");
-    expect(result.entries[0]).toMatchObject({ id: "id1", kind: "note", title: "Aviso inicial" });
-    const [abertura, anuncios] = result.entries.filter(isCultoBloco) as ProgramBlock[];
+    expect(result.entries[0]).toMatchObject({
+      id: "id1",
+      tipo: T.ANOTACAO,
+      item: "Aviso inicial",
+    });
+    const [abertura, anuncios] = result.entries.filter(isWorshipBlock) as LiturgyBlock[];
     expect(abertura.label).toBe("Abertura");
-    expect(abertura.items.map((i) => i.kind)).toEqual(["music", "video"]);
-    expect(abertura.items[0].liturgyItem).toMatchObject({ tipo: T.MUSICA, id_music: 10 });
+    expect(abertura.items.map((i) => kindOf(i))).toEqual(["music", "video"]);
+    expect(abertura.items[0]).toMatchObject({ tipo: T.MUSICA, id_music: 10, duration: 5 });
     expect(abertura).toMatchObject({ time: "09:00", time_mode: "manual" });
     expect(anuncios).toMatchObject({ time: "09:20", time_mode: "manual" });
+  });
+
+  it("anúncio migrado com título igual ao id recebe o nome real da biblioteca", () => {
+    const item = newItem(T.ANUNCIOS, {
+      id: "n1",
+      item: "Anúncios",
+      duration: 3,
+      children: [{ id: "c1", title: "an3", kind: "announcements", ref: "an3" }],
+    });
+    const result = importLiturgy([item], {
+      newId: ids(),
+      defaultBlockLabel: "Geral",
+      announcements,
+    });
+    const news = result.entries[0] as LiturgyItem;
+    expect(news.children?.[0]).toMatchObject({ title: "Ofertas", ref: "an3" });
   });
 
   it("preserva a cor do bloco da liturgia", () => {
@@ -103,17 +129,16 @@ describe("importar liturgia", () => {
     expect(result.entries[0]).toMatchObject({ kind: "block", label: "Abertura", cor: "#112233" });
   });
 
-  it("anúncios viram sub-itens na ordem de projeção e sincronizam os ids", () => {
+  it("anúncios viram sub-itens na ordem de projeção", () => {
     const result = importLiturgy(entries, {
       newId: ids(),
       defaultBlockLabel: "Geral",
       announcements,
     });
-    const anuncios = (result.entries.filter(isCultoBloco) as ProgramBlock[])[1];
+    const anuncios = (result.entries.filter(isWorshipBlock) as LiturgyBlock[])[1];
     const news = anuncios.items[0];
-    expect(news.kind).toBe("announcements");
+    expect(kindOf(news)).toBe("announcements");
     expect(news.children?.map((c) => c.ref)).toEqual(["an3", "an1"]);
-    expect(news.liturgyItem?.anuncios_ids).toEqual(["an3", "an1"]);
   });
 
   it("preserva âncoras de bloco/item e descarta agenda e checked da liturgia", () => {
@@ -142,16 +167,15 @@ describe("importar liturgia", () => {
     ];
     const result = importLiturgy(anchored, { newId: ids(), defaultBlockLabel: "Geral" });
     expect(result.plannedStart).toBe("09:00");
-    const [abertura, palavra] = result.entries.filter(isCultoBloco) as ProgramBlock[];
+    const [abertura, palavra] = result.entries.filter(isWorshipBlock) as LiturgyBlock[];
     expect(abertura.time).toBeUndefined();
     expect(palavra).toMatchObject({ time: "09:40", time_mode: "manual" });
-    const loose = result.entries.find((entry) => !isCultoBloco(entry)) as ProgramItem;
+    const loose = result.entries.find((entry) => !isWorshipBlock(entry)) as LiturgyItem;
     expect(loose).toMatchObject({ time: "09:25", time_mode: "manual" });
-    const saved = abertura.items[0].liturgyItem!;
+    const saved = abertura.items[0];
     expect(saved).not.toHaveProperty("checked");
-    expect(saved).not.toHaveProperty("time");
-    expect(saved).not.toHaveProperty("time_mode");
     expect(saved).not.toHaveProperty("blocoId");
+    expect(saved.time).toBeUndefined();
   });
 
   it("música para escolher depois vira pendência de toda semana no programa", () => {
@@ -163,9 +187,9 @@ describe("importar liturgia", () => {
     });
     const result = importLiturgy([item], { newId: ids(), defaultBlockLabel: "Geral" });
     expect(result.entries[0]).toMatchObject({
-      kind: "music",
+      tipo: T.MUSICA,
       fill: true,
-      liturgyItem: { escolha: true },
+      escolha: true,
     });
   });
 
@@ -185,9 +209,9 @@ describe("importar liturgia", () => {
       announcements,
     });
 
-    const programItem = result.entries[0] as ProgramItem;
-    expect(programItem.kind).toBe("bible");
-    expect(programItem.title).toBe("João 3:16 (NVI)");
+    const programItem = result.entries[0] as LiturgyItem;
+    expect(kindOf(programItem)).toBe("bible");
+    expect(programItem.item).toBe("João 3:16 (NVI)");
     expect(programItem.bible).toEqual(bible);
   });
 
@@ -198,7 +222,7 @@ describe("importar liturgia", () => {
       defaultBlockLabel: "Geral",
       announcements,
     });
-    const programItem = result.entries[0] as ProgramItem;
+    const programItem = result.entries[0] as LiturgyItem;
     expect(programItem.children).toHaveLength(3);
     expect(result.plannedStart).toBeNull();
   });
@@ -217,27 +241,31 @@ describe("importar liturgia", () => {
 
 describe("salvar programa como liturgia", () => {
   const program: Program = {
-    id: "2026-09-05",
+    id: "33333333-3333-4333-8333-333333333333",
+    kind: "program",
+    name: "Programa 2026-09-05",
+    color: "#00004F",
+    binding: null,
     date: "2026-09-05",
     plannedStart: "09:00",
     createdAt: "",
     updatedAt: "",
     entries: [
       pblock("s1", "Abertura", [
-        {
+        newItem(T.MUSICA, {
           id: "i1",
-          kind: "music",
-          title: "Bendito Louvor",
-          plannedMinutes: 6,
-          liturgyItem: newItem(T.MUSICA, { id: "orig", id_music: 7, musica: 7, item: "Antigo" }),
-        },
+          item: "Bendito Louvor",
+          id_music: 7,
+          musica: 7,
+          duration: 6,
+        }),
       ]),
       pblock("s2", "Palavra", [
-        {
+        newItem(T.BIBLIA, {
           id: "i2",
-          kind: "bible",
-          title: "Leitura bíblica",
-          plannedMinutes: 2,
+          item: "Leitura bíblica",
+          subitem: "João 3:16",
+          duration: 2,
           bible: {
             reference: "João 3:16",
             text: "Porque Deus amou…",
@@ -245,12 +273,12 @@ describe("salvar programa como liturgia", () => {
             chapter: 3,
             verses: [16],
           },
-        },
+        }),
       ]),
-    ].filter(Boolean) as ProgramEntry[],
+    ] as LiturgyEntry[],
   };
 
-  it("item Bíblia conserva a cor e o overlay do item de origem", () => {
+  it("item Bíblia conserva a cor e o overlay do item", () => {
     const passage = {
       reference: "João 3:16 (NVI)",
       text: "Porque Deus amou o mundo…",
@@ -259,30 +287,20 @@ describe("salvar programa como liturgia", () => {
       verses: [16],
       version_id: 1,
     };
-    const liturgyItem = newItem(T.BIBLIA, {
-      id: "orig",
+    const bibleItem = newItem(T.BIBLIA, {
+      id: "i1",
       item: "Leitura",
       cor: "#112233",
       linked_overlay_id: "overlay-1",
+      duration: 1,
       bible: passage,
     });
-    const withLiturgyItem: Program = {
+    const doc: Program = {
       ...program,
-      entries: [
-        pblock("s1", "Palavra", [
-          {
-            id: "i1",
-            kind: "bible",
-            title: "Leitura",
-            plannedMinutes: 1,
-            bible: passage,
-            liturgyItem,
-          },
-        ]),
-      ],
+      entries: [pblock("s1", "Palavra", [bibleItem])],
     };
 
-    const entries = programToLiturgy(withLiturgyItem, ids());
+    const entries = programToLiturgy(doc, ids());
     const bloco = entries[0] as LiturgyBlock;
     expect(bloco.kind).toBe("block");
     expect(bloco.items[0]).toMatchObject({
@@ -295,6 +313,38 @@ describe("salvar programa como liturgia", () => {
     });
   });
 
+  it("momento sem filhos vira anotação ao salvar o programa como liturgia", () => {
+    const doc: Program = {
+      ...program,
+      entries: [
+        newItem(T.MOMENTO, {
+          id: "m",
+          item: "Anúncios",
+          subtitle: "Sem mídia",
+          duration: 3,
+        }),
+      ] as LiturgyEntry[],
+    };
+    const entry = programToLiturgy(doc, ids())[0] as LiturgyItem;
+    expect(entry).toMatchObject({ tipo: T.ANOTACAO, item: "Anúncios", subitem: "Sem mídia" });
+  });
+  it("anotação mantém o texto (subitem) mesmo com subtítulo definido", () => {
+    const doc: Program = {
+      ...program,
+      entries: [
+        newItem(T.ANOTACAO, {
+          id: "n",
+          item: "Aviso",
+          subitem: "Texto da nota",
+          subtitle: "Legenda",
+          duration: 2,
+        }),
+      ] as LiturgyEntry[],
+    };
+    const entry = programToLiturgy(doc, ids())[0] as LiturgyItem;
+    expect(entry.subitem).toBe("Texto da nota");
+    expect(entry.subtitle).toBeUndefined();
+  });
   it("cada bloco vira bloco com horário e os itens voltam ao tipo de origem", () => {
     const entries = programToLiturgy(program, ids());
     const [abertura, palavra] = entries as LiturgyBlock[];
@@ -318,39 +368,19 @@ describe("salvar programa como liturgia", () => {
     const doc: Program = {
       ...program,
       entries: [
-        pblock("s1", "Abertura", [
-          {
-            id: "a",
-            kind: "note",
-            title: "Aviso",
-            plannedMinutes: 5,
-            liturgyItem: newItem(T.ANOTACAO, { id: "la", item: "Aviso" }),
-          },
-        ]),
-        {
+        pblock("s1", "Abertura", [newItem(T.ANOTACAO, { id: "a", item: "Aviso", duration: 5 })]),
+        newItem(T.ANOTACAO, {
           id: "solto",
-          kind: "note",
-          title: "Solto",
-          plannedMinutes: 2,
+          item: "Solto",
+          duration: 2,
           time: "09:20",
           time_mode: "manual",
-          liturgyItem: newItem(T.ANOTACAO, { id: "ls", item: "Solto" }),
-        },
-        pblock(
-          "s2",
-          "Palavra",
-          [
-            {
-              id: "b",
-              kind: "note",
-              title: "Leitura",
-              plannedMinutes: 10,
-              liturgyItem: newItem(T.ANOTACAO, { id: "lb", item: "Leitura" }),
-            },
-          ],
-          { time: "09:30", time_mode: "manual" }
-        ),
-      ].filter(Boolean) as ProgramEntry[],
+        }),
+        pblock("s2", "Palavra", [newItem(T.ANOTACAO, { id: "b", item: "Leitura", duration: 10 })], {
+          time: "09:30",
+          time_mode: "manual",
+        }),
+      ] as LiturgyEntry[],
     };
 
     const result = programToLiturgy(doc, ids());
@@ -374,33 +404,31 @@ describe("salvar programa como liturgia", () => {
       ...program,
       entries: [
         pblock("s1", "Culto", [
-          {
+          newItem(T.MOMENTO, {
             id: "m",
-            kind: "moment",
-            title: "Anúncios",
-            plannedMinutes: 3,
+            item: "Anúncios",
+            duration: 3,
             children: [
               { id: "c1", kind: "image", title: "Foto 1", path: "/midia/foto.jpg", seconds: 90 },
               { id: "c2", kind: "video", title: "Vídeo 1", path: "/midia/video.mp4" },
             ],
-          },
-          {
+          }),
+          newItem(T.ARQUIVO, {
             id: "f",
-            kind: "folder",
-            title: "Série",
-            plannedMinutes: 5,
-            folder: "/series/serie",
-          },
-          {
+            item: "Série",
+            duration: 5,
+            subtipo: "dir",
+            dir: "/series/serie",
+          }),
+          newItem(T.ANOTACAO, {
             id: "n",
-            kind: "note",
-            title: "Hino 1",
-            plannedMinutes: 4,
+            item: "Hino 1",
+            subitem: "Escolher",
+            duration: 4,
             fill: true,
-            notes: "Escolher",
-          },
+          }),
         ]),
-      ].filter(Boolean) as ProgramEntry[],
+      ] as LiturgyEntry[],
     };
 
     const result = programToLiturgy(doc, ids());
@@ -427,47 +455,36 @@ describe("salvar programa como liturgia", () => {
       ...program,
       entries: [
         pblock("s1", "Culto", [
-          {
+          newItem(T.ANUNCIOS, {
             id: "a",
-            kind: "announcements",
-            title: "Avisos",
-            plannedMinutes: 4,
-            liturgyItem: newItem(T.ANUNCIOS, {
-              id: "l-a",
-              item: "Avisos",
-              anuncios_ids: ["antigo"],
-              cor: "#123456",
-              linked_overlay_id: "overlay-a",
-            }),
+            item: "Avisos",
+            duration: 4,
+            cor: "#123456",
+            linked_overlay_id: "overlay-a",
             children: [
-              { id: "c1", title: "B", kind: "image", ref: "an2" },
-              { id: "c2", title: "A", kind: "image", ref: "an1" },
+              { id: "c1", title: "B", kind: "announcements", ref: "an2" },
+              { id: "c2", title: "A", kind: "announcements", ref: "an1" },
             ],
-          },
-          {
+          }),
+          newItem(T.OVERLAY, {
             id: "o",
-            kind: "overlay",
-            title: "Logo",
-            plannedMinutes: 1,
-            liturgyItem: newItem(T.OVERLAY, {
-              id: "l-o",
-              item: "Logo",
-              overlay_id: "slot-1",
-              overlay_action: "deactivate",
-              cor: "#654321",
-            }),
-          },
+            item: "Logo",
+            duration: 1,
+            overlay_id: "slot-1",
+            overlay_action: "deactivate",
+            cor: "#654321",
+          }),
         ]),
-      ].filter(Boolean) as ProgramEntry[],
+      ] as LiturgyEntry[],
     };
 
     const bloco = programToLiturgy(doc, ids())[0] as LiturgyBlock;
     expect(bloco.items[0]).toMatchObject({
       tipo: T.ANUNCIOS,
-      anuncios_ids: ["an2", "an1"],
       cor: "#123456",
       linked_overlay_id: "overlay-a",
     });
+    expect(bloco.items[0].children?.map((c) => c.ref)).toEqual(["an2", "an1"]);
     expect(bloco.items[1]).toMatchObject({
       tipo: T.OVERLAY,
       overlay_id: "slot-1",
@@ -476,33 +493,24 @@ describe("salvar programa como liturgia", () => {
     });
   });
 
-  it("descarta agenda e marcação antigas do liturgyItem ao devolver para liturgia", () => {
+  it("descarta marcação e referência antiga de bloco ao devolver para liturgia", () => {
     const doc: Program = {
       ...program,
       entries: [
         pblock("s1", "Culto", [
-          {
+          newItem(T.ANOTACAO, {
             id: "i1",
-            kind: "note",
-            title: "Aviso",
-            plannedMinutes: 5,
-            liturgyItem: newItem(T.ANOTACAO, {
-              id: "l1",
-              item: "Aviso",
-              time: "08:00",
-              time_mode: "manual",
-              blocoId: "antigo",
-              checked: "hoje",
-            }),
-          },
+            item: "Aviso",
+            duration: 5,
+            blocoId: "antigo",
+            checked: "hoje",
+          }),
         ]),
-      ],
+      ] as LiturgyEntry[],
     };
     const blockOut = programToLiturgy(doc, ids())[0] as LiturgyBlock;
     const out = blockOut.items[0];
     expect(out).toMatchObject({ tipo: T.ANOTACAO, item: "Aviso" });
-    expect(out.time).toBeUndefined();
-    expect(out.time_mode).toBeUndefined();
     expect(out.blocoId).toBeUndefined();
     expect(out.checked).toBeUndefined();
   });

@@ -1,5 +1,7 @@
-import { isCultoBloco } from "@/types/Worship";
 import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
+
+
 
 /**
  * Reconcilia o topo da liturgia depois de um arraste na raiz (blocos e itens
@@ -15,10 +17,10 @@ export function applyLiturgyRootDrag(
   return dragged.map((entry) => {
     const existing = currentById.get(entry.id);
     if (!existing) return entry;
-    if (isCultoBloco<LiturgyItem>(entry)) {
-      return isCultoBloco<LiturgyItem>(existing) ? existing : entry;
+    if (isWorshipBlock<LiturgyItem>(entry)) {
+      return isWorshipBlock<LiturgyItem>(existing) ? existing : entry;
     }
-    return isCultoBloco<LiturgyItem>(existing) ? entry : existing;
+    return isWorshipBlock<LiturgyItem>(existing) ? entry : existing;
   });
 }
 
@@ -29,6 +31,6 @@ export function applyLiturgyBlockDrag(
   items: LiturgyItem[]
 ): LiturgyEntry[] {
   return current.map((entry) =>
-    isCultoBloco<LiturgyItem>(entry) && entry.id === blockId ? { ...entry, items } : entry
+    isWorshipBlock<LiturgyItem>(entry) && entry.id === blockId ? { ...entry, items } : entry
   );
 }

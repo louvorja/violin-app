@@ -1,6 +1,7 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, ref } from "vue";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 
 const mocks = vi.hoisted(() => ({

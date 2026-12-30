@@ -1,5 +1,7 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Program, ProgramItem } from "@/types/Presentation";
+
 
 /**
  * "Preparar tudo" do programa: os arquivos da nuvem e os hinos baixam em uma
@@ -30,7 +32,10 @@ vi.mock("@/helpers/Http", () => ({
 }));
 vi.mock("@/helpers/Path", () => ({ default: { file: (url: string) => url } }));
 vi.mock("@/helpers/Telemetry", () => ({
-  default: { track: (...a: unknown[]) => track(...a), captureException: (...a: unknown[]) => captureException(...a) },
+  default: {
+    track: (...a: unknown[]) => track(...a),
+    captureException: (...a: unknown[]) => captureException(...a),
+  },
 }));
 vi.mock("@/helpers/Database", () => ({ default: { get: vi.fn(async () => null) } }));
 vi.mock("@/helpers/MediaUrl", () => ({
@@ -66,8 +71,8 @@ const program = { entries: [] } as unknown as Program;
 const song = (
   url: string,
   mode: "sung" | "pb" = "sung"
-): { item: ProgramItem; remote: string; url: string; mode: "sung" | "pb" } => ({
-  item: {} as ProgramItem,
+): { item: LiturgyItem; remote: string; url: string; mode: "sung" | "pb" } => ({
+  item: {} as LiturgyItem,
   remote: url,
   url,
   mode,
@@ -117,7 +122,7 @@ describe("useReadiness — preparar em segundo plano", () => {
     const readiness = useReadiness();
     readiness.state.videos = [
       {
-        item: { id: "item-video" } as ProgramItem,
+        item: { id: "item-video" } as LiturgyItem,
         videoId: "abc123",
         url: "https://www.youtube.com/watch?v=abc123",
         title: "Vídeo do culto",

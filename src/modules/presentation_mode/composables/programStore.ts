@@ -1,10 +1,20 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
 import { reactive } from "vue";
 import $docs from "@/helpers/DocStore";
 import Telemetry from "@/helpers/Telemetry";
 import { DB_TABLE } from "@/constants/DbTables";
-import type { Program } from "@/types/Presentation";
+
+import {
+  getProgramDoc,
+  isWorshipDocsReady,
+  normalizeProgramDoc,
+  programDocs,
+  removeWorshipDoc,
+  saveWorshipDocNow,
+} from "@/helpers/WorshipDocs";
 import { fromPortable, mapPaths, toPortable } from "../program/portable";
-import { normalizeProgram } from "../program/normalize";
+import { toLegacyProgram } from "../program/legacyFile";
 import { churchFiles, computerName, useChurchFolder } from "./useChurchFolder";
 
 /**
@@ -21,7 +31,7 @@ import { churchFiles, computerName, useChurchFolder } from "./useChurchFolder";
  * conflito, o estado vira `conflict` e o operador escolhe a versão.
  */
 
-const TABLE = DB_TABLE.PRESENTATION_PROGRAMS;
+const TABLE = DB_TABLE.LITURGY_LIBRARY;
 /** As edições vêm em rajada (arrastar, digitar): grava depois que assentam. */
 const SAVE_DELAY_MS = 500;
 
@@ -29,8 +39,8 @@ export interface ChurchProgramFile {
   version: 1;
   savedBy: string;
   savedAt: string;
-  /** Com os caminhos da pasta da igreja como `igreja:…`. */
-  program: Program;
+  /** Formato `version: 1` da pasta: `LiturgyItem` antigo, com caminhos `igreja:…`. */
+  program: Record<string, unknown>;
 }
 
 export type SyncState = "local" | "saving" | "saved" | "unavailable" | "conflict" | "error";
@@ -56,21 +66,53 @@ let _writing: Promise<boolean> | null = null;
 
 const rootOf = () => useChurchFolder().root.value;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const toFile = (p: Program) => mapPaths(clone(p), (x) => toPortable(x, rootOf()));
-const fromFile = (p: Program) => mapPaths(p, (x) => fromPortable(x, rootOf()));
+const toFile = (p: Program): Record<string, unknown> =>
+  toLegacyProgram(mapPaths(clone(p), (x) => toPortable(x, rootOf())));
+/** Lê o arquivo antigo (ou já unificado) e devolve o documento unificado. */
+const fromFile = (raw: unknown, preferredId?: string): Program | null => {
+  const doc = normalizeProgramDoc(raw, preferredId);
+  return doc ? mapPaths(doc, (x) => fromPortable(x, rootOf())) : null;
+};
 
 function validFile(doc: unknown): doc is ChurchProgramFile {
-  const p = (doc as ChurchProgramFile | null)?.program;
+  const p = (doc as ChurchProgramFile | null)?.program as Record<string, unknown> | undefined;
   return (
-    !!p &&
-    typeof p.date === "string" &&
-    (Array.isArray(p.entries) || Array.isArray((p as unknown as { sessions?: unknown }).sessions))
+    !!p && typeof p.date === "string" && (Array.isArray(p.entries) || Array.isArray(p.sessions))
   );
+}
+
+async function readLocal(date: string): Promise<Program | null> {
+  if (isWorshipDocsReady()) {
+    // O cache unificado é a fonte de verdade quando a migração já rodou.
+    return getProgramDoc(date) ?? null;
+  }
+  if (typeof $docs.getAll === "function") {
+    const all = await $docs.getAll<Record<string, unknown>>(TABLE).catch(() => []);
+    const raw = all.find((doc) => doc && (doc as { date?: unknown }).date === date);
+    if (raw) return normalizeProgramDoc(raw);
+  }
+  const raw =
+    (await $docs.get<Record<string, unknown>>(TABLE, `program:${date}`).catch(() => undefined)) ??
+    (await $docs.get<Record<string, unknown>>(TABLE, date).catch(() => undefined));
+  return raw ? normalizeProgramDoc(raw) : null;
+}
+
+async function saveLocal(program: Program): Promise<void> {
+  // Grava o atual antes de remover duplicatas da mesma data: se a gravação
+  // falhar, o documento anterior continua no armazenamento.
+  await saveWorshipDocNow(clone(program));
+  if (isWorshipDocsReady()) {
+    for (const other of programDocs()) {
+      if (other.date === program.date && other.id !== program.id) {
+        await removeWorshipDoc(other.id);
+      }
+    }
+  }
 }
 
 async function cacheLocal(program: Program): Promise<void> {
   try {
-    await $docs.put(TABLE, clone(program));
+    await saveLocal(program);
   } catch (e) {
     Telemetry.captureException(e, { source: "presentation_program_save" });
   }
@@ -142,12 +184,11 @@ async function refreshConflicts(date: string): Promise<void> {
  * importação trocar o programa de outro dia.
  */
 export async function peekProgram(date: string): Promise<Program | null> {
-  const cached = await $docs.get<Program>(TABLE, date).catch(() => undefined);
-  const local = cached ? normalizeProgram(cached) : null;
+  const local = await readLocal(date);
   if (!rootOf()) return local;
   const res = await churchFiles.read<ChurchProgramFile>("program", date);
   if (!res.ok || !res.doc || !validFile(res.doc)) return local;
-  return fromFile(normalizeProgram(res.doc.program));
+  return fromFile(res.doc.program, local?.id) ?? local;
 }
 
 export async function loadProgram(date: string): Promise<Program | undefined> {
@@ -163,8 +204,7 @@ export async function loadProgram(date: string): Promise<Program | undefined> {
     savedBy: "",
   });
 
-  const cached = await $docs.get<Program>(TABLE, date).catch(() => undefined);
-  const local = cached ? normalizeProgram(cached) : undefined;
+  const local = (await readLocal(date)) ?? undefined;
   if (!rootOf()) {
     sync.state = "local";
     return local;
@@ -184,13 +224,18 @@ export async function loadProgram(date: string): Promise<Program | undefined> {
   }
   stamp(res.doc);
   sync.state = "saved";
-  const program = fromFile(normalizeProgram(res.doc.program));
-  void cacheLocal(program);
+  const program = fromFile(res.doc.program, local?.id);
+  if (!program) {
+    sync.state = "error";
+    return local;
+  }
+  await cacheLocal(program);
   await refreshConflicts(date);
   return program;
 }
 
 export function saveProgram(program: Program): void {
+  if (!program.id || program.kind !== "program") return;
   void cacheLocal(program);
   if (!rootOf() || program.date !== _date) return;
   _pending = program;
@@ -200,10 +245,94 @@ export function saveProgram(program: Program): void {
   _timer = setTimeout(() => void flushProgram(), SAVE_DELAY_MS);
 }
 
+export type SaveProgramResult = "saved" | "conflict" | "unavailable" | "error";
+
+/**
+ * Troca a data ativa do `programStore` quando o documento atual foi adotado
+ * sem passar por `loadProgram` (liturgia carregada, rascunho). Não conhece o
+ * arquivo dessa data: `_mtime = null` faz a próxima gravação só passar se o
+ * arquivo ainda não existir; se existir, vira conflito em vez de sobrescrever.
+ */
+export function setActiveDate(date: string): void {
+  if (!date || date === _date) return;
+  _date = date;
+  _mtime = null;
+  _pending = null;
+  if (_timer) {
+    clearTimeout(_timer);
+    _timer = null;
+  }
+  Object.assign(sync, {
+    state: "local" as SyncState,
+    savedAt: "",
+    savedBy: "",
+    externalAt: 0,
+    diskChanged: false,
+    conflicts: [],
+  });
+}
+
+/**
+ * Grava agora o documento do programa (livro "Salvar programa" e Gerenciar):
+ * cópia local primeiro, depois o arquivo da pasta da igreja, respeitando o
+ * `expectMtime`. Devolve o resultado para o chamador só dar o aviso de salvo
+ * quando a gravação realmente terminou bem.
+ */
+export async function saveProgramNow(program: Program): Promise<SaveProgramResult> {
+  if (!program.id || program.kind !== "program") return "error";
+  if (_timer) {
+    clearTimeout(_timer);
+    _timer = null;
+  }
+  if (_writing) await _writing;
+  try {
+    await saveLocal(program);
+  } catch (e) {
+    Telemetry.captureException(e, { source: "presentation_program_save" });
+    return "error";
+  }
+  if (!rootOf()) {
+    _pending = null;
+    return "saved";
+  }
+  if (sync.diskChanged) {
+    _pending = program;
+    return "conflict";
+  }
+  if (program.date !== _date) setActiveDate(program.date);
+  _pending = null;
+  const ok = await writeNow(program);
+  if (ok) {
+    _pending = null;
+    return "saved";
+  }
+  if (sync.diskChanged) return "conflict";
+  return sync.state === "unavailable" ? "unavailable" : "error";
+}
+
 /**
  * Confere a pasta: chegou versão de outro computador? Devolve o programa novo
  * para pôr no lugar (só quando não há edição daqui por gravar).
  */
+/** Esquece o contexto de um programa excluído (cancela gravação pendente). */
+export function forgetProgram(date: string): void {
+  if (_pending?.date === date) _pending = null;
+  if (_date !== date) return;
+  if (_timer) {
+    clearTimeout(_timer);
+    _timer = null;
+  }
+  _mtime = null;
+  Object.assign(sync, {
+    state: "local" as SyncState,
+    savedAt: "",
+    savedBy: "",
+    externalAt: 0,
+    diskChanged: false,
+    conflicts: [],
+  });
+}
+
 export async function checkRemote(): Promise<Program | null> {
   const date = _date;
   if (!rootOf() || !date || _writing) return null;
@@ -228,8 +357,10 @@ export async function checkRemote(): Promise<Program | null> {
   _mtime = res.mtimeMs;
   stamp(res.doc);
   sync.externalAt = Date.now();
-  const program = fromFile(normalizeProgram(res.doc.program));
-  void cacheLocal(program);
+  const local = (await readLocal(date)) ?? null;
+  const program = fromFile(res.doc.program, local?.id);
+  if (!program) return null;
+  await cacheLocal(program);
   return program;
 }
 
@@ -250,7 +381,7 @@ export async function conflictVersions(current: Program): Promise<ProgramVersion
       key: "local",
       savedBy: await computerName(),
       savedAt: current.updatedAt,
-      program: normalizeProgram(current),
+      program: current,
     });
   }
   const main = await churchFiles.read<ChurchProgramFile>("program", date);
@@ -259,7 +390,7 @@ export async function conflictVersions(current: Program): Promise<ProgramVersion
       key: "main",
       savedBy: main.doc.savedBy,
       savedAt: main.doc.savedAt,
-      program: fromFile(normalizeProgram(main.doc.program)),
+      program: fromFile(main.doc.program, current.id) ?? current,
     });
   }
   const copies = await churchFiles.conflicts<ChurchProgramFile>("program", date);
@@ -270,7 +401,7 @@ export async function conflictVersions(current: Program): Promise<ProgramVersion
           key: c.file,
           savedBy: c.doc.savedBy,
           savedAt: c.doc.savedAt,
-          program: fromFile(normalizeProgram(c.doc.program)),
+          program: fromFile(c.doc.program, current.id) ?? current,
         });
       }
     }

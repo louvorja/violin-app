@@ -42,7 +42,7 @@
       </LjField>
 
       <LjField class="lif-field lif-field--color" :label="t('inputs.color')">
-        <WorshipColorInput
+        <LiturgyColorInput
           :model-value="form.cor"
           :colors="colors"
           :label="t('inputs.color')"
@@ -424,7 +424,7 @@
         <LjCheckbox
           v-for="a in announcementItems"
           :key="a.id"
-          :model-value="form.anuncios_ids?.includes(a.id) ?? false"
+          :model-value="hasAnnouncement(a.id)"
           :label="a.nome"
           @update:model-value="toggleAnnouncement(a.id, $event)"
         />
@@ -758,6 +758,8 @@
 </template>
 
 <script setup lang="ts">
+import type { BibleBook, BibleSearchResult, BibleVersion } from "@/types/Bible";
+import type { LiturgyItem, LiturgyMusicItem, ScheduledCategory } from "@/types/Liturgy";
 import { useLiturgyI18n } from "../i18n";
 import {
   ref,
@@ -782,7 +784,7 @@ import {
   LjTooltip,
 } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
-import WorshipColorInput from "@/components/WorshipColorInput.vue";
+import LiturgyColorInput from "@components/liturgy/LiturgyColorInput.vue";
 import Liturgy, { musicDurationMinutes } from "@/helpers/Liturgy";
 import DateTime from "@/helpers/DateTime";
 import Path from "@/helpers/Path";
@@ -795,8 +797,7 @@ import $idb from "@/helpers/IndexedDB";
 import Database from "@/helpers/Database";
 import { DB_TABLE } from "@/constants/DbTables";
 import { bibleRefOf, type BibleChapter } from "@/helpers/BibleText";
-import type { BibleBook, BibleSearchResult, BibleVersion } from "@/types/Bible";
-import type { LiturgyItem, LiturgyMusicItem, ScheduledCategory } from "@/types/Liturgy";
+
 import type { OverlaySlot } from "@/types/Overlay";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { canLinkOverlay } from "../overlayLink";
@@ -1174,6 +1175,11 @@ const typeOptions = computed(() => [
   { value: LiturgyItemTypeEnum.UTILITY, label: t("types.utilitario") },
   { value: LiturgyItemTypeEnum.VIDEO_ONLINE, label: t("types.video-online") },
   ...props.extraTypeOptions,
+  // Momento é um tipo do programa; se um documento antigo trouxe um para a
+  // liturgia, mantém a opção visível para o seletor não ficar em branco.
+  ...(props.form.tipo === LiturgyItemTypeEnum.MOMENTO
+    ? [{ value: LiturgyItemTypeEnum.MOMENTO, label: t("types.momento") }]
+    : []),
 ]);
 
 const blocoOptions = computed(() => [
@@ -1869,11 +1875,21 @@ const canShowOverlayLink = computed(() => {
       $userdata.get<boolean>(KEYS.OPTIONS.USE_SYSTEM_MEDIA_PLAYER, false) === true,
   });
 });
+function announcementIds(): string[] {
+  return (props.form.children ?? [])
+    .map((child) => child.ref)
+    .filter((ref): ref is string => !!ref);
+}
+
+function hasAnnouncement(id: string): boolean {
+  return announcementIds().includes(id);
+}
+
 const allAnnouncementsSelected = computed(() => {
-  const ids = props.form.anuncios_ids || [];
+  const ids = announcementIds();
   return (
     announcementItems.value.length > 0 &&
-    announcementItems.value.every((item) => ids.includes(item.id))
+    announcementItems.value.every((item) => ids.includes(String(item.id)))
   );
 });
 
@@ -1889,10 +1905,20 @@ async function loadAnnouncementOptions(): Promise<void> {
 }
 
 watch(announcementItems, () => {
-  if (announcementItems.value.length && !Array.isArray(props.form.anuncios_ids)) {
+  if (
+    props.form.tipo === LiturgyItemTypeEnum.ANUNCIOS &&
+    announcementItems.value.length &&
+    !Array.isArray(props.form.children)
+  ) {
     props.setFormField(
-      "anuncios_ids",
-      announcementItems.value.map((a) => a.id)
+      "children",
+      announcementItems.value.map((a) => ({
+        id:
+          crypto.randomUUID?.() ?? `child_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        title: a.nome || String(a.id),
+        kind: "image",
+        ref: String(a.id),
+      }))
     );
   }
 });
@@ -1910,14 +1936,36 @@ watch(
 );
 
 function toggleAllAnnouncements(checked: boolean): void {
-  props.setFormField("anuncios_ids", checked ? announcementItems.value.map((a) => a.id) : []);
+  props.setFormField(
+    "children",
+    checked
+      ? announcementItems.value.map((a) => ({
+          id:
+            crypto.randomUUID?.() ??
+            `child_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+          title: a.nome || String(a.id),
+          kind: "image",
+          ref: String(a.id),
+        }))
+      : []
+  );
 }
 
 function toggleAnnouncement(id: string, checked: boolean): void {
-  const ids = new Set(props.form.anuncios_ids || []);
-  if (checked) ids.add(id);
-  else ids.delete(id);
-  props.setFormField("anuncios_ids", [...ids]);
+  const current = [...(props.form.children ?? [])];
+  const index = current.findIndex((child) => child.ref === id);
+  if (checked && index < 0) {
+    const announcement = announcementItems.value.find((a) => String(a.id) === id);
+    current.push({
+      id: crypto.randomUUID?.() ?? `child_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+      title: announcement?.nome || id,
+      kind: "image",
+      ref: id,
+    });
+  } else if (!checked && index >= 0) {
+    current.splice(index, 1);
+  }
+  props.setFormField("children", current);
 }
 
 function onVersionChange(version: string) {

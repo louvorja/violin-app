@@ -14,7 +14,7 @@
     :videos-list="videosList"
     :extra-type-options="extraTypeOptions"
     :set-form-field="setFormField"
-    :on-type-change="onTypeChange"
+    :on-type-change="onFormTypeChange"
     :on-music-change="onMusicChange"
     :on-scheduled-category-change="onScheduledCategoryChange"
     :set-music-choice="setMusicChoice"
@@ -63,6 +63,12 @@
 </template>
 
 <script setup lang="ts">
+import type {
+  LiturgyItem,
+  LiturgyMusicItem,
+  LiturgySubItem,
+  ScheduledCategory,
+} from "@/types/Liturgy";
 import { computed, ref, watch } from "vue";
 import { LjCheckbox, LjField, LjInput, LjSelect } from "@/components/ui";
 import WorshipItemDialog from "@/modules/liturgy/components/WorshipItemDialog.vue";
@@ -73,14 +79,14 @@ import { useLiturgyI18n } from "@/modules/liturgy/i18n";
 import { useWorshipItemForm } from "@/modules/liturgy/composables/useWorshipItemForm";
 import { loadWorshipMusics } from "@/modules/liturgy/musics";
 import { COLORS, DEFAULT_COLOR } from "@/modules/liturgy/itemForm";
-import type { LiturgyItem, LiturgyMusicItem, ScheduledCategory } from "@/types/Liturgy";
-import type { ProgramItem, ProgramItemKind, ProgramSubItem } from "@/types/Presentation";
+
 import { useFileLibrary } from "../composables/useFileLibrary";
 import { useOverlayLibrary } from "../composables/useOverlayLibrary";
 import { useCustomOnlineVideos } from "../composables/useCustomOnlineVideos";
 import { useOnlineCatalog } from "../composables/useOnlineCatalog";
 import type { VideoSearchItem } from "@/modules/liturgy/components/LiturgyVideoSearch.vue";
 import { newId } from "../composables/useProgram";
+import { kindOf } from "@/modules/liturgy/item";
 import { buildProgramItemFromForm, canFillItem } from "../program/itemForm";
 import Platform from "@/helpers/Platform";
 import $idb from "@/helpers/IndexedDB";
@@ -89,14 +95,14 @@ import $liturgy from "@/helpers/Liturgy";
 
 const props = defineProps<{
   modelValue: boolean;
-  item: ProgramItem | null;
+  item: LiturgyItem | null;
   blockId: string | null;
   blocks: Array<{ id: string; label: string; time?: string }>;
 }>();
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
-  save: [payload: { item: ProgramItem; blockId: string | null }];
+  save: [payload: { item: LiturgyItem; blockId: string | null }];
   remove: [];
 }>();
 
@@ -185,7 +191,7 @@ const isEditing = computed(() => props.item !== null);
 
 const subtitle = ref("");
 const fill = ref(false);
-const children = ref<ProgramSubItem[]>([]);
+const children = ref<LiturgySubItem[]>([]);
 const musicsList = ref<LiturgyMusicItem[]>([]);
 const scheduledCategories = ref<ScheduledCategory[]>([]);
 const announcements = ref<Array<{ id: string | number; nome: string; ordem: number }>>([]);
@@ -243,6 +249,12 @@ const {
   newId,
 });
 
+/** Ao trocar o tipo, os filhos do tipo anterior (anúncios ↔ momento) não valem mais. */
+function onFormTypeChange(): void {
+  children.value = [];
+  onTypeChange();
+}
+
 const formTipo = computed(() => String(form.value.tipo || ""));
 
 const extraTypeOptions = computed(() => [
@@ -258,62 +270,40 @@ const folderItems = computed(() => {
     : list;
 });
 
-const canFill = computed(() => canFillItem(formTipo.value as ProgramItemKind));
-
-const KIND_TO_TIPO: Partial<Record<ProgramItemKind, LiturgyItemTypeEnum>> = {
-  music: LiturgyItemTypeEnum.MUSICA,
-  bible: LiturgyItemTypeEnum.BIBLIA,
-  file: LiturgyItemTypeEnum.ARQUIVO,
-  image: LiturgyItemTypeEnum.ARQUIVO,
-  video: LiturgyItemTypeEnum.ARQUIVO,
-  audio: LiturgyItemTypeEnum.ARQUIVO,
-  presentation: LiturgyItemTypeEnum.ARQUIVO,
-  online_video: LiturgyItemTypeEnum.VIDEO_ONLINE,
-  announcements: LiturgyItemTypeEnum.ANUNCIOS,
-  note: LiturgyItemTypeEnum.ANOTACAO,
-  site: LiturgyItemTypeEnum.SITE,
-  overlay: LiturgyItemTypeEnum.OVERLAY,
-  scheduled: LiturgyItemTypeEnum.ITENS_AGENDADOS,
-};
+const canFill = computed(() => {
+  const tipo = formTipo.value;
+  if (tipo === "moment") return false;
+  if (tipo === "folder") return true;
+  return canFillItem(kindOf(form.value));
+});
 
 function resetForm(): void {
   const item = props.item;
-  const src = item?.liturgyItem;
+  const kind = item ? kindOf(item) : null;
   const tipo =
-    item?.kind === "moment"
+    kind === "moment"
       ? "moment"
-      : item?.kind === "folder"
+      : kind === "folder"
         ? "folder"
-        : (src?.tipo ??
-          (item ? KIND_TO_TIPO[item.kind] : undefined) ??
-          LiturgyItemTypeEnum.ANOTACAO);
+        : (item?.tipo ?? LiturgyItemTypeEnum.ANOTACAO);
   const initial: Partial<LiturgyItem> = {
-    ...(src ?? {}),
-    id: src?.id ?? "",
+    ...(item ?? {}),
+    id: item?.id ?? "",
     tipo: tipo as LiturgyItem["tipo"],
-    item: item?.title ?? "",
-    subitem:
-      tipo === LiturgyItemTypeEnum.ANOTACAO
-        ? (item?.notes ?? src?.subitem ?? "")
-        : (src?.subitem ?? ""),
-    cor: src?.cor ?? DEFAULT_COLOR,
-    duration: item?.plannedMinutes ?? 0,
+    item: item?.item ?? "",
+    subitem: item?.subitem ?? "",
+    cor: item?.cor ?? DEFAULT_COLOR,
+    duration: item?.duration ?? 0,
     time: item?.time ?? "",
     time_mode: item?.time_mode ?? (item?.time ? "manual" : "auto"),
-    dir: tipo === "folder" ? (item?.folder ?? src?.dir ?? "") : (src?.dir ?? ""),
-    bible: item?.bible ?? src?.bible ?? undefined,
+    dir: item?.dir ?? "",
+    bible: item?.bible ?? undefined,
   };
   resetSharedForm(initial, {
     blockId: props.blockId ?? "",
     isNew: !item,
     original: item ? { time_mode: initial.time_mode } : null,
   });
-  const childRefs = (item?.children ?? [])
-    .map((child) => child.ref)
-    .filter((ref): ref is string => !!ref);
-  if (tipo === LiturgyItemTypeEnum.ANUNCIOS && childRefs.length) {
-    form.value.anuncios_ids = childRefs;
-  }
   subtitle.value = item?.subtitle ?? "";
   fill.value = !!item?.fill;
   children.value = item?.children ?? [];
@@ -392,29 +382,6 @@ function saveItem(): void {
   if (Object.keys(errors).length) {
     formErrors.value = errors;
     return;
-  }
-  if (form.value.tipo === LiturgyItemTypeEnum.ANUNCIOS && Array.isArray(form.value.anuncios_ids)) {
-    const existing = new Map(
-      (children.value ?? []).filter((c) => c.ref).map((c) => [c.ref as string, c])
-    );
-    const names = new Map(announcements.value.map((a) => [String(a.id), String(a.nome || "")]));
-    const seen = new Set<string>();
-    children.value = form.value.anuncios_ids
-      .map((id) => String(id))
-      .filter((id) => {
-        if (seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      })
-      .map(
-        (id) =>
-          existing.get(id) ?? {
-            id: newId(),
-            title: names.get(id) || id,
-            kind: "image" as const,
-            ref: id,
-          }
-      );
   }
   const item = buildProgramItemFromForm(
     props.item,

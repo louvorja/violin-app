@@ -911,6 +911,7 @@
 </template>
 
 <script setup lang="ts">
+import type { BibleVersion } from "@/types/Bible";
 import { useNavDirection } from "@/composables/useNavDirection";
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -941,7 +942,7 @@ import { formatEta } from "@/helpers/Eta";
 import ProgressBar from "@/components/ProgressBar.vue";
 import $snackbar from "@/helpers/Snackbar";
 import Libras from "@/helpers/Libras";
-import type { BibleVersion } from "@/types/Bible";
+
 import type { LibrasCacheStats } from "@/types/Libras";
 
 /* ---- Tipos ---- */

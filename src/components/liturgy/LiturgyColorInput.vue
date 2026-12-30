@@ -3,11 +3,11 @@
     <template #trigger>
       <LjButton
         size="md"
-        class="worship-color-input__trigger"
+        class="liturgy-color-input__trigger"
         :icon-end="ICONS.UI.MENU_DOWN"
         :aria-label="label"
       >
-        <span class="worship-color-input__dot" :style="{ background: modelValue }" />
+        <span class="liturgy-color-input__dot" :style="{ background: modelValue }" />
       </LjButton>
     </template>
     <LjColorPicker
@@ -20,7 +20,7 @@
 </template>
 
 <script setup lang="ts">
-import { LjButton, LjColorPicker, LjPopover } from "@/components/ui";
+import { LjButton, LjColorPicker, LjPopover } from "@components/ui";
 import { ICONS } from "@/config/Icons";
 
 withDefaults(
@@ -40,11 +40,11 @@ const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 </script>
 
 <style scoped>
-.worship-color-input__trigger {
+.liturgy-color-input__trigger {
   padding-inline: var(--lj-space-3);
 }
 
-.worship-color-input__dot {
+.liturgy-color-input__dot {
   display: inline-block;
   width: 14px;
   height: 14px;

@@ -7,10 +7,27 @@
  * GET  /api/liturgy         — itens da liturgia do dia
  */
 const { safeSend } = require("../../safeWebContents.js");
+const docStore = require("../../docStore.js");
 
 const KEY_LITURGY_DAYS = "modules.liturgy.days";
 
 const KEY_LITURGY_ACTIVE_DAY = "modules.liturgy.active_day";
+
+/** Documentos unificados do culto (DB_TABLE.LITURGY_LIBRARY no renderer). */
+const LITURGY_DOCS_COLLECTION = "liturgy.library";
+
+/** Entradas de um dia na coleção unificada; `null` quando ainda não há DayDoc. */
+function unifiedDayEntries(day) {
+  try {
+    const docs = docStore.read(LITURGY_DOCS_COLLECTION);
+    if (!Array.isArray(docs)) return null;
+    const doc = docs.find((item) => item && item.kind === "day" && Number(item.weekday) === day);
+    if (!doc) return null;
+    return Array.isArray(doc.entries) ? doc.entries : [];
+  } catch {
+    return null;
+  }
+}
 
 
 /**
@@ -83,12 +100,16 @@ function register(app, ctx) {
     }
 
     const allDays = getByPath(userData, KEY_LITURGY_DAYS, {});
-    let items = allDays[day] || [];
+    const entriesFor = (d) => {
+      const unified = unifiedDayEntries(d);
+      return unified !== null ? unified : allDays[d] || [];
+    };
+    let items = entriesFor(day);
 
     if (items.length === 0) {
       const activeDay = getByPath(userData, KEY_LITURGY_ACTIVE_DAY, day);
       if (activeDay !== day) {
-        items = allDays[activeDay] || [];
+        items = entriesFor(activeDay);
         return res.json({ status: "ok", day: activeDay, items, is_active_day: true });
       }
     }

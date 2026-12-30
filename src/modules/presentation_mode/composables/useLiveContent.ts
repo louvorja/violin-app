@@ -3,7 +3,7 @@ import Broadcast from "@/helpers/Broadcast";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import { useSlides } from "@/composables/useSlides";
 import { videoIdFromPlaybackUrl } from "@/helpers/OnlineVideo";
-import type { BiblePassage } from "../program/bible";
+import type { BiblePassage } from "@/types/Bible";
 
 /**
  * O que está na tela principal agora, para os espelhos do módulo.
@@ -47,7 +47,14 @@ function passageOf(p: Record<string, unknown>): BiblePassage | null {
   const verses = Array.isArray(p.verses) ? p.verses.map(Number).filter(Number.isInteger) : [];
   if (!Number.isInteger(book) || !Number.isInteger(chapter) || !verses.length) return null;
   const version = Number(p.version_id);
-  return { book_id: book, chapter, verses, version_id: Number.isInteger(version) ? version : undefined };
+  return {
+    reference: String(p.reference ?? ""),
+    text: String(p.text ?? ""),
+    book_id: book,
+    chapter,
+    verses,
+    version_id: Number.isInteger(version) ? version : undefined,
+  };
 }
 const _file = ref<LiveFile | null>(null);
 const _onlineTitle = ref("");

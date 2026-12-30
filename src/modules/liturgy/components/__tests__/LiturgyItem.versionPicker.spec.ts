@@ -1,8 +1,9 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { LITURGY_VERSION_ACTION } from "@/config/MusicAction";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import LiturgyItemCard from "../LiturgyItem.vue";
 
 vi.mock("@/modules/liturgy/i18n", () => ({

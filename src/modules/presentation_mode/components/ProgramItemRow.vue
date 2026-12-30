@@ -28,9 +28,9 @@
         >
           <LjIcon :icon="open ? ICONS.UI.CHEVRON_DOWN : ICONS.UI.CHEVRON_RIGHT" :size="13" />
         </button>
-        <LjIcon :icon="KIND_ICONS[item.kind]" :size="15" class="pm-row__icon" />
+        <LjIcon :icon="KIND_ICONS[kind]" :size="15" class="pm-row__icon" />
         <div class="pm-row__text">
-          <span class="pm-row__title">{{ item.title || tm("program.untitled") }}</span>
+          <span class="pm-row__title">{{ item.item || tm("program.untitled") }}</span>
           <span v-if="subtitle" class="pm-row__subtitle">{{ subtitle }}</span>
         </div>
         <!-- Muda toda semana e ainda ninguém escolheu: o duplo clique abre a escolha. -->
@@ -80,7 +80,7 @@
         >
           <LjIcon :icon="ICONS.ACTIONS.MINUS" :size="13" />
         </button>
-        <span class="pm-row__duration">{{ formatDuration(item.plannedMinutes) }}</span>
+        <span class="pm-row__duration">{{ formatDuration(item.duration) }}</span>
         <button
           type="button"
           class="pm-row__edit"
@@ -100,10 +100,10 @@
       item-key="id"
       tag="ol"
       class="pm-subitems"
-      :disabled="item.kind !== 'moment' && item.kind !== 'announcements'"
+      :disabled="kind !== 'moment' && kind !== 'announcements'"
       :animation="150"
       ghost-class="pm-subitem--ghost"
-      @update:model-value="(list: ProgramSubItem[]) => emit('children', list)"
+      @update:model-value="(list: LiturgySubItem[]) => emit('children', list)"
     >
       <template #item="{ element: child, index: i }">
         <li
@@ -120,14 +120,14 @@
           <span class="pm-subitem__n">{{ i + 1 }}</span>
           <span class="pm-subitem__thumb">
             <img v-if="child.path && thumbOf(child.path)" :src="thumbOf(child.path)" alt="" />
-            <LjIcon v-else :icon="KIND_ICONS[(child as ProgramSubItem).kind]" :size="11" />
+            <LjIcon v-else :icon="KIND_ICONS[(child as LiturgySubItem).kind]" :size="11" />
           </span>
           <span class="pm-subitem__title">{{ child.title }}</span>
           <span v-if="child.seconds" class="pm-subitem__duration">
             {{ formatDuration(child.seconds / 60) }}
           </span>
           <button
-            v-if="item.kind === 'moment' || item.kind === 'announcements'"
+            v-if="kind === 'moment' || kind === 'announcements'"
             type="button"
             class="pm-subitem__remove"
             :title="tm('moment.remove')"
@@ -145,29 +145,31 @@
         </li>
       </template>
     </draggable>
-    <p v-else-if="open && item.kind === 'moment'" class="pm-subitems pm-subitems--empty">
+    <p v-else-if="open && kind === 'moment'" class="pm-subitems pm-subitems--empty">
       {{ tm("moment.empty") }}
     </p>
   </div>
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem, LiturgySubItem } from "@/types/Liturgy";
 import { computed } from "vue";
 import { LjContextMenu, LjIcon, type LjMenuItem } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { useModuleI18n } from "@/composables/useModuleI18n";
 import draggable from "vuedraggable";
-import type { ProgramItem, ProgramSubItem } from "@/types/Presentation";
+
 import { useMediaMeta } from "../composables/useMediaMeta";
 import { useFolderItems } from "../composables/useFolderItems";
 import { needsModeChoice } from "../program/musicModes";
 import { contentLabel, isPending } from "../program/models";
 import { KIND_ICONS } from "../program/kinds";
+import { kindOf } from "@/modules/liturgy/item";
 import { formatDuration } from "../program/time";
 
 const props = defineProps<{
-  item: ProgramItem;
+  item: LiturgyItem;
   start: string;
   live: boolean;
   next: boolean;
@@ -194,7 +196,7 @@ const emit = defineEmits<{
   "child-preview": [childId: string];
   "child-play": [childId: string];
   /** Momento: nova lista de filhos (reordenada ou com um removido). */
-  children: [list: ProgramSubItem[]];
+  children: [list: LiturgySubItem[]];
 }>();
 
 const { thumbOf } = useMediaMeta();
@@ -206,8 +208,8 @@ const pending = computed(() => isPending(props.item));
 /** Pasta: quantos arquivos, ou o próximo da série — lido da pasta na hora. */
 const folders = useFolderItems();
 const folderSummary = computed(() => {
-  if (props.item.kind !== "folder" || !props.item.folder) return "";
-  const summary = folders.summaryOf(props.item.folder);
+  if (kind.value !== "folder" || !props.item.dir) return "";
+  const summary = folders.summaryOf(props.item.dir);
   if (!summary) return "";
   if (summary.isSeries) {
     return summary.next
@@ -222,11 +224,12 @@ const subtitle = computed(() =>
   [contentLabel(props.item), props.item.subtitle || folderSummary.value].filter(Boolean).join(" · ")
 );
 
+const kind = computed(() => kindOf(props.item));
 const { t, tm } = useModuleI18n(ModuleEnum.PRESENTATION_MODE);
 
 const hasChildren = computed(() => (props.item.children?.length ?? 0) > 0);
 // Momento recém-criado (vazio) também abre: a linha explica como adicionar arquivos.
-const expandable = computed(() => hasChildren.value || props.item.kind === "moment");
+const expandable = computed(() => hasChildren.value || kind.value === "moment");
 </script>
 
 <style scoped>

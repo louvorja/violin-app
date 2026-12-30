@@ -436,6 +436,13 @@
 </template>
 
 <script setup lang="ts">
+import type {
+  BibleBook,
+  BibleHistoryEntry,
+  BibleSelection,
+  BibleSelectionData,
+  BibleVersion,
+} from "@/types/Bible";
 import { BOOKS_NT } from "@/constants/Bible";
 import {
   LjButton,
@@ -469,13 +476,7 @@ import { resolveDownloadedBibleVersions } from "@/helpers/BibleDownloads";
 import Broadcast from "@/helpers/Broadcast";
 import ProjectionWindows from "@/helpers/ProjectionWindows";
 import { scrollToElement } from "@/helpers/Dom";
-import type {
-  BibleSelection,
-  BibleSelectionData,
-  BibleHistoryEntry,
-  BibleBook,
-  BibleVersion,
-} from "@/types/Bible";
+
 import BibleSpotlight from "@/components/BibleSpotlight.vue";
 import ShortcutKeys from "@/components/ShortcutKeys.vue";
 import Platform from "@/helpers/Platform";

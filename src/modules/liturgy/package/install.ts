@@ -1,3 +1,5 @@
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 /**
  * Importação do pacote: grava os arquivos nas bibliotecas deste computador e
  * troca, nos itens, as referências de origem pelas novas.
@@ -24,8 +26,8 @@ import { blobFromStream } from "@/helpers/Bytes";
 import { hashStream } from "@/helpers/Hash";
 import type { StoredFile } from "@/helpers/LibraryFiles";
 import { isHeic, ensureRenderableImage } from "@/helpers/ImageConvert";
-import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
-import { isCultoBloco } from "@/types/Worship";
+
+
 import type { FileSource, PackageEntry } from "./format";
 import { pointsIntoPackage } from "./classic";
 import {
@@ -436,7 +438,7 @@ export async function installPackage(
     const out: LiturgyEntry[] = [];
     const processedItems: LiturgyItem[] = [];
     for (const entry of items) {
-      if (isCultoBloco<LiturgyItem>(entry)) {
+      if (isWorshipBlock<LiturgyItem>(entry)) {
         const blockItems: LiturgyItem[] = [];
         for (const original of entry.items) {
           const processed = await processItem(original);

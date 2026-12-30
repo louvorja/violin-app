@@ -9,9 +9,9 @@
       </span>
     </div>
     <div v-if="upNext" class="pm-upnext__body">
-      <span class="pm-upnext__icon"><LjIcon :icon="KIND_ICONS[upNext.kind]" :size="18" /></span>
+      <span class="pm-upnext__icon"><LjIcon :icon="KIND_ICONS[kind]" :size="18" /></span>
       <div class="pm-upnext__text">
-        <span class="pm-upnext__name">{{ upNext.title }}</span>
+        <span class="pm-upnext__name">{{ upNext.item }}</span>
         <span class="pm-upnext__meta">{{ meta }}</span>
       </div>
     </div>
@@ -29,7 +29,7 @@
       <LjButton
         :icon="ICONS.UI.ARROW_UP"
         :disabled="!previous || locked"
-        :title="previous ? tm('upnext.previous_title', { title: previous.title }) : undefined"
+        :title="previous ? tm('upnext.previous_title', { title: previous.item }) : undefined"
         data-testid="pm-upnext-previous"
         @click="emit('previous')"
       >
@@ -51,12 +51,14 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed } from "vue";
+import { kindOf } from "@/modules/liturgy/item";
 import { LjButton, LjIcon } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { useModuleI18n } from "@/composables/useModuleI18n";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { KIND_ICONS } from "../program/kinds";
 import { useProgram } from "../composables/useProgram";
 import { formatDuration } from "../program/time";
@@ -68,8 +70,8 @@ import { formatDuration } from "../program/time";
  */
 
 const props = defineProps<{
-  upNext: ProgramItem | null;
-  previous: ProgramItem | null;
+  upNext: LiturgyItem | null;
+  previous: LiturgyItem | null;
   meta: string;
   /** O item é o que ficou na fila com a saída travada. */
   prepared: boolean;
@@ -77,6 +79,8 @@ const props = defineProps<{
   /** Pisca quando a última parte do que está no ar passou. */
   flash: boolean;
 }>();
+
+const kind = computed(() => (props.upNext ? kindOf(props.upNext) : "note"));
 
 const emit = defineEmits<{ send: []; previous: []; "toggle-lock": [] }>();
 
@@ -88,7 +92,7 @@ const positionLabel = computed(() => {
   const list = items.value;
   const i = props.upNext ? list.findIndex((item) => item.id === props.upNext!.id) : -1;
   if (i < 0) return "";
-  const left = list.slice(i).reduce((sum, item) => sum + (Number(item.plannedMinutes) || 0), 0);
+  const left = list.slice(i).reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
   return tm("upnext.position", { n: i + 1, total: list.length, left: formatDuration(left) });
 });
 </script>

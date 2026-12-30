@@ -172,13 +172,15 @@
 </template>
 
 <script setup lang="ts">
+import type { BiblePassage } from "@/types/Bible";
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { LjButton, LjIcon, LjInput, LjSelect, LjTooltip } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import Strings from "@/helpers/Strings";
 import { useModuleI18n } from "@/composables/useModuleI18n";
-import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
+
 import { bibleItem } from "../program/items";
 import type { Playable } from "../program/playable";
 import { useBibleLibrary } from "../composables/useBibleLibrary";
@@ -190,11 +192,11 @@ import { bibleRefOf, verseNumbers } from "../program/bible";
  * soltos; ▶ ou duplo clique projeta; + põe no programa.
  */
 
-const props = defineProps<{ live: ProgramBibleRef | null }>();
+const props = defineProps<{ live: BiblePassage | null }>();
 const emit = defineEmits<{
   preview: [playable: Playable];
   play: [playable: Playable];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
 }>();
 
 const { tm, locale } = useModuleI18n(ModuleEnum.PRESENTATION_MODE);
@@ -395,7 +397,7 @@ function select(n: number, event: MouseEvent): void {
 }
 
 /** A ação vale para a seleção quando o versículo faz parte dela; senão, só para ele. */
-function refFor(n: number): ProgramBibleRef {
+function refFor(n: number): BiblePassage {
   const verses = selected.value.includes(n) ? selected.value : [n];
   return bibleRefOf(chapter.value!, verses);
 }

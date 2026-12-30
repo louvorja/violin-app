@@ -1,4 +1,6 @@
-import type { ProgramItem, ProgramSubItem } from "@/types/Presentation";
+import type { LiturgyItem, LiturgySubItem } from "@/types/Liturgy";
+
+
 import { kindOfPath } from "@/modules/liturgy/item";
 import { isPowerPoint, POWERPOINT_ENABLED } from "../composables/usePowerPoint";
 
@@ -20,27 +22,36 @@ export function acceptsInMoment(path: string): boolean {
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-export function childFromPath(path: string, id: string): ProgramSubItem {
+export function childFromPath(path: string, id: string): LiturgySubItem {
   return { id, title: baseName(path).replace(/\.[^.]+$/, ""), kind: kindOfPath(path), path };
 }
 
 /** Acrescenta arquivos ao fim do momento; o mesmo arquivo não entra duas vezes. */
-export function withFiles(item: ProgramItem, paths: string[], newId: () => string): ProgramSubItem[] {
+export function withFiles(
+  item: LiturgyItem,
+  paths: string[],
+  newId: () => string
+): LiturgySubItem[] {
   const children = item.children ?? [];
   const known = new Set(children.map((c) => c.path).filter(Boolean));
   const added = paths.filter((p) => acceptsInMoment(p) && !known.has(p) && (known.add(p), true));
   return [...children, ...added.map((p) => childFromPath(p, newId()))];
 }
 
-export function childIndex(item: ProgramItem | null, childId: string): number {
+export function childIndex(item: LiturgyItem | null, childId: string): number {
   return item?.children?.findIndex((c) => c.id === childId) ?? -1;
 }
 
 /** O filho vizinho para Anterior/Próximo; null quando não há para onde ir. */
-export function stepChild(item: ProgramItem, childId: string, to: "first" | "prev" | "next" | "last"): ProgramSubItem | null {
+export function stepChild(
+  item: LiturgyItem,
+  childId: string,
+  to: "first" | "prev" | "next" | "last"
+): LiturgySubItem | null {
   const list = item.children ?? [];
   const i = childIndex(item, childId);
   if (i < 0 || !list.length) return null;
-  const target = to === "first" ? 0 : to === "last" ? list.length - 1 : to === "next" ? i + 1 : i - 1;
+  const target =
+    to === "first" ? 0 : to === "last" ? list.length - 1 : to === "next" ? i + 1 : i - 1;
   return target >= 0 && target < list.length && target !== i ? list[target] : null;
 }

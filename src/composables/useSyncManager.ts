@@ -1,3 +1,4 @@
+import type { BibleBook, BibleVersion } from "@/types/Bible";
 import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
 import { classifyLocalEnvironmentError } from "@/helpers/LocalEnvironmentErrors";
@@ -9,7 +10,7 @@ import $userdata from "@/helpers/UserData";
 import { KEYS, moduleShowInMainMenu } from "@/constants/UserDataKeys";
 import { DB_TABLE } from "@/constants/DbTables";
 import { AUDIO_EXT } from "@/constants/FileTypes";
-import type { BibleVersion } from "@/types/Bible";
+
 import type { BundleProgress } from "@/types/Database";
 import { useBackgroundTasks } from "@/composables/useBackgroundTasks";
 import { useAppInstall } from "@/composables/useAppInstall";
@@ -18,7 +19,7 @@ import BundleInstaller from "@/helpers/BundleInstaller";
 import BibleBundleInstaller from "@/helpers/BibleBundleInstaller";
 import { formatBackgroundTaskDetail } from "@/helpers/BackgroundTaskDetail";
 import type { Music } from "@/types/Music";
-import type { BibleBook } from "@/types/Bible";
+
 import { resolveMediaReference } from "@/helpers/MediaUrl";
 import { reportReliabilityEvent, reportReliabilityFailure } from "@/helpers/ReliabilityDiagnostics";
 import {

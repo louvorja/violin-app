@@ -1,3 +1,4 @@
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
 import { ref } from "vue";
 import { useLiturgyI18n } from "../i18n";
 import { parseJaImport, WEEKDAY_KEYS, type useLiturgyLibrary } from "./useLiturgyLibrary";
@@ -23,12 +24,12 @@ import $idb from "@/helpers/IndexedDB";
 import $alert, { escapeHtml } from "@/helpers/Alert";
 import $snackbar from "@/helpers/Snackbar";
 import Telemetry from "@/helpers/Telemetry";
-import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
-import type { LiturgyLibraryItem } from "@/types/LiturgyLibrary";
+
+import type { LiturgyLibraryItem, WorshipLibraryItem } from "@/types/LiturgyLibrary";
 
 type Library = Pick<
   ReturnType<typeof useLiturgyLibrary>,
-  "parseImport" | "getByName" | "save" | "list"
+  "parseImport" | "getByNameAny" | "save" | "listAll"
 >;
 type Report = (_error: unknown, _operation: string, _properties?: Record<string, unknown>) => void;
 type Format = "json" | "ja" | "llja";
@@ -196,7 +197,7 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
   const invalid = (): void => $snackbar.error(t("library.import_invalid"));
 
   /** Pergunta o que fazer com o nome repetido. Sem loader enquanto o operador lê. */
-  function askConflict(name: string): Promise<ConflictChoice> {
+  function askConflict(name: string, canReplace: boolean): Promise<ConflictChoice> {
     return new Promise((resolve) => {
       $alert.show(
         {
@@ -206,12 +207,28 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
           buttons: [
             { text: "alert.cancel", color: "error", value: "cancel" },
             { text: "modules.liturgy.library.import_as_copy", color: "info", value: "copy" },
-            { text: "modules.liturgy.library.import_replace", color: "info", value: "replace" },
+            ...(canReplace
+              ? [
+                  {
+                    text: "modules.liturgy.library.import_replace",
+                    color: "info",
+                    value: "replace",
+                  },
+                ]
+              : []),
           ],
         },
-        (value?: string) => resolve(value === "replace" || value === "copy" ? value : "cancel")
+        (value?: string) => {
+          if (value === "copy") resolve("copy");
+          else if (value === "replace" && canReplace) resolve("replace");
+          else resolve("cancel");
+        }
       );
     });
+  }
+
+  async function allNames(): Promise<string[]> {
+    return (await library.listAll()).map((doc) => doc.name);
   }
 
   /**
@@ -267,7 +284,7 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
       return null;
     }
     if (!data || !Array.isArray(data.liturgies)) return null;
-    const usados = new Set((await library.list()).map((l) => l.name.toLowerCase()));
+    const usados = new Set((await allNames()).map((name) => name.toLowerCase()));
     const saved: { item?: LiturgyLibraryItem; day: number }[] = [];
     let items = 0;
     for (const [index, raw] of data.liturgies.entries()) {
@@ -283,7 +300,7 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
         const item = await library.save({
           name: nome,
           ...(parsed.color ? { color: parsed.color } : {}),
-          items: installed.items,
+          entries: installed.items,
         });
         startImportedVideos(installed.youtube);
         saved.push({ item, day: bindingDay(raw) ?? index });
@@ -321,10 +338,7 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
     try {
       let name = parsed.name;
       if (choice === "copy") {
-        name = copyName(
-          parsed.name,
-          (await library.list()).map((l) => l.name)
-        );
+        name = copyName(parsed.name, await allNames());
       }
       // Bibliotecas primeiro; a liturgia por último. Se ela não gravar, desfaz.
       installed = await installPackage(parsed.items, parsed.files, installDeps);
@@ -332,7 +346,7 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
         ...(choice === "replace" && existing ? { id: existing.id } : {}),
         name,
         ...(parsed.color ? { color: parsed.color } : {}),
-        items: installed.items,
+        entries: installed.items,
       };
       const item = await library.save(data);
       startImportedVideos(installed.youtube);
@@ -436,7 +450,7 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
           return { invalid: true as const, reason: read.error };
         }
         const parsed = read.parsed;
-        const existing = await library.getByName(parsed.name);
+        const existing: WorshipLibraryItem | undefined = await library.getByNameAny(parsed.name);
         if (existing) return { parsed, existing };
         return { saved: await store(parsed, null, undefined, ctx) };
       } catch (error) {
@@ -469,13 +483,17 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
     if ("saved" in first) {
       saved = first.saved ?? null;
     } else {
-      // 2) Nome repetido: o operador decide (sem loader), e a gravação volta com ele.
-      const choice = await askConflict(first.parsed.name);
+      // 2) Nome repetido (liturgia ou programa): o operador decide (sem loader).
+      // Sobrescrever só é oferecido quando o nome pertence a uma LiturgyDoc;
+      // um programa da biblioteca só pode ser mantido e a importação vira cópia.
+      const existing = first.existing;
+      const existingLiturgy = existing?.kind === "liturgy" ? existing : undefined;
+      const choice = await askConflict(first.parsed.name, !!existingLiturgy);
       if (choice === "cancel") {
         await first.parsed.close?.().catch(() => {});
         return;
       }
-      saved = await run(() => store(first.parsed, choice, first.existing, ctx));
+      saved = await run(() => store(first.parsed, choice, existingLiturgy, ctx));
     }
     if (!saved) {
       invalid();
@@ -516,7 +534,7 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
        * nomes usados inclui a biblioteca inteira E as liturgias deste arquivo:
        * sem isso, dois grupos do mesmo dia viravam duas liturgias com o mesmo nome.
        **/
-      const usados = new Set((await library.list()).map((liturgia) => liturgia.name.toLowerCase()));
+      const usados = new Set((await allNames()).map((name) => name.toLowerCase()));
       const saved: { item?: LiturgyLibraryItem; day: number }[] = [];
       for (const [index, liturgy] of parsed.entries()) {
         const base = nomePelaPosicao(index);
@@ -526,7 +544,7 @@ export function useLiturgyImport(library: Library, report: Report, options: Impo
         let installed: Awaited<ReturnType<typeof installPackage>> | null = null;
         try {
           installed = await installPackage(liturgy.items, [], installDeps);
-          const item = await library.save({ name: nome, items: installed.items });
+          const item = await library.save({ name: nome, entries: installed.items });
           startImportedVideos(installed.youtube);
           saved.push({ item, day: index });
         } catch (error) {

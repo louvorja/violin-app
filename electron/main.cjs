@@ -2940,6 +2940,7 @@ const CHURCH_OPS = {
   list: churchFolder.list,
   conflicts: churchFolder.conflicts,
   resolve: churchFolder.resolve,
+  remove: churchFolder.remove,
 };
 ipcMain.handle("files:church", async (_e, op, ...args) => {
   if (!Object.prototype.hasOwnProperty.call(CHURCH_OPS, op)) return { ok: false, error: "invalid" };

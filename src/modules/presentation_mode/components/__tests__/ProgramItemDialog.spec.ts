@@ -1,9 +1,11 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref, computed } from "vue";
 import { shallowMount, flushPromises } from "@vue/test-utils";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { newItem } from "@/modules/liturgy/item";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { LiturgyItemTypeEnum as T } from "@/enums/LiturgyItemTypeEnum";
 
 const mocks = vi.hoisted(() => ({
@@ -67,7 +69,7 @@ vi.mock("@/helpers/Platform", () => ({
 import ProgramItemDialog from "../ProgramItemDialog.vue";
 import WorshipItemDialog from "@/modules/liturgy/components/WorshipItemDialog.vue";
 
-function mountDialog(item: ProgramItem | null = null) {
+function mountDialog(item: LiturgyItem | null = null) {
   return shallowMount(ProgramItemDialog, {
     props: {
       modelValue: true,
@@ -86,24 +88,19 @@ beforeEach(() => {
 
 describe("ProgramItemDialog → WorshipItemDialog", () => {
   it("abre o diálogo compartilhado com o id do liturgyItem (não o do programa) e o bloco", async () => {
-    const item: ProgramItem = {
+    const item: LiturgyItem = newItem(LiturgyItemTypeEnum.ARQUIVO, {
       id: "p1",
-      kind: "video",
-      title: "Vídeo",
-      plannedMinutes: 3,
-      liturgyItem: newItem(LiturgyItemTypeEnum.ARQUIVO, {
-        id: "l1",
-        dir: "/midia/video.mp4",
-        item: "Vídeo",
-        ref_id: "ref-1",
-      }),
-    };
+      dir: "/midia/video.mp4",
+      item: "Vídeo",
+      duration: 3,
+      ref_id: "ref-1",
+    });
     const wrapper = mountDialog(item);
     await flushPromises();
     const dialog = wrapper.findComponent(WorshipItemDialog);
     const form = dialog.props("form");
     expect(form).toMatchObject({
-      id: "l1",
+      id: "p1",
       tipo: LiturgyItemTypeEnum.ARQUIVO,
       dir: "/midia/video.mp4",
       ref_id: "ref-1",
@@ -149,55 +146,43 @@ describe("ProgramItemDialog → WorshipItemDialog", () => {
   });
 
   it("limpa campos opcionais ao abrir outro item e usa os filhos como anúncios selecionados", async () => {
-    const first: ProgramItem = {
+    const first: LiturgyItem = newItem(T.ANUNCIOS, {
       id: "p1",
-      kind: "announcements",
-      title: "Avisos",
-      plannedMinutes: 1,
-      liturgyItem: newItem(T.ANUNCIOS, {
-        id: "l1",
-        item: "Avisos",
-        anuncios_ids: ["a1"],
-        ref_id: "old-ref",
-        id_music: 9,
-      }),
-    };
+      item: "Avisos",
+      duration: 1,
+      children: [{ id: "c1", title: "A", kind: "announcements", ref: "a1" }],
+      ref_id: "old-ref",
+      id_music: 9,
+    });
     const wrapper = mountDialog(first);
     await flushPromises();
     let form = wrapper.findComponent(WorshipItemDialog).props("form");
     expect(form).toMatchObject({
-      id: "l1",
-      anuncios_ids: ["a1"],
+      id: "p1",
       ref_id: "old-ref",
       id_music: 9,
     });
+    expect(form.children?.map((c: { ref?: string }) => c.ref)).toEqual(["a1"]);
 
-    const second: ProgramItem = {
-      id: "p2",
-      kind: "note",
-      title: "Nota",
-      plannedMinutes: 1,
-      liturgyItem: newItem(T.ANOTACAO, { id: "l2", item: "Nota" }),
-    };
+    const second: LiturgyItem = newItem(T.ANOTACAO, { id: "l2", item: "Nota", duration: 1 });
     await wrapper.setProps({ item: second });
     await flushPromises();
     form = wrapper.findComponent(WorshipItemDialog).props("form");
     expect(form).toMatchObject({ id: "l2", tipo: T.ANOTACAO });
     expect(form.ref_id).toBeUndefined();
     expect(form.id_music).toBeUndefined();
-    expect(form.anuncios_ids).toBeUndefined();
+    expect(form.children).toBeUndefined();
 
-    const withChildren: ProgramItem = {
+    const withChildren: LiturgyItem = newItem(T.ANUNCIOS, {
       id: "p3",
-      kind: "announcements",
-      title: "Avisos",
-      plannedMinutes: 1,
-      children: [{ id: "c1", title: "B", kind: "image", ref: "a2" }],
-      liturgyItem: newItem(T.ANUNCIOS, { id: "l3", item: "Avisos" }),
-    };
+      item: "Avisos",
+      duration: 1,
+      children: [{ id: "c1", title: "B", kind: "announcements", ref: "a2" }],
+    });
     await wrapper.setProps({ item: withChildren });
     await flushPromises();
-    expect(wrapper.findComponent(WorshipItemDialog).props("form").anuncios_ids).toEqual(["a2"]);
+    const form3 = wrapper.findComponent(WorshipItemDialog).props("form");
+    expect(form3.children?.map((c: { ref?: string }) => c.ref)).toEqual(["a2"]);
   });
 
   it("música personalizada guarda ref_id e metadados, e trocar pelo catálogo limpa o ref_id", async () => {
@@ -250,10 +235,33 @@ describe("ProgramItemDialog → WorshipItemDialog", () => {
     dialog.props("saveItem")();
     await wrapper.vm.$nextTick();
     const saved = wrapper.emitted("save")?.[0]?.[0] as {
-      item: ProgramItem;
+      item: LiturgyItem;
       blockId: string | null;
     };
     expect(saved.blockId).toBeNull();
-    expect(saved.item).toMatchObject({ kind: "note", title: "Aviso" });
+    expect(saved.item).toMatchObject({ tipo: LiturgyItemTypeEnum.ANOTACAO, item: "Aviso" });
+  });
+  it("trocar de Anúncios para Momento limpa os filhos do tipo anterior", async () => {
+    const first: LiturgyItem = newItem(T.ANUNCIOS, {
+      id: "n",
+      item: "Avisos",
+      duration: 2,
+      children: [
+        { id: "c1", title: "Aviso", kind: "announcements", ref: "a1" },
+        { id: "c2", title: "Outro", kind: "announcements", ref: "a2" },
+      ],
+    });
+    const wrapper = mountDialog(first);
+    await flushPromises();
+    const dialog = wrapper.findComponent(WorshipItemDialog);
+    const setField = dialog.props("setFormField") as (key: string, value: unknown) => void;
+    setField("tipo", "moment");
+    dialog.props("onTypeChange")();
+    expect(dialog.props("form").children).toBeUndefined();
+    dialog.props("saveItem")();
+    await wrapper.vm.$nextTick();
+    const saved = wrapper.emitted("save")?.[0]?.[0] as { item: LiturgyItem };
+    expect(saved.item).toMatchObject({ tipo: T.MOMENTO });
+    expect(saved.item.children).toEqual([]);
   });
 });

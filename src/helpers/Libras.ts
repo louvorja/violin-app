@@ -1,3 +1,4 @@
+import type { BibleBook } from "@/types/Bible";
 /**
  * @category helper-puro — Tradução PT-BR → Libras via API pública do VLibras.
  *
@@ -19,7 +20,7 @@ import $dev from "@/helpers/Dev";
 import { DB_TABLE } from "@/constants/DbTables";
 import type { Music } from "@/types/Music";
 import type { Lyric } from "@/types/Lyric";
-import type { BibleBook } from "@/types/Bible";
+
 import { fetchWithTimeout } from "@/helpers/Http";
 import { BUNDLE_URL, REQUEST_TIMEOUT, BUNDLE_RETRY_MAX, TRANSLATE_URL } from "@/config/Libras";
 import { LibrasCacheEntry, LibrasCacheStats, type LibrasTranslationContext } from "@/types/Libras";

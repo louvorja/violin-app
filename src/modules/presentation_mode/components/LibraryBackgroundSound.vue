@@ -164,6 +164,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, onActivated, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   LjButton,
@@ -183,7 +184,7 @@ import Strings from "@/helpers/Strings";
 import { resolveBackgroundSoundPath } from "@/helpers/BackgroundSoundPath";
 import { useModuleI18n } from "@/composables/useModuleI18n";
 import { useBackgroundSound } from "@/composables/useBackgroundSound";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { backgroundSoundItem } from "../program/items";
 import {
   BACKGROUND_SOUND_ALL,
@@ -199,7 +200,7 @@ import {
  * como um item `BG_SOUND` — que o motor da liturgia já sabe executar.
  */
 
-const emit = defineEmits<{ add: [item: ProgramItem] }>();
+const emit = defineEmits<{ add: [item: LiturgyItem] }>();
 
 const { t, tm } = useModuleI18n(ModuleEnum.PRESENTATION_MODE);
 const bg = useBackgroundSound();

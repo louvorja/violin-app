@@ -1,6 +1,8 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { ProgramItem } from "@/types/Presentation";
+
 import type { LibraryEntry } from "../../composables/useFileLibrary";
 import { newItem } from "@/modules/liturgy/item";
 import {
@@ -21,19 +23,15 @@ const entry = (path: string): LibraryEntry => ({
   mtimeMs: 0,
 });
 
-const music = (id: number, subtipo = "sung"): ProgramItem => ({
-  id: "m",
-  kind: "music",
-  title: "Hino",
-  plannedMinutes: 3,
-  liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
-    id: "s",
+const music = (id: number, subtipo = "sung"): LiturgyItem =>
+  newItem(LiturgyItemTypeEnum.MUSICA, {
+    id: "m",
     subtipo,
     id_music: id,
     musica: id,
     item: "Hino",
-  }),
-});
+    duration: 3,
+  });
 
 const signal = (s: Partial<LiveSignal>): LiveSignal => ({
   kind: null,
@@ -86,7 +84,17 @@ describe("Bíblia", () => {
     const onAir = (verses: number[], version_id?: number) =>
       isOnAir(
         expected,
-        signal({ kind: "bible", passage: { book_id: 43, chapter: 3, verses, version_id } })
+        signal({
+          kind: "bible",
+          passage: {
+            reference: "João 3:16 (NVI)",
+            text: "",
+            book_id: 43,
+            chapter: 3,
+            verses,
+            version_id,
+          },
+        })
       );
     expect(onAir([16], 1)).toBe(true);
     expect(onAir([17], 1)).toBe(false);
@@ -123,7 +131,11 @@ describe("expectationOf + isOnAir", () => {
   });
 
   it("item sem efeito acompanhado vale enquanto houver algo no ar", () => {
-    const note: ProgramItem = { id: "n", kind: "note", title: "Aviso", plannedMinutes: 1 };
+    const note: LiturgyItem = newItem(LiturgyItemTypeEnum.ANOTACAO, {
+      id: "n",
+      item: "Aviso",
+      duration: 1,
+    });
     const expected = expectationOf({ type: "program", itemId: "n" }, note);
     expect(isOnAir(expected, signal({ kind: "announcements" }))).toBe(true);
     expect(isOnAir(expected, signal({}))).toBe(false);
@@ -166,35 +178,29 @@ describe("música personalizada", () => {
   });
 
   it("item do programa vindo da liturgia (id negativo + ref_id) espera a música pelo UUID", () => {
-    const item: ProgramItem = {
+    const item: LiturgyItem = newItem(LiturgyItemTypeEnum.MUSICA, {
       id: "c",
-      kind: "music",
-      title: "Minha Canção",
-      plannedMinutes: 3,
-      liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
-        id: "s",
-        subtipo: "sung",
-        id_music: -2,
-        ref_id: "uuid",
-        item: "Minha Canção",
-      }),
-    };
+      subtipo: "sung",
+      id_music: -2,
+      ref_id: "uuid",
+      item: "Minha Canção",
+      duration: 3,
+    });
     const expected = expectationOf({ type: "program", itemId: "c" }, item);
     expect(isOnAir(expected, signal({ kind: "music", customSongId: "uuid" }))).toBe(true);
   });
 });
 
 describe("filho de momento", () => {
-  const momentItem: ProgramItem = {
+  const momentItem: LiturgyItem = newItem(LiturgyItemTypeEnum.MOMENTO, {
     id: "m",
-    kind: "moment",
-    title: "Anúncios",
-    plannedMinutes: 5,
+    item: "Anúncios",
+    duration: 5,
     children: [
       { id: "a", title: "Batismo", kind: "image", path: "/Igreja/Anúncios/Batismo.jpg" },
       { id: "b", title: "Retiro", kind: "video", path: "/Igreja/Anúncios/Retiro.mp4" },
     ],
-  };
+  });
 
   it("é o mesmo pelo item e pelo filho", () => {
     expect(

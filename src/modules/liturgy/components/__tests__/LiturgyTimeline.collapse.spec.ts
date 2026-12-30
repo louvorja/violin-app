@@ -1,6 +1,7 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
-import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 
 vi.mock("vuedraggable", () => ({

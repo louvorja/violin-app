@@ -1,5 +1,4 @@
-import type { ProgramBibleRef } from "@/types/Presentation";
-import type { BiblePassage as BiblePassageFull } from "@/types/Bible";
+import type { BiblePassage } from "@/types/Bible";
 import {
   bibleRefOf,
   bibleReference,
@@ -11,12 +10,6 @@ import type { BibleChapter } from "@/helpers/BibleText";
 
 export { bibleRefOf, bibleReference, numbersInterval, verseNumbers, versesText };
 export type { BibleChapter };
-
-/** Livro, capítulo e versículos — o que identifica um trecho, como a projeção o anuncia. */
-export type BiblePassage = Pick<
-  BiblePassageFull,
-  "book_id" | "chapter" | "verses" | "version_id"
->;
 
 /**
  * O mesmo trecho. A versão só conta quando os dois lados a dizem: o item
@@ -51,7 +44,10 @@ export function stepVerse(
 }
 
 /** O versículo que vem depois do trecho — o retorno de palco mostra como "próximo". */
-export function nextVerseOf(chapter: BibleChapter, verses: number[]): { text: string; reference: string } | null {
+export function nextVerseOf(
+  chapter: BibleChapter,
+  verses: number[]
+): { text: string; reference: string } | null {
   const next = stepVerse(chapter, verses, "next");
   if (next === null) return null;
   return { text: chapter.verses[String(next)], reference: bibleReference(chapter, [next]) };

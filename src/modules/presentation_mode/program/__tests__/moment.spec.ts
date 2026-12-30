@@ -1,11 +1,16 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { POWERPOINT_ENABLED } from "../../composables/usePowerPoint";
 import { describe, expect, it } from "vitest";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { acceptsInMoment, stepChild, withFiles } from "../moment";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { newItem } from "@/modules/liturgy/item";
 
 let n = 0;
 const id = () => `c${++n}`;
-const moment = (): ProgramItem => ({ id: "m", kind: "moment", title: "Anúncios", plannedMinutes: 5, children: [] });
+const moment = (): LiturgyItem =>
+  newItem(LiturgyItemTypeEnum.MOMENTO, { id: "m", item: "Anúncios", duration: 5, children: [] });
 
 describe("momento", () => {
   it("aceita foto, vídeo e PDF/apresentação; recusa áudio e o que não é mídia", () => {
@@ -17,8 +22,16 @@ describe("momento", () => {
 
   it("acrescenta arquivos sem repetir e com o nome como título", () => {
     const item = moment();
-    item.children = withFiles(item, ["/Igreja/Anúncios/Batismo.jpg", "/Igreja/Anúncios/Retiro.mp4", "/x/musica.mp3"], id);
-    item.children = withFiles(item, ["/Igreja/Anúncios/Batismo.jpg", "/Igreja/Anúncios/Ceia.png"], id);
+    item.children = withFiles(
+      item,
+      ["/Igreja/Anúncios/Batismo.jpg", "/Igreja/Anúncios/Retiro.mp4", "/x/musica.mp3"],
+      id
+    );
+    item.children = withFiles(
+      item,
+      ["/Igreja/Anúncios/Batismo.jpg", "/Igreja/Anúncios/Ceia.png"],
+      id
+    );
     expect(item.children.map((c) => [c.title, c.kind])).toEqual([
       ["Batismo", "image"],
       ["Retiro", "video"],

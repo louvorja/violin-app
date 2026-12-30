@@ -1,9 +1,10 @@
+import type { BiblePassage } from "@/types/Bible";
 import $userdata from "@/helpers/UserData";
 import ProjectionWindows from "@/helpers/ProjectionWindows";
 import Broadcast from "@/helpers/Broadcast";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import { KEYS } from "@/constants/UserDataKeys";
-import type { BiblePassage } from "@/types/Bible";
+
 import { nextVerseOf } from "@/modules/presentation_mode/program/bible";
 import { useBibleLibrary } from "@/modules/presentation_mode/composables/useBibleLibrary";
 

@@ -110,7 +110,7 @@ const summary = computed(() => {
 const fillCount = computed(() => flattenItems(program.program.value).filter((i) => i.fill).length);
 
 const overwriteHint = computed(() => {
-  const existing = models.value.find((m) => m.id === slugOf(name.value));
+  const existing = models.value.find((m) => m.slug === slugOf(name.value));
   return existing ? tm("models.overwrite", { name: existing.name }) : "";
 });
 
@@ -145,8 +145,15 @@ async function submit(): Promise<void> {
   }
   const model = chosen.value;
   open.value = false;
-  await program.setDate(date.value);
-  if (flattenItems(program.program.value).length && !(await askReplace())) return;
+  // Da liturgia carregada, "novo programa" abre o programa (ou rascunho) da data.
+  const dateOk =
+    program.program.value.kind !== "program"
+      ? await program.setDate(date.value, true)
+      : await program.setDate(date.value);
+  if (!dateOk) return;
+  const hasItems = flattenItems(program.program.value).length > 0;
+  if (hasItems && !(await askReplace())) return;
+  if (!hasItems && program.dirty.value && !(await program.confirmDiscardChanges())) return;
   if (model) program.applyModel(model);
   else program.setEntries([]);
   Telemetry.track("presentation_program_from_model", { blank: !model });

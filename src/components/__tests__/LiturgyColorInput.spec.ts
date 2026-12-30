@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { nextTick } from "vue";
 import type { VueWrapper } from "@vue/test-utils";
-import WorshipColorInput from "../WorshipColorInput.vue";
+import LiturgyColorInput from "../liturgy/LiturgyColorInput.vue";
 import { mountUi } from "@/components/ui/__tests__/mountUi";
 
 beforeAll(() => {
@@ -13,7 +13,7 @@ let wrapper: VueWrapper | null = null;
 function mountField(props: Record<string, unknown> = {}) {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  wrapper = mountUi(WorshipColorInput, { attachTo: host, props }) as unknown as VueWrapper;
+  wrapper = mountUi(LiturgyColorInput, { attachTo: host, props }) as unknown as VueWrapper;
   return wrapper;
 }
 

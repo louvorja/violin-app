@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { historyItem, recordEntry, type HistoryEntry } from "../history";
 import { canvaDesignOf } from "../items";
 import type { Playable } from "../playable";
+import { kindOf } from "@/modules/liturgy/item";
 
 const file = (path: string): Playable => ({
   type: "file",
@@ -23,18 +24,18 @@ describe("history", () => {
   });
 
   it("vira item do programa com o tipo certo", () => {
-    expect(historyItem(entry("1", file("/igreja/a.png")))?.kind).toBe("image");
+    expect(kindOf(historyItem(entry("1", file("/igreja/a.png")))!)).toBe("image");
     const song = historyItem({
       ...entry("2", { type: "song", id_music: 7, title: "Hino", subtitle: "Coletânea" }),
       mode: "pb",
     });
-    expect(song?.kind).toBe("music");
-    expect(song?.title).toBe("Hino");
+    expect(kindOf(song!)).toBe("music");
+    expect(song?.item).toBe("Hino");
     const sung = historyItem(entry("4", { type: "song", id_music: 8, title: "Outro" }));
-    expect((sung?.liturgyItem as { subtipo?: string } | undefined)?.subtipo).toBe("sung");
-    expect(historyItem(entry("3", { type: "online", videoId: "abc", title: "Vídeo" }))?.kind).toBe(
-      "online_video"
-    );
+    expect(sung?.subtipo).toBe("sung");
+    expect(
+      kindOf(historyItem(entry("3", { type: "online", videoId: "abc", title: "Vídeo" }))!)
+    ).toBe("online_video");
   });
 });
 
@@ -44,7 +45,7 @@ describe("design do Canva no navegador", () => {
   it("entra no histórico e volta ao programa como site que lembra o design", () => {
     expect(recordEntry([], entry("1", canva))).toHaveLength(1);
     const item = historyItem(entry("1", canva));
-    expect(item?.kind).toBe("site");
+    expect(kindOf(item!)).toBe("site");
     expect(item && canvaDesignOf(item)).toBe("DAF1");
   });
 });

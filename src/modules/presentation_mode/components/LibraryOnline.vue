@@ -155,6 +155,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { nextTick, onMounted, ref } from "vue";
 import {
   LjButton,
@@ -171,7 +172,7 @@ import $snackbar from "@/helpers/Snackbar";
 import { prepare as prepareOnlineVideo, youtubeThumb } from "@/helpers/OnlineVideo";
 import { useModuleI18n } from "@/composables/useModuleI18n";
 import { useHasStageMonitor } from "../composables/useOutputs";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { onlineItem } from "../program/items";
 import type { Playable, PlayOptions } from "../program/playable";
 import { onlinePlayable } from "../composables/useOnlinePlayback";
@@ -197,7 +198,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   preview: [playable: Playable];
   play: [playable: Playable, options?: PlayOptions];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
   stop: [];
   "show-on-return": [target: Playable | null];
 }>();

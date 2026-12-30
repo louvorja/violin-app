@@ -298,8 +298,9 @@ describe("LibraryOnlineVideos", () => {
 
     await wrapper.find('[data-testid="pm-ovl-add-v1"]').trigger("click");
     expect(wrapper.emitted("add")?.[0]?.[0]).toMatchObject({
-      kind: "online_video",
-      title: "Vídeo Um",
+      tipo: "video-online",
+      item: "Vídeo Um",
+      url: "https://www.youtube.com/watch?v=v1",
     });
   });
 

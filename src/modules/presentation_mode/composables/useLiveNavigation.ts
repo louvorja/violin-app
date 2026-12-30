@@ -1,7 +1,10 @@
+import type { BiblePassage } from "@/types/Bible";
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { computed, type Ref } from "vue";
 import Telemetry from "@/helpers/Telemetry";
 import Media from "@/composables/useMedia";
-import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
+
 import { childIndex, stepChild } from "../program/moment";
 import { bibleRefOf, stepVerse, type BibleChapter } from "../program/bible";
 import type { Playable } from "../program/playable";
@@ -132,9 +135,9 @@ export function fileQueueSource(deps: {
 
 /** O capítulo do versículo enviado ao ar — da biblioteca ou de um item do programa. */
 export function bibleSource(deps: {
-  sent: () => ProgramBibleRef | null;
-  chapterOf: (ref: ProgramBibleRef) => Promise<BibleChapter | null>;
-  send: (ref: ProgramBibleRef) => void;
+  sent: () => BiblePassage | null;
+  chapterOf: (ref: BiblePassage) => Promise<BibleChapter | null>;
+  send: (ref: BiblePassage) => void;
 }): NavigableSource {
   return {
     active: () => !!deps.sent(),
@@ -153,7 +156,7 @@ export function bibleSource(deps: {
 /** O momento do programa de onde saiu o arquivo (ou anúncio) no ar: anda entre os filhos dele. */
 export function momentSource(deps: {
   sent: () => { itemId: string; childId: string } | null;
-  item: (itemId: string) => ProgramItem | null;
+  item: (itemId: string) => LiturgyItem | null;
   send: (itemId: string, childId: string, to: Step) => void;
 }): NavigableSource {
   const current = () => {

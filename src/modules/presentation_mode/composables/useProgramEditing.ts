@@ -1,6 +1,10 @@
+import type { LiturgyBlock, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
+
+
 import { ref } from "vue";
 import $alert from "@/helpers/Alert";
-import type { ProgramBlock, ProgramItem } from "@/types/Presentation";
+
 import { DEFAULT_COLOR } from "@/modules/liturgy/item";
 import { useProgram } from "./useProgram";
 
@@ -9,7 +13,7 @@ import { useProgram } from "./useProgram";
  * exclusão. O `Index` só abre e fecha; as regras ficam aqui.
  */
 export function useProgramEditing(deps: {
-  findItem: (itemId: string) => ProgramItem | null;
+  findItem: (itemId: string) => LiturgyItem | null;
   tm: (key: string) => string;
   alertKey: (key: string) => string;
 }) {
@@ -27,7 +31,7 @@ export function useProgramEditing(deps: {
     removeItem,
   } = useProgram();
   const itemDialogOpen = ref(false);
-  const editingItem = ref<ProgramItem | null>(null);
+  const editingItem = ref<LiturgyItem | null>(null);
   const editingBlockId = ref<string | null>(null);
 
   /** Bloco inicial do novo item: o do selecionado; sem seleção, fica solto. */
@@ -50,7 +54,7 @@ export function useProgramEditing(deps: {
     itemDialogOpen.value = true;
   }
 
-  function onSaveItem({ item, blockId }: { item: ProgramItem; blockId?: string | null }): void {
+  function onSaveItem({ item, blockId }: { item: LiturgyItem; blockId?: string | null }): void {
     if (editingItem.value) updateItem(item.id, item, blockId);
     else addItem(item, blockId ?? null);
   }
@@ -73,7 +77,7 @@ export function useProgramEditing(deps: {
   }
 
   const blockDialogOpen = ref(false);
-  const editingBlock = ref<ProgramBlock | null>(null);
+  const editingBlock = ref<LiturgyBlock | null>(null);
 
   function openNewBlock(): void {
     editingBlock.value = null;
@@ -83,15 +87,16 @@ export function useProgramEditing(deps: {
   function openEditBlock(blockId: string): void {
     editingBlock.value =
       (program.value.entries.find(
-        (entry): entry is ProgramBlock => entry.kind === "block" && entry.id === blockId
-      ) as ProgramBlock | undefined) ?? null;
+        (entry): entry is LiturgyBlock =>
+          isWorshipBlock<LiturgyBlock>(entry) && entry.id === blockId
+      ) as LiturgyBlock | undefined) ?? null;
     blockDialogOpen.value = !!editingBlock.value;
   }
 
   function onSaveBlock(draft: { label: string; time: string; cor?: string }): void {
     const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time) ? draft.time : "";
     const cor = draft.cor?.trim() || editingBlock.value?.cor || DEFAULT_COLOR;
-    const patch: Partial<Pick<ProgramBlock, "label" | "time" | "time_mode" | "cor">> = {
+    const patch: Partial<Pick<LiturgyBlock, "label" | "time" | "time_mode" | "cor">> = {
       label: draft.label,
       time: hhmm,
       time_mode: hhmm ? "manual" : "auto",

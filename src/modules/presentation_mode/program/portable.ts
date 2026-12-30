@@ -1,5 +1,8 @@
-import { isCultoBloco } from "@/types/Worship";
-import type { ProgramEntry, ProgramItem } from "@/types/Presentation";
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
+
+
+
 import { normalizeProgramItem } from "./normalize";
 
 /**
@@ -44,19 +47,16 @@ export function fromPortable(path: string, root: string | null | undefined): str
 }
 
 /** Aplica `fn` a todo caminho de arquivo/pasta do programa (ou modelo), sem mexer no resto. */
-export function mapPaths<T extends { entries: ProgramEntry[] }>(
+export function mapPaths<T extends { entries: LiturgyEntry[] }>(
   doc: T,
   fn: (_path: string) => string
 ): T {
   const map = (p: string | undefined) => (p ? fn(p) : p);
-  const mapItem = (raw: ProgramItem): ProgramItem => {
+  const mapItem = (raw: LiturgyItem): LiturgyItem => {
     const i = normalizeProgramItem(raw);
     return {
       ...i,
-      ...(i.folder ? { folder: map(i.folder) } : {}),
-      ...(i.liturgyItem?.dir
-        ? { liturgyItem: { ...i.liturgyItem, dir: map(i.liturgyItem.dir) as string } }
-        : {}),
+      ...(i.dir ? { dir: map(i.dir) as string } : {}),
       ...(i.children
         ? { children: i.children.map((c) => (c.path ? { ...c, path: map(c.path) } : c)) }
         : {}),
@@ -65,7 +65,7 @@ export function mapPaths<T extends { entries: ProgramEntry[] }>(
   return {
     ...doc,
     entries: doc.entries.map((entry) =>
-      isCultoBloco<ProgramItem>(entry)
+      isWorshipBlock<LiturgyItem>(entry)
         ? { ...entry, items: entry.items.map(mapItem) }
         : mapItem(entry)
     ),
@@ -73,7 +73,7 @@ export function mapPaths<T extends { entries: ProgramEntry[] }>(
 }
 
 /** Todos os caminhos do programa, para saber o que fica fora da pasta da igreja. */
-export function allPaths(doc: { entries: ProgramEntry[] }): string[] {
+export function allPaths(doc: { entries: LiturgyEntry[] }): string[] {
   const out: string[] = [];
   mapPaths(doc, (p) => (out.push(p), p));
   return out;

@@ -1,7 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
 import type { LiturgyItem } from "@/types/Liturgy";
-import type { Program, ProgramItem } from "@/types/Presentation";
+import type { Program } from "@/types/Presentation";
+import { describe, expect, it, vi } from "vitest";
+
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { newItem } from "@/modules/liturgy/item";
 
 /**
  * O modal "Pronto para o culto" mostra o item e, junto, o arquivo de fato que
@@ -73,16 +76,15 @@ const liturgy = (patch: Partial<LiturgyItem>): LiturgyItem =>
     ...patch,
   }) as LiturgyItem;
 
-const item = (patch: Partial<ProgramItem>): ProgramItem => ({
-  id: "i",
-  kind: "file",
-  title: "",
-  plannedMinutes: 5,
-  ...patch,
-});
+const item = (patch: Partial<LiturgyItem>): LiturgyItem =>
+  newItem(LiturgyItemTypeEnum.ARQUIVO, { id: "i", item: "", duration: 5, ...patch });
 
 const program: Program = {
-  id: "2026-01-01",
+  id: "22222222-2222-4222-8222-222222222222",
+  kind: "program",
+  name: "Programa 2026-01-01",
+  color: "#00004F",
+  binding: null,
   date: "2026-01-01",
   plannedStart: "09:00",
   createdAt: "",
@@ -93,24 +95,27 @@ const program: Program = {
       id: "s",
       label: "Culto",
       items: [
-        item({
+        newItem(LiturgyItemTypeEnum.MUSICA, {
           id: "m1",
-          kind: "music",
-          title: "Hino inicial",
-          liturgyItem: liturgy({
-            tipo: LiturgyItemTypeEnum.MUSICA,
-            id_music: 70,
-            musica: 70,
-            subtipo: "",
-            item: "Vinde, Povo do Senhor",
-          }),
+          item: "Hino inicial",
+          duration: 5,
+          id_music: 70,
+          musica: 70,
+          subtipo: "",
         }),
-        item({
+        newItem(LiturgyItemTypeEnum.ARQUIVO, {
           id: "f1",
-          title: "Abertura",
-          liturgyItem: liturgy({ dir: "/igreja/video.mp4" }),
+          item: "Abertura",
+          duration: 5,
+          dir: "/igreja/video.mp4",
         }),
-        item({ id: "p1", kind: "folder", title: "Fotos do culto", folder: "/igreja/Fotos" }),
+        newItem(LiturgyItemTypeEnum.ARQUIVO, {
+          id: "p1",
+          item: "Fotos do culto",
+          duration: 5,
+          subtipo: "dir",
+          dir: "/igreja/Fotos",
+        }),
       ],
     },
   ],

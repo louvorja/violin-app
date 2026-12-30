@@ -1,3 +1,4 @@
+import type { LiturgyEntry } from "@/types/Liturgy";
 /**
  * Pacote da liturgia (`.llja`): um ZIP com a liturgia e os arquivos que ela
  * usa, para montar o culto num computador e abrir em outro.
@@ -22,7 +23,7 @@
  * 5 GB no desktop sem passar pela memória. O JSZip continua nos outros fluxos
  * (backup, bundles, `.slja` e vídeos online).
  */
-import type { LiturgyEntry } from "@/types/Liturgy";
+
 import { maxPackageBytes, MAX_PACKAGE_FILES } from "@/helpers/StorageLimits";
 import { loadZipJs } from "@/helpers/Zip";
 import { safeFileName } from "@/helpers/FileName";

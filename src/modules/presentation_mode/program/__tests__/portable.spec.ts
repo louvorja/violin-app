@@ -1,6 +1,10 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+
 import { describe, expect, it } from "vitest";
-import type { ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
+
 import { allPaths, fromPortable, isInside, mapPaths, toPortable } from "../portable";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { newItem } from "@/modules/liturgy/item";
 
 const MAC = "/Users/operador/Library/CloudStorage/OneDrive-Pessoal/Igreja";
 const WIN = "C:\\Users\\Igreja\\OneDrive\\Igreja";
@@ -35,50 +39,42 @@ describe("caminhos portáveis", () => {
   });
 
   it("converte pasta, arquivo e filhos de momento do programa (blocos e soltos)", () => {
-    const entries: ProgramEntry[] = [
+    const entries: LiturgyEntry[] = [
       {
         kind: "block",
         id: "s",
         label: "Culto",
         items: [
-          {
+          newItem(LiturgyItemTypeEnum.ARQUIVO, {
             id: "a",
-            kind: "folder",
-            title: "Anúncios",
-            plannedMinutes: 6,
-            folder: `${MAC}/Sábado/Anúncios`,
-          },
-          {
+            subtipo: "dir",
+            dir: `${MAC}/Sábado/Anúncios`,
+            item: "Anúncios",
+            duration: 6,
+          }),
+          newItem(LiturgyItemTypeEnum.ARQUIVO, {
             id: "b",
-            kind: "video",
-            title: "Relógio",
-            plannedMinutes: 0,
-            liturgyItem: {
-              id: "x",
-              tipo: 6,
-              dir: `${MAC}/Sábado/relogio.mp4`,
-              item: "Relógio",
-            } as never,
-          },
-          {
+            dir: `${MAC}/Sábado/relogio.mp4`,
+            item: "Relógio",
+            duration: 0,
+          }),
+          newItem(LiturgyItemTypeEnum.MOMENTO, {
             id: "c",
-            kind: "moment",
-            title: "Família",
-            plannedMinutes: 5,
+            item: "Família",
+            duration: 5,
             children: [
               { id: "c1", title: "f", kind: "image", path: `${MAC}/Sábado/Momento Família/f.jpg` },
             ],
-          },
-          { id: "d", kind: "note", title: "Oração", plannedMinutes: 1 },
+          }),
+          newItem(LiturgyItemTypeEnum.ANOTACAO, { id: "d", item: "Oração", duration: 1 }),
         ],
       },
-      {
+      newItem(LiturgyItemTypeEnum.ARQUIVO, {
         id: "e",
-        kind: "file",
-        title: "Solto",
-        plannedMinutes: 1,
-        liturgyItem: { id: "y", tipo: 6, dir: `${MAC}/Sábado/solto.png`, item: "Solto" } as never,
-      },
+        dir: `${MAC}/Sábado/solto.png`,
+        item: "Solto",
+        duration: 1,
+      }),
     ];
     const doc = { entries };
     const portable = mapPaths(doc, (p) => toPortable(p, MAC));
@@ -88,9 +84,9 @@ describe("caminhos portáveis", () => {
       "igreja:Sábado/Momento Família/f.jpg",
       "igreja:Sábado/solto.png",
     ]);
-    const first = portable.entries[0] as ProgramBlock;
-    const original = entries[0] as ProgramBlock;
-    expect(first.items[3]).toEqual((original.items[3] as ProgramItem) as never);
+    const first = portable.entries[0] as LiturgyBlock;
+    const original = entries[0] as LiturgyBlock;
+    expect(first.items[3]).toEqual(original.items[3] as LiturgyItem as never);
     const back = mapPaths(portable, (p) => fromPortable(p, MAC));
     expect(back).toEqual({ entries });
   });

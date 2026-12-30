@@ -1097,7 +1097,7 @@ Não existe `LjSpacer`: o equivalente do `v-spacer` é a classe utilitária
 Componentes já migrados: `SelectFont`, `MonitorSelect`, `FieldSelect`,
 `ProgressBar`, `ShellTools`, `ClassicVersionDialog`, `PlayerActions`,
 `ReleaseNotesDialog`, `UpdateAvailableDialog`, `CategoryManagerDialog`,
-`LiturgyManageDialog`, `Screen`, `RibbonScreenButton`, `AppMenuSobre`,
+`LiturgyMetaDialog`, `Screen`, `RibbonScreenButton`, `AppMenuSobre`,
 `collections/Index`, `OverlaySlotEditor`.
 
 ### Autofoco dentro de diálogo

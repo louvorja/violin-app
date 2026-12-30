@@ -303,6 +303,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { LjButton, LjContextMenu, LjIcon, LjInput, type LjMenuItem } from "@/components/ui";
 import CategoryListItem from "./CategoryListItem.vue";
@@ -320,7 +321,7 @@ import Strings from "@/helpers/Strings";
 import { prepare as prepareOnlineVideo } from "@/helpers/OnlineVideo";
 import { useModuleI18n } from "@/composables/useModuleI18n";
 import { useOnlineVideoDownloads } from "@/composables/useOnlineVideoDownloads";
-import type { ProgramItem } from "@/types/Presentation";
+
 import type { Playable, PlayOptions } from "../program/playable";
 import { onlineItem } from "../program/items";
 import { onlinePlayable } from "../composables/useOnlinePlayback";
@@ -365,7 +366,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   preview: [playable: Playable];
   play: [playable: Playable, options?: PlayOptions];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
   "show-on-return": [target: Playable | null];
 }>();
 

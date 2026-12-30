@@ -1,8 +1,9 @@
+import type { LiturgyItem, LiturgyMusicItem, ScheduledCategory } from "@/types/Liturgy";
 import { ref, type ComputedRef, type Ref } from "vue";
 import { AUDIO_EXT, VIDEO_EXT } from "@/constants/FileTypes";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { musicTitle } from "@root/config/musicCatalog.mjs";
-import type { LiturgyItem, LiturgyMusicItem, ScheduledCategory } from "@/types/Liturgy";
+
 import type { OverlaySlot } from "@/types/Overlay";
 import { canLinkOverlay } from "../overlayLink";
 import { horarioDoTitulo } from "../titleTime";
@@ -156,7 +157,8 @@ export function useWorshipItemForm(options: WorshipItemFormOptions) {
     form.value.ref_id = undefined;
     form.value.subtipo = "";
     if (form.value.tipo !== LiturgyItemTypeEnum.BIBLIA) form.value.bible = undefined;
-    if (form.value.tipo !== LiturgyItemTypeEnum.ANUNCIOS) form.value.anuncios_ids = undefined;
+    // Os filhos de um tipo não valem para o próximo (anúncios ≠ momento).
+    form.value.children = undefined;
     if (form.value.tipo === LiturgyItemTypeEnum.MUSICA && form.value.musica === -1) {
       form.value.escolha = true;
     }

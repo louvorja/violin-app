@@ -1,5 +1,8 @@
+import type { BiblePassage } from "@/types/Bible";
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { computed, type Ref } from "vue";
-import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
+
 import type { Playable } from "../program/playable";
 import { useFileLibrary } from "./useFileLibrary";
 
@@ -12,7 +15,7 @@ export function useLibraryLiveMarks(opts: {
   liveOrigin: Ref<Playable | null>;
   /** A música por baixo: marcada quando não há arquivo da fila nas telas. */
   audioOrigin?: Ref<Playable | null>;
-  liveProgramItem: Ref<ProgramItem | null>;
+  liveProgramItem: Ref<LiturgyItem | null>;
 }) {
   const library = useFileLibrary();
 
@@ -26,7 +29,7 @@ export function useLibraryLiveMarks(opts: {
     return audio?.type === "file" || audio?.type === "folderFile" ? audio.entry.path : null;
   });
 
-  const liveBibleRef = computed<ProgramBibleRef | null>(() => {
+  const liveBibleRef = computed<BiblePassage | null>(() => {
     const origin = opts.liveOrigin.value;
     if (origin?.type === "bible") return origin.ref;
     return opts.liveProgramItem.value?.bible ?? null;

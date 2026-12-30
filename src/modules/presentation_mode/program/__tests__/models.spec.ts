@@ -1,5 +1,7 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+
 import { describe, expect, it } from "vitest";
-import type { ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { newItem } from "@/modules/liturgy/item";
 import {
@@ -12,19 +14,17 @@ import {
   slugOf,
 } from "../models";
 
-const hymn = (fill: boolean, withSong = true): ProgramItem => ({
-  id: "m1",
-  kind: "music",
-  title: "Música 1 – em pé",
-  subtitle: "Ancião",
-  plannedMinutes: 4,
-  ...(fill ? { fill: true } : {}),
-  ...(withSong
-    ? { liturgyItem: { id: "src", tipo: 1, id_music: 466, item: "Um Pouco Mais" } as never }
-    : {}),
-});
+const hymn = (fill: boolean, withSong = true): LiturgyItem =>
+  newItem(LiturgyItemTypeEnum.MUSICA, {
+    id: "m1",
+    item: "Música 1 – em pé",
+    subtitle: "Ancião",
+    duration: 4,
+    ...(fill ? { fill: true } : {}),
+    ...(withSong ? { id_music: 466, musica: 466 } : {}),
+  });
 
-const program = (): { plannedStart: string; entries: ProgramEntry[] } => ({
+const program = (): { plannedStart: string; entries: LiturgyEntry[] } => ({
   plannedStart: "08:55",
   entries: [
     {
@@ -33,14 +33,18 @@ const program = (): { plannedStart: string; entries: ProgramEntry[] } => ({
       label: "Escola Sabatina",
       items: [
         hymn(true),
-        {
+        newItem(LiturgyItemTypeEnum.ARQUIVO, {
           id: "f",
-          kind: "folder",
-          title: "Minuto da Saúde",
-          plannedMinutes: 1,
-          folder: "igreja:Sábado/Minuto Saúde",
-        },
-        { id: "n", kind: "note", title: "Lição nas classes", plannedMinutes: 40 },
+          subtipo: "dir",
+          item: "Minuto da Saúde",
+          duration: 1,
+          dir: "igreja:Sábado/Minuto Saúde",
+        }),
+        newItem(LiturgyItemTypeEnum.ANOTACAO, {
+          id: "n",
+          item: "Lição nas classes",
+          duration: 40,
+        }),
       ],
     },
   ],
@@ -50,48 +54,67 @@ let n = 0;
 const id = () => `id${++n}`;
 
 describe("modelos de culto", () => {
-  it("pendente é o que muda toda semana e ainda não tem conteúdo", () => {
+  it("pendente é o que muda toda semana (ou escolher a música) e ainda não tem conteúdo", () => {
     expect(isPending(hymn(true, false))).toBe(true);
     expect(isPending(hymn(true))).toBe(false);
-    expect(isPending(hymn(false, false))).toBe(false);
+    expect(isPending(hymn(false, false))).toBe(true);
   });
 
   it("o modelo leva a estrutura; os itens da semana vão vazios", () => {
     const model = modelFromProgram(program(), "Sábado", new Date("2026-10-09T21:42:00Z"));
-    expect(model).toMatchObject({ id: "sabado", name: "Sábado", plannedStart: "08:55" });
-    const [first, folder, note] = (model.entries[0] as ProgramBlock).items;
-    expect(first).toEqual({
-      id: "m1",
-      kind: "music",
-      title: "Música 1 – em pé",
-      subtitle: "Ancião",
-      plannedMinutes: 4,
-      fill: true,
+    expect(model).toMatchObject({
+      id: "model:sabado",
+      kind: "model",
+      slug: "sabado",
+      name: "Sábado",
+      plannedStart: "08:55",
     });
-    expect(folder.folder).toBe("igreja:Sábado/Minuto Saúde");
-    expect(note.title).toBe("Lição nas classes");
-    expect(pendingItems(model).map((i) => i.title)).toEqual(["Música 1 – em pé"]);
+    const [first, folder, note] = (model.entries[0] as LiturgyBlock).items;
+    expect(first).toMatchObject({
+      id: "m1",
+      tipo: LiturgyItemTypeEnum.MUSICA,
+      item: "Música 1 – em pé",
+      subtitle: "Ancião",
+      duration: 4,
+      fill: true,
+      escolha: true,
+      musica: -1,
+    });
+    expect(first.id_music).toBeUndefined();
+    expect(folder.dir).toBe("igreja:Sábado/Minuto Saúde");
+    expect(note.item).toBe("Lição nas classes");
+    expect(pendingItems(model).map((i) => i.item)).toEqual(["Música 1 – em pé"]);
   });
 
   it("o programa novo nasce com ids próprios e com as pendências", () => {
     const model = modelFromProgram(program(), "Sábado");
     const a = entriesFromModel(model, id);
     const b = entriesFromModel(model, id);
-    const ids = (entries: ProgramEntry[]) => {
-      const firstBlock = entries[0] as ProgramBlock;
+    const ids = (entries: LiturgyEntry[]) => {
+      const firstBlock = entries[0] as LiturgyBlock;
       return [firstBlock.id, ...firstBlock.items.map((i) => i.id)];
     };
     expect(ids(a).some((x) => ids(b).includes(x))).toBe(false);
     expect(ids(a)).not.toContain("m1");
     expect(pendingItems({ entries: a })).toHaveLength(1);
-    expect((a[0] as ProgramBlock).items[1].folder).toBe("igreja:Sábado/Minuto Saúde");
+    expect((a[0] as LiturgyBlock).items[1].dir).toBe("igreja:Sábado/Minuto Saúde");
   });
 
   it("mostra o que foi escolhido ao lado do título", () => {
-    expect(contentLabel(hymn(true))).toBe("Um Pouco Mais");
+    expect(contentLabel(hymn(true))).toBe("Música 1 – em pé");
     expect(contentLabel(hymn(false))).toBe("");
     expect(
-      contentLabel({ ...hymn(true, false), kind: "folder", folder: "/x/Música Especial" })
+      contentLabel(
+        newItem(LiturgyItemTypeEnum.ARQUIVO, {
+          id: "f",
+          item: "Música Especial",
+          subtitle: "Música Especial",
+          dir: "/x/Música Especial",
+          subtipo: "dir",
+          fill: true,
+          duration: 1,
+        })
+      )
     ).toBe("Música Especial");
   });
 
@@ -101,18 +124,13 @@ describe("modelos de culto", () => {
   });
 
   it("música para escolher depois conta como pendência e o modelo a deixa vazia", () => {
-    const chooseLater: ProgramItem = {
+    const chooseLater: LiturgyItem = newItem(LiturgyItemTypeEnum.MUSICA, {
       id: "m2",
-      kind: "music",
-      title: "Música do momento",
-      plannedMinutes: 3,
-      liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
-        id: "src",
-        item: "Música do momento",
-        escolha: true,
-        subtipo: "escolha",
-      }),
-    };
+      item: "Música do momento",
+      duration: 3,
+      escolha: true,
+      subtipo: "escolha",
+    });
     expect(hasContent(chooseLater)).toBe(false);
     expect(isPending(chooseLater)).toBe(true);
     expect(isPending({ ...chooseLater, fill: true })).toBe(true);
@@ -124,12 +142,12 @@ describe("modelos de culto", () => {
       },
       "Sábado"
     );
-    const modelItem = (model.entries[0] as ProgramBlock).items[0];
+    const modelItem = (model.entries[0] as LiturgyBlock).items[0];
     expect(modelItem).toMatchObject({
       id: "m2",
-      title: "Música do momento",
+      item: "Música do momento",
       fill: true,
     });
-    expect(modelItem.liturgyItem).toBeUndefined();
+    expect(modelItem.id_music).toBeUndefined();
   });
 });

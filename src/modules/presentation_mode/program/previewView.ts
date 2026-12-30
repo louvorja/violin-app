@@ -1,10 +1,12 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import $path from "@/helpers/Path";
 import { videoIdFromUrl } from "@/helpers/OnlineVideo";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { ProgramItem } from "@/types/Presentation";
+
 import type { PreviewView } from "../components/StagePreview.vue";
 import { KIND_ICONS } from "./kinds";
-import { kindOfPath } from "@/modules/liturgy/item";
+import { kindOf, kindOfPath } from "@/modules/liturgy/item";
 import type { Playable } from "./playable";
 import { needsModeChoice } from "./musicModes";
 
@@ -17,29 +19,29 @@ export function fileView(path: string, title: string): PreviewView {
   return { kind: "other", title, icon: KIND_ICONS[kind], playable: true };
 }
 
-export function programView(item: ProgramItem): PreviewView {
-  const src = item.liturgyItem;
+export function programView(item: LiturgyItem): PreviewView {
+  const kind = kindOf(item);
   if (
-    src?.tipo === LiturgyItemTypeEnum.MUSICA &&
-    src.id_music &&
-    src.id_music > 0 &&
-    !src.escolha
+    item.tipo === LiturgyItemTypeEnum.MUSICA &&
+    item.id_music &&
+    item.id_music > 0 &&
+    !item.escolha
   ) {
     return {
       kind: "song",
-      title: item.title,
+      title: item.item,
       icon: KIND_ICONS.music,
       playable: true,
-      songId: src.id_music,
+      songId: item.id_music,
       needsMode: needsModeChoice(item),
     };
   }
-  if (src?.tipo === LiturgyItemTypeEnum.VIDEO_ONLINE) {
-    const videoId = videoIdFromUrl(src.url || src.subitem);
+  if (item.tipo === LiturgyItemTypeEnum.VIDEO_ONLINE) {
+    const videoId = videoIdFromUrl(item.url || item.subitem);
     if (videoId) {
       return {
         kind: "online",
-        title: item.title,
+        title: item.item,
         icon: KIND_ICONS.online_video,
         playable: true,
         videoId,
@@ -50,18 +52,18 @@ export function programView(item: ProgramItem): PreviewView {
   if (needsModeChoice(item)) {
     return {
       kind: "other",
-      title: item.title,
+      title: item.item,
       icon: KIND_ICONS.music,
       playable: true,
       needsMode: true,
-      hasInstrumental: !!src?.has_instrumental_music,
+      hasInstrumental: !!item.has_instrumental_music,
     };
   }
   if (item.children?.length) {
     return {
       kind: "list",
-      title: item.title,
-      icon: KIND_ICONS[item.kind],
+      title: item.item,
+      icon: KIND_ICONS[kind],
       playable: false,
       items: item.children.map((c) => c.title),
     };
@@ -69,28 +71,28 @@ export function programView(item: ProgramItem): PreviewView {
   if (item.bible) {
     return {
       kind: "text",
-      title: item.title,
+      title: item.item,
       icon: KIND_ICONS.bible,
       playable: true,
       text: item.bible.text,
       reference: item.bible.reference,
     };
   }
-  if (item.kind === "note") {
+  if (kind === "note") {
     return {
       kind: "text",
-      title: item.title,
+      title: item.item,
       icon: KIND_ICONS.note,
       playable: true,
-      text: item.notes ?? src?.subitem ?? item.title,
+      text: item.subitem || item.item,
     };
   }
-  if (src?.tipo === LiturgyItemTypeEnum.ARQUIVO && src.dir) return fileView(src.dir, item.title);
-  return { kind: "other", title: item.title, icon: KIND_ICONS[item.kind], playable: true };
+  if (item.tipo === LiturgyItemTypeEnum.ARQUIVO && item.dir) return fileView(item.dir, item.item);
+  return { kind: "other", title: item.item, icon: KIND_ICONS[kind], playable: true };
 }
 
 /** Como o palco mostra um Playable em prévia. `item` é o do programa (ou o momento do filho). */
-export function previewViewOf(target: Playable, item: ProgramItem | null): PreviewView | null {
+export function previewViewOf(target: Playable, item: LiturgyItem | null): PreviewView | null {
   if (target.type === "program") return item ? programView(item) : null;
   if (target.type === "file" || target.type === "folderFile")
     return fileView(target.entry.path, target.entry.name);

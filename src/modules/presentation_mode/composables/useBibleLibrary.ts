@@ -1,11 +1,12 @@
+import type { BibleBook, BiblePassage, BibleVersion } from "@/types/Bible";
+
 import { computed, ref, shallowRef } from "vue";
 import $appdata from "@/helpers/AppData";
 import Database from "@/helpers/Database";
 import { i18nAtual } from "@/i18n";
 import Telemetry from "@/helpers/Telemetry";
 import { KEYS } from "@/constants/UserDataKeys";
-import type { BibleBook, BibleVersion } from "@/types/Bible";
-import type { ProgramBibleRef } from "@/types/Presentation";
+
 import type { BibleChapter } from "../program/bible";
 
 /**
@@ -27,9 +28,14 @@ const chapterCache = new Map<string, BibleChapter>();
 const MAX_CACHED = 20;
 
 const isBook = (b: BibleBook) =>
-  Number.isSafeInteger(b?.id_bible_book) && b.id_bible_book > 0 && typeof b.name === "string" && b.chapters > 0;
+  Number.isSafeInteger(b?.id_bible_book) &&
+  b.id_bible_book > 0 &&
+  typeof b.name === "string" &&
+  b.chapters > 0;
 const isVersion = (v: BibleVersion) =>
-  Number.isSafeInteger(v?.id_bible_version) && v.id_bible_version > 0 && typeof v.abbreviation === "string";
+  Number.isSafeInteger(v?.id_bible_version) &&
+  v.id_bible_version > 0 &&
+  typeof v.abbreviation === "string";
 
 async function ensureLoaded(locale: string): Promise<void> {
   if (loadedLocale === locale && books.value.length) return;
@@ -73,7 +79,9 @@ async function loadChapter(vId: number, bId: number, n: number): Promise<BibleCh
   const verses =
     data && typeof data === "object" && !Array.isArray(data)
       ? Object.fromEntries(
-          Object.entries(data).filter((e): e is [string, string] => /^\d+$/.test(e[0]) && typeof e[1] === "string")
+          Object.entries(data).filter(
+            (e): e is [string, string] => /^\d+$/.test(e[0]) && typeof e[1] === "string"
+          )
         )
       : {};
   if (!Object.keys(verses).length) return null;
@@ -91,7 +99,8 @@ async function loadChapter(vId: number, bId: number, n: number): Promise<BibleCh
 }
 
 function currentLocale(): string {
-  const locale = (i18nAtual()?.global as { locale?: { value?: string } } | undefined)?.locale?.value;
+  const locale = (i18nAtual()?.global as { locale?: { value?: string } } | undefined)?.locale
+    ?.value;
   return locale ?? loadedLocale ?? "pt";
 }
 
@@ -99,7 +108,7 @@ function currentLocale(): string {
  * O capítulo de um trecho já escolhido — item do programa ou versículo no ar.
  * Não depende de a aba Bíblia ter sido aberta antes.
  */
-async function chapterOf(ref: ProgramBibleRef): Promise<BibleChapter | null> {
+async function chapterOf(ref: BiblePassage): Promise<BibleChapter | null> {
   if (!ref.version_id) return null;
   try {
     await ensureLoaded(currentLocale());
@@ -111,8 +120,10 @@ async function chapterOf(ref: ProgramBibleRef): Promise<BibleChapter | null> {
 }
 
 /** O capítulo do trecho, se já foi lido — sem esperar o banco. */
-function cachedChapterOf(ref: ProgramBibleRef): BibleChapter | null {
-  return ref.version_id ? (chapterCache.get(`bible_${ref.version_id}_${ref.book_id}_${ref.chapter}`) ?? null) : null;
+function cachedChapterOf(ref: BiblePassage): BibleChapter | null {
+  return ref.version_id
+    ? (chapterCache.get(`bible_${ref.version_id}_${ref.book_id}_${ref.chapter}`) ?? null)
+    : null;
 }
 
 let openGeneration = 0;

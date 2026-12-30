@@ -1,3 +1,6 @@
+import type { BiblePassage } from "@/types/Bible";
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import $snackbar from "@/helpers/Snackbar";
 import { i18nAtual } from "@/i18n";
 import Telemetry from "@/helpers/Telemetry";
@@ -6,13 +9,13 @@ import { MusicActionEnum } from "@/enums/MusicActionEnum";
 import { LITURGY_VERSION_ACTION } from "@/config/MusicAction";
 import { openCustomMusic } from "@/helpers/CustomMusicCatalog";
 import Media from "@/composables/useMedia";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import {
   useItemExecution,
   type ItemExecutionAdapter,
   type ItemExecutionResult,
 } from "@/modules/liturgy/composables/useItemExecution";
-import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
+
 import { newItem } from "@/modules/liturgy/item";
 import { applyOverride, isMusicMode, type MusicMode } from "../program/musicModes";
 import { currentMusicOverride } from "./useMusicOverride";
@@ -97,29 +100,22 @@ function showCanvaError(): void {
 const isAudioMode = (mode: string): boolean => mode === "audio" || mode === "audio_pb";
 
 /** O item do programa como `LiturgyItem`: o que o motor da liturgia recebe. */
-function sourceOf(item: ProgramItem): LiturgyItem | null {
+function sourceOf(item: LiturgyItem): LiturgyItem | null {
   // Momento/anúncios: o operador escolhe o sub-item; o item em si não projeta.
   if (item.children?.length) return null;
+  if (item.tipo === LiturgyItemTypeEnum.MOMENTO) return null;
+  if (item.tipo === LiturgyItemTypeEnum.ARQUIVO && item.subtipo === "dir") return null;
 
   if (item.bible) {
-    const base =
-      item.liturgyItem?.tipo === LiturgyItemTypeEnum.BIBLIA
-        ? item.liturgyItem
-        : newItem(LiturgyItemTypeEnum.BIBLIA, {
-            id: item.id,
-            item: item.title || item.bible.reference,
-            subitem: item.bible.reference,
-            bible: item.bible,
-          });
     return {
-      ...base,
-      item: item.title || base.item || item.bible.reference,
+      ...item,
+      tipo: LiturgyItemTypeEnum.BIBLIA,
+      item: item.item || item.bible.reference,
+      subitem: item.bible.reference,
       bible: item.bible,
     };
   }
-
-  if (!item.liturgyItem) return null;
-  return { ...item.liturgyItem, item: item.title || item.liturgyItem.item };
+  return { ...item, item: item.item || "" };
 }
 
 /**
@@ -139,7 +135,7 @@ export function useProgramExecution() {
 
   const adapter: ItemExecutionAdapter = {
     async resolve(item, request) {
-      const design = canvaDesignOf({ liturgyItem: item });
+      const design = canvaDesignOf(item);
       if (design) {
         const url = await freshCanvaUrl(design, item.url);
         if (!url) {
@@ -180,7 +176,7 @@ export function useProgramExecution() {
   const runner = useItemExecution(adapter);
   const { executeAnnouncements } = runner;
 
-  function sendBible(ref: ProgramBibleRef): void {
+  function sendBible(ref: BiblePassage): void {
     void projectBiblePassage(ref).catch((error: unknown) => {
       Telemetry.captureException(error, { source: "presentation_mode.execute.bible" });
     });
@@ -190,7 +186,7 @@ export function useProgramExecution() {
    * Item com sub-itens (anúncios) não projeta: o operador escolhe o sub-item.
    * Devolve o resultado da execução (ou `skipped` para item sem conteúdo).
    */
-  async function execute(item: ProgramItem, mode?: MusicMode): Promise<ItemExecutionResult> {
+  async function execute(item: LiturgyItem, mode?: MusicMode): Promise<ItemExecutionResult> {
     const source = sourceOf(item);
     if (!source) return "skipped";
     return runner.execute(source, { musicMode: mode });
@@ -233,7 +229,7 @@ export function useProgramExecution() {
    * Um filho de momento: o arquivo vai como qualquer arquivo da biblioteca; o
    * anúncio abre a projeção de anúncios naquele ponto.
    */
-  function executeChild(item: ProgramItem, childId: string): boolean {
+  function executeChild(item: LiturgyItem, childId: string): boolean {
     const index = item.children?.findIndex((c) => c.id === childId) ?? -1;
     const child = item.children?.[index];
     if (!child) return false;
@@ -241,7 +237,7 @@ export function useProgramExecution() {
       projectPath(child.path, child.title);
       return true;
     }
-    if (child.ref && item.liturgyItem) {
+    if (child.ref) {
       // A lista do programa é a seleção/ordem que vale: o anúncio clicado é o
       // ponto de partida, mesmo que a biblioteca tenha mudado desde a importação.
       const ids: string[] = [];
@@ -249,7 +245,19 @@ export function useProgramExecution() {
         if (c.ref && !ids.includes(c.ref)) ids.push(c.ref);
       }
       const start = Math.max(0, ids.indexOf(child.ref));
-      void executeAnnouncements({ ...item.liturgyItem, anuncios_ids: ids }, start);
+      void executeAnnouncements(
+        {
+          ...item,
+          tipo: LiturgyItemTypeEnum.ANUNCIOS,
+          children: (item.children ?? []).map((c) => ({
+            id: c.id,
+            title: c.title,
+            kind: c.kind,
+            ref: c.ref,
+          })),
+        },
+        start
+      );
       return true;
     }
     return false;

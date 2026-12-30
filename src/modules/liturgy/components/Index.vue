@@ -112,7 +112,7 @@
       :reload-videos="loadVideosList"
     />
 
-    <WorshipBlockDialog
+    <LiturgyBlockDialog
       v-model="blockDialog"
       :label="blockForm.label"
       :time="blockForm.time"
@@ -164,16 +164,25 @@
       </template>
     </LjDialog>
 
-    <LiturgySaveDialog v-model="saveDialog" :items="entries" @saved="onLiturgySaved" />
+    <LiturgyMetaDialog
+      v-model="metaOpen"
+      :title="metaTitle"
+      :doc-id="metaDocId"
+      :initial="metaInitial"
+      @submit="onMetaSubmit"
+    />
     <LiturgyExportDialog v-model="exportDialog" :counts="exportCounts" @confirm="confirmExport" />
     <LiturgyLoadDialog v-model="loadDialog" @picked="onLiturgyPicked" @deleted="onLiturgyDeleted" />
-    <LiturgyManageDialog v-model="manageDialog" @managed="onLiturgyManaged" />
 
     <LiturgyMusicChooser ref="musicChooser" @chosen="onChooseLaterMusicChosen" />
   </div>
 </template>
 
 <script setup lang="ts">
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
+import { isWorshipBlock } from "@/types/WorshipBlock";
+import { newWorshipDocId, type LiturgyBinding } from "@/types/WorshipDoc";
 import { useLiturgyI18n } from "../i18n";
 import {
   LjButton,
@@ -198,24 +207,24 @@ import LiturgyNotesPanel from "./LiturgyNotesPanel.vue";
 import WorshipItemDialog from "./WorshipItemDialog.vue";
 import LiturgySchedules from "./LiturgySchedules.vue";
 import $alert, { escapeHtml } from "@/helpers/Alert";
-import type { LiturgyLibraryItem, LiturgyPick } from "@/types/LiturgyLibrary";
+import type { LiturgyLibraryItem, WorshipPick } from "@/types/LiturgyLibrary";
+
 import $snackbar from "@/helpers/Snackbar";
-import $liturgy from "@/helpers/Liturgy";
+import $liturgy, { toLocalDate } from "@/helpers/Liturgy";
 import $appdata from "@/helpers/AppData";
-import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { isCultoBloco } from "@/types/Worship";
+
 import { flattenLiturgyItems, normalizeLiturgyEntries } from "../entries";
 import LiturgyMusicChooser from "./LiturgyMusicChooser.vue";
-import LiturgySaveDialog from "./LiturgySaveDialog.vue";
-import WorshipBlockDialog from "@/components/WorshipBlockDialog.vue";
-import LiturgyExportDialog from "./LiturgyExportDialog.vue";
-import LiturgyLoadDialog from "./LiturgyLoadDialog.vue";
-import LiturgyManageDialog from "./LiturgyManageDialog.vue";
+import LiturgyBlockDialog from "@components/liturgy/LiturgyBlockDialog.vue";
+import LiturgyLoadDialog from "@components/liturgy/LiturgyLoadDialog.vue";
+import LiturgyMetaDialog from "@components/liturgy/LiturgyMetaDialog.vue";
+import LiturgyExportDialog from "@components/liturgy/LiturgyExportDialog.vue";
 import { useLiturgyLibrary } from "../composables/useLiturgyLibrary";
 import { useLiturgyImport, type WeekEntry } from "../composables/useLiturgyImport";
-import { countExportFiles, useLiturgyExport } from "../composables/useLiturgyExport";
-import { DEFAULT_EXPORT_OPTIONS, type ExportCounts, type ExportOptions } from "../package/collect";
+import { useWorshipExportFlow } from "@/composables/useWorshipExportFlow";
+import { programToLiturgy } from "@/helpers/ProgramToLiturgy";
 import { pendingLiturgyFiles, returnLiturgyImport, takeLiturgyImport } from "../openRequests";
 import { useLiturgyAutoLoad } from "../composables/useLiturgyAutoLoad";
 import { calcularHorarioFimEntries } from "../agenda";
@@ -440,9 +449,18 @@ const dayItemCounts = computed(() =>
   DIAS.map((_, day) => flattenLiturgyItems($liturgy.entries(day)).length)
 );
 
-const saveDialog = ref(false);
 const loadDialog = ref(false);
-const manageDialog = ref(false);
+const metaOpen = ref(false);
+const metaMode = ref<"save" | "manage">("save");
+const metaDocId = ref<string | null>(null);
+const metaInitial = ref<{
+  name: string;
+  color: string;
+  binding: LiturgyBinding | null;
+} | null>(null);
+const metaTitle = computed(() =>
+  t(metaMode.value === "manage" ? "library.manage_title" : "library.save_title")
+);
 const liturgyLibrary = useLiturgyLibrary();
 const liturgyAutoLoad = useLiturgyAutoLoad();
 
@@ -481,7 +499,7 @@ function offerPlaceWeek(entries: WeekEntry[]) {
     (btn?: string) => {
       if (btn !== "yes") return;
       for (const { item, day } of entries) {
-        $liturgy.set(item.items, day);
+        $liturgy.set(item.entries, day);
         $liturgy.setDayLiturgyId(day, item.id);
       }
       const today = entries.find((e) => e.day === activeDay.value);
@@ -506,14 +524,20 @@ function offerOpenImported(item: LiturgyLibraryItem) {
     { title: escapeHtml(t("library.import_title")), text: escapeHtml(text), translate: false },
     (btn?: string) => {
       if (btn !== "yes" || activeDay.value !== day) return;
-      $liturgy.set(item.items, day);
+      $liturgy.set(item.entries, day);
       $liturgy.setCurrentLiturgyId(item.id);
       void onLiturgyLoaded();
     }
   );
 }
 
-const { busy: exporting, exportLiturgy } = useLiturgyExport(reportLiturgyError);
+const {
+  busy: exporting,
+  dialogOpen: exportDialog,
+  counts: exportCounts,
+  openExport,
+  confirmExport,
+} = useWorshipExportFlow(reportLiturgyError);
 
 // Duplo clique num .llja (ou arrastar para a janela): a shell enfileira, a tela importa.
 // Um de cada vez. Se a importação não puder rodar agora, o arquivo volta para a
@@ -598,7 +622,7 @@ async function updateAppDataLiturgyInfo(_entries: LiturgyEntry[], liturgyId: str
   const doneCount = flat.filter((i) => isChecked(i)).length;
   const times = [
     ..._entries.flatMap((entry) =>
-      isCultoBloco(entry) ? [entry.time, ...entry.items.map((i) => i.time)] : [entry.time]
+      isWorshipBlock(entry) ? [entry.time, ...entry.items.map((i) => i.time)] : [entry.time]
     ),
   ].filter(Boolean) as string[];
   const startTime = times[0] || "";
@@ -629,10 +653,65 @@ async function onLiturgySaved() {
  * registro já salvo na biblioteca. Se ainda não há liturgia salva para o dia
  * (sem currentLiturgyId), abre o modal de nome para a primeira criação.
  */
+function openSaveMeta(): void {
+  metaMode.value = "save";
+  metaDocId.value = null;
+  metaInitial.value = null;
+  metaOpen.value = true;
+}
+
+async function openManageMeta(): Promise<void> {
+  const id = $liturgy.getCurrentLiturgyId();
+  if (!id) {
+    $alert.info({ text: escapeHtml(t("library.no_liturgy_selected")), translate: false });
+    return;
+  }
+  const item = await liturgyLibrary.get(id);
+  if (!item) {
+    $alert.info({ text: escapeHtml(t("library.no_liturgy_selected")), translate: false });
+    return;
+  }
+  metaMode.value = "manage";
+  metaDocId.value = id;
+  metaInitial.value = {
+    name: item.name,
+    color: item.color || DEFAULT_COLOR,
+    binding: item.binding ?? null,
+  };
+  metaOpen.value = true;
+}
+
+async function onMetaSubmit(meta: {
+  name: string;
+  color: string;
+  binding: LiturgyBinding | null;
+}): Promise<void> {
+  metaOpen.value = false;
+  try {
+    if (metaMode.value === "manage" && metaDocId.value) {
+      const saved = await liturgyLibrary.updateMeta(metaDocId.value, meta);
+      $liturgy.setCurrentLiturgyId(saved.id);
+      await onLiturgyManaged();
+      return;
+    }
+    const saved = await liturgyLibrary.save({
+      name: meta.name,
+      color: meta.color,
+      binding: meta.binding,
+      entries: entries.value,
+    });
+    $liturgy.setCurrentLiturgyId(saved.id);
+    await onLiturgySaved();
+  } catch (e) {
+    reportLiturgyError(e, "meta_save");
+    $snackbar.error(t("library.save_error"));
+  }
+}
+
 async function saveLiturgyDirect() {
   const id = $liturgy.getCurrentLiturgyId();
   if (!id) {
-    saveDialog.value = true;
+    openSaveMeta();
     return;
   }
   const currentEntries = entries.value;
@@ -640,14 +719,14 @@ async function saveLiturgyDirect() {
     const existing = await liturgyLibrary.get(id);
     if (!existing) {
       $liturgy.clearLibraryReferences(id);
-      saveDialog.value = true;
+      openSaveMeta();
       return;
     }
     await liturgyLibrary.save({
       id,
       name: existing.name,
       color: existing.color,
-      items: currentEntries,
+      entries: currentEntries,
     });
     $liturgy.setDayLiturgyId(activeDay.value, id);
     await updateAppDataLiturgyInfo(currentEntries, id);
@@ -666,10 +745,42 @@ async function onLiturgyLoaded() {
   await updateAppDataLiturgyInfo(entries.value, $liturgy.getCurrentLiturgyId());
 }
 
-/** O seletor devolveu a liturgia escolhida: ela entra no dia ativo do módulo. */
-function onLiturgyPicked(pick: LiturgyPick): void {
-  $liturgy.set(pick.items, $liturgy.getActiveDay());
-  if (pick.id) $liturgy.setCurrentLiturgyId(pick.id);
+/**
+ * O seletor devolveu liturgia ou programa: entra no dia ativo do módulo.
+ * Programa é convertido para o formato de liturgia e fica como rascunho do
+ * dia (sem vínculo com uma `LiturgyDoc` salva).
+ */
+function onLiturgyPicked(pick: WorshipPick): void {
+  const day = $liturgy.getActiveDay();
+  if (pick.kind === "program") {
+    const program: Program = {
+      id: pick.id ?? "",
+      kind: "program",
+      name: pick.name,
+      color: pick.color || DEFAULT_COLOR,
+      binding: pick.binding ?? null,
+      date: pick.date || toLocalDate(new Date()),
+      plannedStart: pick.plannedStart || "",
+      entries: pick.entries as Program["entries"],
+      createdAt: pick.createdAt || "",
+      updatedAt: pick.updatedAt || "",
+    };
+    $liturgy.set(
+      programToLiturgy(program, () => newWorshipDocId()),
+      day
+    );
+    $liturgy.setDayLiturgyId(day, null);
+    $liturgy.setCurrentLiturgyId(null);
+    void onLiturgyLoaded();
+    return;
+  }
+  $liturgy.set(pick.entries as LiturgyEntry[], day);
+  if (pick.id) {
+    $liturgy.setCurrentLiturgyId(pick.id);
+  } else {
+    $liturgy.setCurrentLiturgyId(null);
+    $liturgy.setDayLiturgyId(day, null);
+  }
   void onLiturgyLoaded();
 }
 
@@ -733,7 +844,7 @@ function handleRibbonAction(action: string) {
       doImport();
       break;
     case "manage":
-      manageDialog.value = true;
+      void openManageMeta();
       break;
   }
 }
@@ -763,7 +874,7 @@ function doCopyLiturgy() {
         crypto.randomUUID?.() ?? `item_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
       const sourceEntries = normalizeLiturgyEntries($liturgy.entries(source));
       const cloned: LiturgyEntry[] = sourceEntries.map((entry) => {
-        if (isCultoBloco<LiturgyItem>(entry)) {
+        if (isWorshipBlock<LiturgyItem>(entry)) {
           return {
             ...entry,
             id: newId(),
@@ -799,15 +910,6 @@ function clearDayDialog() {
   );
 }
 
-const exportDialog = ref(false);
-const exportCounts = ref<ExportCounts>({
-  liturgy: 0,
-  media: 0,
-  backgroundSound: 0,
-  backgroundProjection: 0,
-});
-let pendingExport: { name: string; color?: string; items: LiturgyEntry[] } | null = null;
-
 /**
  * Exporta o que está NA TELA — não a versão salva na biblioteca, que pode estar
  * atrás das últimas mudanças. O nome e a cor vêm da liturgia salva deste dia,
@@ -818,7 +920,7 @@ async function doExport() {
   if (exporting.value || importing.value || importLock.value) return;
   const currentEntries = entries.value;
   if (!flattenLiturgyItems(currentEntries).length) {
-    await exportLiturgy({ name: "", items: currentEntries }, DEFAULT_EXPORT_OPTIONS);
+    await openExport({ name: "", items: currentEntries });
     return;
   }
   const id = $liturgy.getCurrentLiturgyId();
@@ -835,19 +937,7 @@ async function doExport() {
       reportLiturgyError(error, "export_lookup", { has_liturgy_id: true });
     }
   }
-  pendingExport = { name, color, items: currentEntries };
-  try {
-    exportCounts.value = await countExportFiles(currentEntries);
-  } catch (error) {
-    reportLiturgyError(error, "export_count");
-  }
-  exportDialog.value = true;
-}
-
-async function confirmExport(options: ExportOptions) {
-  const input = pendingExport;
-  pendingExport = null;
-  if (input) await exportLiturgy(input, options);
+  await openExport({ name, color, items: currentEntries });
 }
 
 /*

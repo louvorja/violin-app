@@ -1,5 +1,5 @@
 <template>
-  <LjDialog v-model="internalShow" :title="t('library.export_title')" size="sm">
+  <LjDialog v-model="internalShow" :title="title || t('library.export_title')" size="sm">
     <div class="liturgy-export" data-testid="liturgy-export-dialog">
       <p class="liturgy-export__hint">{{ t("library.export_dialog_hint") }}</p>
 
@@ -50,19 +50,24 @@
 
 <script setup lang="ts">
 /**
- * Escolha do que vai no pacote ao exportar a liturgia. Os arquivos dos itens do
- * tipo arquivo vão sempre; o que é das bibliotecas, conforme as caixas. Só
- * entram os itens que a liturgia usa.
+ * Escolha do que vai no pacote ao exportar a liturgia (ou o programa, no mesmo
+ * formato `.llja`). Os arquivos dos itens do tipo arquivo vão sempre; o que é
+ * das bibliotecas, conforme as caixas. Só entram os itens que o documento usa.
  */
 import { reactive, ref, watch } from "vue";
-import { useLiturgyI18n } from "../i18n";
-import { LjButton, LjCheckbox, LjDialog } from "@/components/ui";
+import { useLiturgyI18n } from "@modules/liturgy/i18n";
+import { LjButton, LjCheckbox, LjDialog } from "@components/ui";
 import { ICONS } from "@/config/Icons";
-import { DEFAULT_EXPORT_OPTIONS, type ExportCounts, type ExportOptions } from "../package/collect";
+import {
+  DEFAULT_EXPORT_OPTIONS,
+  type ExportCounts,
+  type ExportOptions,
+} from "@modules/liturgy/package/collect";
 
 const props = defineProps<{
   modelValue: boolean;
   counts: ExportCounts;
+  title?: string;
 }>();
 const emit = defineEmits<{
   (e: "update:modelValue", v: boolean): void;

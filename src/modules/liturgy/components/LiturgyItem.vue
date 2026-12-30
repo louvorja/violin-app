@@ -157,9 +157,10 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { useLiturgyI18n } from "../i18n";
 import { computed, ref, toRef } from "vue";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import type { OverlaySlot } from "@/types/Overlay";
 import { ICONS } from "@/config/Icons";
 import {

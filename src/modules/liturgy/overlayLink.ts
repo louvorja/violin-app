@@ -1,6 +1,7 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { AUDIO_EXT, IMAGE_EXT, VIDEO_EXT } from "@/constants/FileTypes";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 
 type ProjectedFileKind = "image" | "video" | "pdf" | "slja";
 
@@ -23,11 +24,11 @@ export function projectedFileKind(
       ? "video"
       : ext === "pdf" || ext === "slja"
         ? ext
-        : AUDIO_EXT.includes(ext) ? "" : hint;
+        : AUDIO_EXT.includes(ext)
+          ? ""
+          : hint;
   if (kind === "video" && systemMediaPlayer) return null;
-  return kind === "image" || kind === "video" || kind === "pdf" || kind === "slja"
-    ? kind
-    : null;
+  return kind === "image" || kind === "video" || kind === "pdf" || kind === "slja" ? kind : null;
 }
 
 export function youtubeVideoId(url: string | undefined): string | null {
@@ -48,15 +49,16 @@ export function canLinkOverlay(item: LiturgyItem, context: OverlayLinkContext = 
        */
       if (item.escolha) return true;
       const musicId = Number(item.id_music);
-      const hasMusic = Number.isFinite(musicId) &&
-        (musicId > 0 || (musicId < 0 && !!item.ref_id));
+      const hasMusic = Number.isFinite(musicId) && (musicId > 0 || (musicId < 0 && !!item.ref_id));
       const mode = item.subtipo || "sung";
       return hasMusic && ["sung", "pb", "lyric", "no_audio"].includes(mode);
     }
     case LiturgyItemTypeEnum.ARQUIVO:
       return !!item.dir && !!projectedFileKind(item.dir, "", context.systemMediaPlayer);
     case LiturgyItemTypeEnum.MEDIA_LIBRARY:
-      return !!item.ref_id && !!projectedFileKind(item.dir, item.subtipo, context.systemMediaPlayer);
+      return (
+        !!item.ref_id && !!projectedFileKind(item.dir, item.subtipo, context.systemMediaPlayer)
+      );
     case LiturgyItemTypeEnum.ITENS_AGENDADOS:
       return !!projectedFileKind(context.scheduledPath, "", context.systemMediaPlayer);
     case LiturgyItemTypeEnum.VIDEO_ONLINE:
@@ -66,13 +68,14 @@ export function canLinkOverlay(item: LiturgyItem, context: OverlayLinkContext = 
     case LiturgyItemTypeEnum.BIBLIA:
       return !!item.bible;
     case LiturgyItemTypeEnum.ANUNCIOS: {
+      const ids = item.children?.map((child) => child.ref);
       const available = context.availableAnnouncementIds;
       if (available) {
         if (!available.length) return false;
-        if (!Array.isArray(item.anuncios_ids)) return true;
-        return item.anuncios_ids.some((id) => available.includes(String(id)));
+        if (!Array.isArray(ids)) return true;
+        return ids.some((id) => !!id && available.includes(String(id)));
       }
-      return !Array.isArray(item.anuncios_ids) || item.anuncios_ids.length > 0;
+      return !Array.isArray(ids) || ids.length > 0;
     }
     default:
       return false;

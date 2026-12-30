@@ -1,8 +1,11 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { newItem } from "@/modules/liturgy/item";
-import type { Program, ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
-import { isCultoBloco } from "@/types/Worship";
+
+
 import { normalizeProgram, normalizeProgramItem } from "../normalize";
 import { mapPaths } from "../portable";
 
@@ -13,16 +16,16 @@ const liturgyItem = newItem(LiturgyItemTypeEnum.MUSICA, {
   musica: 7,
 });
 
-const item = (extra: Record<string, unknown> = {}): ProgramItem =>
+const item = (extra: Record<string, unknown> = {}): LiturgyItem =>
   ({
     id: "i1",
     kind: "music",
     title: "Hino",
     plannedMinutes: 3,
     ...extra,
-  }) as ProgramItem;
+  }) as unknown as LiturgyItem;
 
-const block = (items: ProgramItem[], extra: Partial<ProgramBlock> = {}): ProgramBlock => ({
+const block = (items: LiturgyItem[], extra: Partial<LiturgyBlock> = {}): LiturgyBlock => ({
   kind: "block",
   id: "s1",
   label: "Culto",
@@ -30,8 +33,12 @@ const block = (items: ProgramItem[], extra: Partial<ProgramBlock> = {}): Program
   ...extra,
 });
 
-const program = (entries: ProgramEntry[]): Program => ({
-  id: "2026-12-09",
+const program = (entries: LiturgyEntry[]): Program => ({
+  id: "44444444-4444-4444-8444-444444444444",
+  kind: "program",
+  name: "Programa 2026-12-09",
+  color: "#00004F",
+  binding: null,
   date: "2026-12-09",
   plannedStart: "09:00",
   entries,
@@ -40,21 +47,30 @@ const program = (entries: ProgramEntry[]): Program => ({
 });
 
 describe("normalizeProgram", () => {
-  it("traz `source` legado para `liturgyItem` e remove a chave antiga", () => {
-    const normalized = normalizeProgramItem(item({ source: liturgyItem }) as ProgramItem);
+  it("achata o item antigo com `source` no item único e remove as chaves antigas", () => {
+    const normalized = normalizeProgramItem(item({ source: liturgyItem }));
 
-    expect(normalized.liturgyItem).toEqual(liturgyItem);
+    expect(normalized).toMatchObject({
+      id: "i1",
+      tipo: LiturgyItemTypeEnum.MUSICA,
+      item: "Hino",
+      duration: 3,
+      id_music: 7,
+      musica: 7,
+    });
     expect(normalized).not.toHaveProperty("source");
+    expect(normalized).not.toHaveProperty("liturgyItem");
+    expect(normalized).not.toHaveProperty("kind");
+    expect(normalized).not.toHaveProperty("title");
+    expect(normalized).not.toHaveProperty("plannedMinutes");
   });
 
   it("quando as duas chaves existem, o `liturgyItem` vence", () => {
-    const old = { ...liturgyItem, id: "old" };
-    const current = { ...liturgyItem, id: "current" };
-    const normalized = normalizeProgramItem(
-      item({ source: old, liturgyItem: current }) as ProgramItem
-    );
+    const old = newItem(LiturgyItemTypeEnum.MUSICA, { id: "old", subtipo: "sung" });
+    const current = newItem(LiturgyItemTypeEnum.MUSICA, { id: "current", subtipo: "pb" });
+    const normalized = normalizeProgramItem(item({ source: old, liturgyItem: current }));
 
-    expect(normalized.liturgyItem).toEqual(current);
+    expect(normalized.subtipo).toBe("pb");
     expect(normalized).not.toHaveProperty("source");
   });
 
@@ -64,11 +80,11 @@ describe("normalizeProgram", () => {
       item({ id: "solto", source: liturgyItem }),
     ]);
     const normalized = normalizeProgram(doc);
-    const first = normalized.entries[0] as ProgramBlock;
-    expect(isCultoBloco(first)).toBe(true);
-    expect(first.items[0].liturgyItem).toEqual(liturgyItem);
+    const first = normalized.entries[0] as LiturgyBlock;
+    expect(isWorshipBlock(first)).toBe(true);
+    expect(first.items[0]).toMatchObject({ id: "i1", tipo: LiturgyItemTypeEnum.MUSICA });
     expect(first.items[0]).not.toHaveProperty("source");
-    expect((normalized.entries[1] as ProgramItem).liturgyItem).toEqual(liturgyItem);
+    expect(normalized.entries[1]).toMatchObject({ id: "solto", tipo: LiturgyItemTypeEnum.MUSICA });
   });
 
   it("aceita o formato legado com `sessions` e converte para `entries`", () => {
@@ -97,7 +113,7 @@ describe("normalizeProgram", () => {
         label: "Culto",
         time: "09:10",
         time_mode: "manual",
-        items: [expect.objectContaining({ id: "i1", liturgyItem })],
+        items: [expect.objectContaining({ id: "i1", tipo: LiturgyItemTypeEnum.MUSICA })],
       },
     ]);
   });
@@ -119,10 +135,10 @@ describe("normalizeProgram", () => {
     const mapped = mapPaths(program([block([item({ source: file })])]), (p) =>
       p.replace("igreja:", "/acervo/")
     );
-    const mappedBlock = mapped.entries[0] as ProgramBlock;
+    const mappedBlock = mapped.entries[0] as LiturgyBlock;
     const mappedItem = mappedBlock.items[0];
 
-    expect(mappedItem.liturgyItem?.dir).toBe("/acervo/Sábado/video.mp4");
+    expect(mappedItem.dir).toBe("/acervo/Sábado/video.mp4");
     expect(mappedItem).not.toHaveProperty("source");
   });
 
@@ -136,8 +152,8 @@ describe("normalizeProgram", () => {
     const normalized = normalizeProgram(legacy);
 
     expect(normalized).not.toBe(legacy);
-    const first = normalized.entries[0] as ProgramBlock;
-    expect(first.items[0].liturgyItem).toEqual(liturgyItem);
+    const first = normalized.entries[0] as LiturgyBlock;
+    expect(first.items[0]).toMatchObject({ id: "i1", tipo: LiturgyItemTypeEnum.MUSICA });
     expect(first.items[0]).not.toHaveProperty("source");
   });
 });

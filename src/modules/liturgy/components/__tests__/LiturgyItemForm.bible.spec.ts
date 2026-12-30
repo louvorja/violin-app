@@ -1,8 +1,9 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, shallowMount, type VueWrapper } from "@vue/test-utils";
 import { reactive } from "vue";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import LiturgyItemForm from "../WorshipItemDialog.vue";
 
 vi.mock("@/modules/liturgy/i18n", () => ({

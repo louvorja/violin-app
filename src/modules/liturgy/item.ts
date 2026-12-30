@@ -1,7 +1,8 @@
+import type { LiturgyItem, LiturgyItemKind } from "@/types/Liturgy";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { AUDIO_EXT, IMAGE_EXT, VIDEO_EXT } from "@/constants/FileTypes";
 import { ICONS } from "@/config/Icons";
-import type { LiturgyItem, LiturgyItemKind } from "@/types/Liturgy";
+
 
 /**
  * O item da liturgia como peça compartilhada: montar um item completo e dizer
@@ -36,6 +37,7 @@ export const KIND_ICONS: Readonly<Record<LiturgyItemKind | "moment" | "folder", 
     scheduled: ICONS.CALENDAR.MULTISELECT,
     moment: ICONS.MEDIA.PLAYLIST,
     folder: ICONS.UI.FOLDER,
+    utility: ICONS.MODULES.TIMER,
   });
 
 function extensionOf(path: string): string {
@@ -67,6 +69,7 @@ export function kindOf(item: LiturgyItem): LiturgyItemKind {
     case LiturgyItemTypeEnum.MUSICA:
       return "music";
     case LiturgyItemTypeEnum.ARQUIVO:
+      if (item.subtipo === "dir" || /[\\/]$/.test(item.dir || "")) return "folder";
       return kindOfPath(item.dir || "");
     case LiturgyItemTypeEnum.SITE:
       return isYoutube(item.url || item.subitem) ? "online_video" : "site";
@@ -90,6 +93,10 @@ export function kindOf(item: LiturgyItem): LiturgyItemKind {
       return "scheduled";
     case LiturgyItemTypeEnum.BIBLIA:
       return "bible";
+    case LiturgyItemTypeEnum.MOMENTO:
+      return "moment";
+    case LiturgyItemTypeEnum.UTILITY:
+      return "utility";
     default:
       return "note";
   }

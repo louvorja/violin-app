@@ -175,7 +175,7 @@
         @play="(e: LibraryEntry, o?: PlayOptions) => emit('play', filePlayable(e), o)"
         @stop="emit('stop')"
         @details="openDetails"
-        @add="(item: ProgramItem) => emit('add', item)"
+        @add="(item: LiturgyItem) => emit('add', item)"
         @show-on-return="(e: LibraryEntry | null) => emit('show-on-return', e)"
       />
       <footer class="pm-files__foot">
@@ -307,7 +307,9 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, onMounted, ref, watch } from "vue";
+import { kindOf } from "@/modules/liturgy/item";
 import FileGrid from "./FileGrid.vue";
 import SeriesBar from "./SeriesBar.vue";
 import { useFolderSeries } from "../composables/useSeries";
@@ -340,7 +342,7 @@ import {
 } from "../composables/useFileLibrary";
 import { useMediaMeta } from "../composables/useMediaMeta";
 import { useCloudFiles } from "../composables/useCloudFiles";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { fileItem, folderItem } from "../program/items";
 import type { Playable, PlayOptions } from "../program/playable";
 
@@ -360,7 +362,7 @@ const props = withDefaults(
     /** Uma fonte de fora (o Online da Mídia) ocupa a área da grade. */
     paneActive?: boolean;
     /** Item pasta/série do programa que abriu a pasta (faixa "Aberta pelo programa"). */
-    programFolder?: ProgramItem | null;
+    programFolder?: LiturgyItem | null;
     /** Abas por tipo de arquivo na área da grade (abas Arquivos e Mídia). */
     mediaTypeTabs?: boolean;
   }>(),
@@ -370,7 +372,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   preview: [playable: Playable];
   play: [playable: Playable, options?: PlayOptions];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
   stop: [];
   /** Imagem ou vídeo só no retorno de palco; `null` tira. */
   "show-on-return": [entry: LibraryEntry | null];
@@ -426,8 +428,9 @@ const folderItems = useFolderItems();
 /** A faixa só aparece enquanto a pasta aberta é a do item; navegar para outra a esconde. */
 const programBand = computed(() => {
   const item = props.programFolder;
-  if (!item?.folder || lib.location.value !== item.folder) return null;
-  const summary = folderItems.summaryOf(item.folder);
+  const dir = item && kindOf(item) === "folder" ? item.dir : "";
+  if (!dir || lib.location.value !== dir) return null;
+  const summary = folderItems.summaryOf(dir);
   const detail = !summary
     ? ""
     : summary.isSeries
@@ -435,7 +438,7 @@ const programBand = computed(() => {
         ? tm("folder.next", { name: summary.next })
         : tm("folder.series_done")
       : tm("folder.count", { n: summary.count });
-  return { title: item.title, detail };
+  return { title: item!.item, detail };
 });
 
 function openSource(source: string): void {

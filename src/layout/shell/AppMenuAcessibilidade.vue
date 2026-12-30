@@ -701,6 +701,7 @@
 </template>
 
 <script setup lang="ts">
+import type { BibleBook, BibleVersion } from "@/types/Bible";
 import { useNavDirection } from "@/composables/useNavDirection";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -730,7 +731,7 @@ import type { LjTab } from "@/components/ui";
 import { BG_SWATCHES } from "@/config/Theme";
 import $userdata from "@/helpers/UserData";
 import { KEYS } from "@/constants/UserDataKeys";
-import type { BibleVersion, BibleBook } from "@/types/Bible";
+
 import { LibrasCacheStats } from "@/types/Libras";
 import { KEYS_LS } from "@constants/LocalStorageKeys";
 import { useLibrasState } from "@/modules/libras/composables/useLibrasState";

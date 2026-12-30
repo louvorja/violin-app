@@ -53,8 +53,8 @@
     </header>
 
     <!-- Onde o programa está salvo e o que falta escolher nesta semana. -->
-    <div v-if="church.supported || pending.length" class="pm-program__status">
-      <ProgramSyncStatus @configure="emit('settings')" />
+    <div v-if="(church.supported && showsSync) || pending.length" class="pm-program__status">
+      <ProgramSyncStatus v-if="showsSync" @configure="emit('settings')" />
       <button
         v-if="pending.length"
         type="button"
@@ -136,16 +136,16 @@
           <template #item="{ element }">
             <div
               class="pm-entry"
-              :class="isCultoBloco(element) ? 'pm-block' : 'pm-loose-item'"
-              :data-pm-block="isCultoBloco(element) ? 'true' : undefined"
-              :data-program-root-handle="isCultoBloco(element) ? undefined : ''"
+              :class="isWorshipBlock(element) ? 'pm-block' : 'pm-loose-item'"
+              :data-pm-block="isWorshipBlock(element) ? 'true' : undefined"
+              :data-program-root-handle="isWorshipBlock(element) ? undefined : ''"
               :style="
-                isCultoBloco(element)
+                isWorshipBlock(element)
                   ? { '--pm-block-color': element.cor || DEFAULT_COLOR }
                   : undefined
               "
             >
-              <template v-if="isCultoBloco(element)">
+              <template v-if="isWorshipBlock(element)">
                 <header
                   class="pm-block__head"
                   :class="{ 'pm-block__head--collapsed': collapsedBlocks[element.id] }"
@@ -216,7 +216,7 @@
                   class="pm-block__items"
                   :animation="150"
                   ghost-class="pm-drag-ghost"
-                  @update:model-value="(list: ProgramItem[]) => onBlockItems(element.id, list)"
+                  @update:model-value="(list: LiturgyItem[]) => onBlockItems(element.id, list)"
                 >
                   <template #item="{ element: child }">
                     <ProgramItemRow v-bind="rowProps(child)" />
@@ -277,6 +277,8 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyEntry, LiturgyItem, LiturgySubItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import draggable from "vuedraggable";
 import {
@@ -291,8 +293,7 @@ import {
 import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { useModuleI18n } from "@/composables/useModuleI18n";
-import type { ProgramEntry, ProgramItem, ProgramSubItem } from "@/types/Presentation";
-import { isCultoBloco } from "@/types/Worship";
+
 import { DEFAULT_COLOR } from "@/modules/liturgy/item";
 import ProgramItemRow from "./ProgramItemRow.vue";
 import MusicOverrideToggle from "./MusicOverrideToggle.vue";
@@ -327,10 +328,13 @@ const emit = defineEmits<{
   "edit-block": [blockId: string];
   "new-item": [];
   "new-block": [];
+  "new-program": [];
   "duplicate-item": [itemId: string];
   "remove-item": [itemId: string];
   import: [];
   save: [];
+  manage: [];
+  export: [];
   settings: [];
   "child-preview": [itemId: string, childId: string];
   "child-play": [itemId: string, childId: string];
@@ -349,6 +353,14 @@ const props = defineProps<{
 
 const history = useAirHistory().entries;
 const church = useChurchFolder();
+
+/**
+ * Rascunho sem documento não tem estado de pasta para mostrar. Com pasta ainda
+ * não configurada, o convite para configurá-la continua aparecendo.
+ */
+const showsSync = computed(
+  () => program.value.kind === "program" && (!!program.value.id || !church.root.value)
+);
 
 /** Sem programa: há quanto o que está no ar entrou (a linha dele no histórico). */
 const onAirForLabel = computed(() => {
@@ -424,7 +436,7 @@ const nowLabel = computed(() =>
 );
 
 const blockCount = computed(
-  () => program.value.entries.filter((entry) => isCultoBloco(entry)).length
+  () => program.value.entries.filter((entry) => isWorshipBlock(entry)).length
 );
 const itemStartMap = computed(() => plannedStarts(program.value));
 const blockStartMap = computed(() => blockStarts(program.value));
@@ -455,8 +467,8 @@ const progress = computed(() => {
   if (!total) return { done: 0, live: 0 };
   const done = items.value
     .filter((i) => doneIds.value.has(i.id))
-    .reduce((sum, i) => sum + (i.plannedMinutes || 0), 0);
-  const live = items.value.find((i) => i.id === liveItemId.value)?.plannedMinutes ?? 0;
+    .reduce((sum, i) => sum + (i.duration || 0), 0);
+  const live = items.value.find((i) => i.id === liveItemId.value)?.duration ?? 0;
   return { done: (done / total) * 100, live: (live / total) * 100 };
 });
 
@@ -470,6 +482,11 @@ const countsLabel = computed(() => {
 
 /** "+" flutuante e botão direito na parte vazia da lista. */
 const addMenu = computed<LjMenuItem[]>(() => [
+  {
+    label: tm("ribbon.btn.new_program"),
+    icon: ICONS.UI.FILE_PLUS,
+    action: () => emit("new-program"),
+  },
   { label: tm("ribbon.btn.new_item"), icon: ICONS.ACTIONS.ADD, action: () => emit("new-item") },
   {
     label: tm("ribbon.btn.new_block"),
@@ -478,8 +495,8 @@ const addMenu = computed<LjMenuItem[]>(() => [
   },
   { separator: true },
   {
-    label: tm("ribbon.btn.import_liturgy"),
-    icon: ICONS.ACTIONS.IMPORT,
+    label: tm("ribbon.btn.load_program"),
+    icon: ICONS.ACTIONS.FOLDER_OPEN,
     action: () => emit("import"),
   },
   // Em tela cheia o ribbon some: o que ele faz com o programa tem que estar aqui.
@@ -487,6 +504,16 @@ const addMenu = computed<LjMenuItem[]>(() => [
     label: tm("ribbon.btn.save_program"),
     icon: ICONS.ACTIONS.SAVE,
     action: () => emit("save"),
+  },
+  {
+    label: tm("ribbon.btn.manage_program"),
+    icon: ICONS.ACTIONS.FILE_SETTINGS,
+    action: () => emit("manage"),
+  },
+  {
+    label: tm("ribbon.btn.export_program"),
+    icon: ICONS.ACTIONS.EXPORT,
+    action: () => emit("export"),
   },
   { separator: true },
   {
@@ -525,7 +552,7 @@ function editNextPending(): void {
  * Item que ainda não tem conteúdo não vai ao ar: o duplo clique abre a escolha.
  * O marcador anda do mesmo jeito — é o momento do culto.
  */
-function onActivate(item: ProgramItem): void {
+function onActivate(item: LiturgyItem): void {
   emit("activate", item.id);
   if (isPending(item)) emit("edit-item", item.id);
 }
@@ -557,7 +584,7 @@ onBeforeUnmount(() => {
 });
 
 /** Menu do item: reproduzir e editar em cima (como no FreeShow); o resto embaixo. */
-function itemMenu(item: ProgramItem): { quick: LjMenuItem[]; items: LjMenuItem[] } {
+function itemMenu(item: LiturgyItem): { quick: LjMenuItem[]; items: LjMenuItem[] } {
   return {
     quick: [
       {
@@ -617,19 +644,19 @@ const blockGroup = {
     dragEl?.dataset?.pmBlock !== "true",
 };
 
-function blockItems(entry: unknown): ProgramItem[] {
-  return isCultoBloco<ProgramItem>(entry) ? entry.items : [];
+function blockItems(entry: unknown): LiturgyItem[] {
+  return isWorshipBlock<LiturgyItem>(entry) ? entry.items : [];
 }
 
-function onRootEntries(list: ProgramEntry[]): void {
+function onRootEntries(list: LiturgyEntry[]): void {
   setEntries(applyRootDrag(program.value.entries, list));
 }
 
-function onBlockItems(blockId: string, list: ProgramItem[]): void {
+function onBlockItems(blockId: string, list: LiturgyItem[]): void {
   setEntries(applyBlockDrag(program.value.entries, blockId, list));
 }
 
-function rowProps(element: ProgramItem) {
+function rowProps(element: LiturgyItem) {
   return {
     item: element,
     start: formatHHMM(itemStartMap.value.get(element.id) ?? 0),
@@ -646,7 +673,7 @@ function rowProps(element: ProgramItem) {
     onActivate: () => onActivate(element),
     onChildPreview: (childId: string) => emit("child-preview", element.id, childId),
     onChildPlay: (childId: string) => emit("child-play", element.id, childId),
-    onChildren: (list: ProgramSubItem[]) => updateItem(element.id, { children: list }),
+    onChildren: (list: LiturgySubItem[]) => updateItem(element.id, { children: list }),
     onToggle: () => toggleOpen(element.id),
     onEdit: () => emit("edit-item", element.id),
     onSetDone: (value: boolean) => setDone(element.id, value),

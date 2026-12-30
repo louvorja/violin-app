@@ -91,6 +91,30 @@ export default {
     await _save(colecao, [...docs.values()]);
   },
 
+  /** Substitui/remove documentos na mesma transação (web) ou snapshot (desktop). */
+  async replace<T extends Doc>(
+    colecao: string,
+    values: readonly T[],
+    deleteIds: readonly string[] = []
+  ): Promise<void> {
+    if (!_desktop()) return $idb.putMany(colecao, values, deleteIds);
+    await _load<Doc>(colecao);
+    const docs = new Map(_cache.get(colecao)!.map((doc) => [doc.id, doc]));
+    for (const value of values) docs.set(value.id, value);
+    for (const id of deleteIds) docs.delete(id);
+    await _save(colecao, [...docs.values()]);
+  },
+
+  /** Relê a coleção do armazenamento, descartando o cache local (mudança de outra janela). */
+  async reload<T = unknown>(colecao: string): Promise<T[]> {
+    if (!_desktop()) return $idb.getAll<T>(colecao);
+    const pending = _loading.get(colecao);
+    if (pending) await pending.catch(() => []);
+    _cache.delete(colecao);
+    _loading.delete(colecao);
+    return [...(await _load<Doc>(colecao))] as T[];
+  },
+
   /** Remove um documento pelo id. */
   async del(colecao: string, id: string): Promise<void> {
     if (!_desktop()) return $idb.del(colecao, id);

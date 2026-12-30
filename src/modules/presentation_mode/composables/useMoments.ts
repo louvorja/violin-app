@@ -1,6 +1,10 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { computed } from "vue";
 import $snackbar from "@/helpers/Snackbar";
-import type { ProgramItem } from "@/types/Presentation";
+
+import { kindOf, newItem } from "@/modules/liturgy/item";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { flattenItems } from "../program/time";
 import { newId, useProgram } from "./useProgram";
 import { acceptsInMoment, withFiles } from "../program/moment";
@@ -12,20 +16,23 @@ import { acceptsInMoment, withFiles } from "../program/moment";
 export function useMoments(tm: (key: string, named?: Record<string, unknown>) => string) {
   const { program, updateItem } = useProgram();
 
-  const moments = computed(() =>
-    flattenItems(program.value).filter((i) => i.kind === "moment")
-  );
+  const moments = computed(() => flattenItems(program.value).filter((i) => kindOf(i) === "moment"));
 
-  function addTo(item: ProgramItem, paths: string[]): void {
+  function addTo(item: LiturgyItem, paths: string[]): void {
     const children = withFiles(item, paths, newId);
     if (children.length === (item.children?.length ?? 0)) return;
     updateItem(item.id, { children });
-    $snackbar.success(tm("moment.added", { name: item.title }));
+    $snackbar.success(tm("moment.added", { name: item.item }));
   }
 
   /** Um momento novo já com estes arquivos; o título é o do primeiro. */
-  function newMoment(paths: string[], title: string): ProgramItem {
-    const base: ProgramItem = { id: newId(), kind: "moment", title, plannedMinutes: 5, children: [] };
+  function newMoment(paths: string[], title: string): LiturgyItem {
+    const base: LiturgyItem = newItem(LiturgyItemTypeEnum.MOMENTO, {
+      id: newId(),
+      item: title,
+      duration: 5,
+      children: [],
+    });
     return { ...base, children: withFiles(base, paths, newId) };
   }
 

@@ -59,12 +59,13 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { LjButton, LjIcon } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ref, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
-import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
-import { isCultoBloco } from "@/types/Worship";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import Liturgy from "@/helpers/Liturgy";
 import { apiFetch, postApi } from "@/helpers/ApiClient";
@@ -89,7 +90,7 @@ function normalizeApiItems(raw: unknown): LiturgyItem[] {
   const out: LiturgyItem[] = [];
   for (const entry of raw as LiturgyEntry[]) {
     if (!entry || typeof entry !== "object") continue;
-    if (isCultoBloco<LiturgyItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       out.push({
         id: entry.id,
         tipo: LiturgyItemTypeEnum.BLOCO,

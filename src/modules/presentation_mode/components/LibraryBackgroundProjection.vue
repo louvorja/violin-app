@@ -209,6 +209,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, onActivated, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   LjButton,
@@ -240,7 +241,7 @@ import {
   BackgroundPresentationGate,
   readStoredBackgroundState,
 } from "@/presentation/BackgroundPresentationState";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { backgroundProjectionItem } from "../program/items";
 import {
   BACKGROUND_PROJECTION_ALL,
@@ -267,7 +268,7 @@ interface ProjectionCard {
 
 type MediaFilter = "all" | "image" | "video";
 
-const emit = defineEmits<{ add: [item: ProgramItem] }>();
+const emit = defineEmits<{ add: [item: LiturgyItem] }>();
 
 const { t, tm } = useModuleI18n(ModuleEnum.PRESENTATION_MODE);
 const bgp = useBackgroundProjectionLibrary();

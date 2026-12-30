@@ -1,8 +1,9 @@
+import type { LiturgyItem, LiturgyMusicItem } from "@/types/Liturgy";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { MusicActionEnum } from "@/enums/MusicActionEnum";
 import { ICONS } from "@/config/Icons";
 import { musicTitle } from "@root/config/musicCatalog.mjs";
-import type { LiturgyItem, LiturgyMusicItem } from "@/types/Liturgy";
+
 import { DEFAULT_COLOR, newItem } from "./item";
 import { lerHorario } from "./agenda";
 import { cleanUtilityConfig, utilitySpec, utilitySummary } from "./utility";
@@ -149,8 +150,8 @@ function generatedId(): string {
 
 /**
  * Monta o `LiturgyItem` a partir do rascunho do formulário. É o único
- * construtor: a liturgia grava o resultado direto e o programa o guarda em
- * `ProgramItem.liturgyItem`, acrescentando só os campos próprios.
+ * construtor: a liturgia e o programa usam o mesmo item, e o programa só
+ * acrescenta os campos próprios (`subtitle`, `fill`, filhos de momento).
  */
 export function buildWorshipItemFromForm(
   form: LiturgyItem,
@@ -161,16 +162,37 @@ export function buildWorshipItemFromForm(
   const itemId = f.id || opts.newId?.() || generatedId();
   const duration = Math.max(0, Math.round(Number(f.duration) || 0));
   const hora = lerHorario(f.time);
+  const rawTipo = String(f.tipo || "");
+  const canonicalTipo =
+    rawTipo === "folder"
+      ? LiturgyItemTypeEnum.ARQUIVO
+      : rawTipo === "moment"
+        ? LiturgyItemTypeEnum.MOMENTO
+        : f.tipo;
   const built: Partial<LiturgyItem> = {
-    ...newItem(f.tipo, { id: itemId }),
+    ...newItem(canonicalTipo, { id: itemId }),
     ...f,
     id: itemId,
+    tipo: canonicalTipo,
     duration,
     time: f.blocoId ? "" : hora,
     time_mode: !f.blocoId && hora ? "manual" : "auto",
   };
 
-  switch (f.tipo) {
+  switch (rawTipo) {
+    case "folder": {
+      built.subtipo = "dir";
+      built.dir = f.dir || "";
+      built.item = String(f.item || "").trim() || f.dir.split(/[\\/]/).filter(Boolean).pop() || "";
+      built.subitem = `${tr("inputs.folder_prefix")} ${built.dir}`.trim();
+      built.children = undefined;
+      break;
+    }
+    case "moment":
+    case LiturgyItemTypeEnum.MOMENTO:
+      built.children = Array.isArray(f.children) ? f.children : [];
+      built.item = f.item || tr("types.momento");
+      break;
     case LiturgyItemTypeEnum.ANOTACAO:
       built.subitem = f.subitem || "";
       break;
@@ -180,7 +202,7 @@ export function buildWorshipItemFromForm(
       break;
     case LiturgyItemTypeEnum.ARQUIVO: {
       const dir = f.dir || "";
-      const isDir = dir.endsWith("/") || dir.endsWith("\\");
+      const isDir = f.subtipo === "dir" || dir.endsWith("/") || dir.endsWith("\\");
       built.subtipo = isDir ? "dir" : "arq";
       built.subitem = `${isDir ? tr("inputs.folder_prefix") : tr("inputs.file_prefix")} ${dir}`;
       break;
@@ -254,14 +276,14 @@ export function buildWorshipItemFromForm(
       built.subitem = f.subitem || "";
       break;
     case LiturgyItemTypeEnum.ANUNCIOS: {
-      const ids = Array.isArray(f.anuncios_ids) ? f.anuncios_ids : [];
-      built.anuncios_ids = ids;
+      const children = Array.isArray(f.children) ? f.children : [];
+      built.children = children;
       built.item = f.item || tr("types.anuncios");
       built.subitem =
-        ids.length === 1
+        children.length === 1
           ? tr("anuncios.count_one")
-          : ids.length > 1
-            ? tr("anuncios.count_many", { count: ids.length })
+          : children.length > 1
+            ? tr("anuncios.count_many", { count: children.length })
             : "";
       break;
     }
@@ -292,10 +314,17 @@ export function buildWorshipItemFromForm(
     }
   }
 
-  if (f.tipo !== LiturgyItemTypeEnum.UTILITY) {
+  if (canonicalTipo !== LiturgyItemTypeEnum.UTILITY) {
     delete built.util_module;
     delete built.util_config;
     delete built.util_autostart;
+  }
+  if (canonicalTipo !== LiturgyItemTypeEnum.BIBLIA) delete built.bible;
+  if (
+    canonicalTipo !== LiturgyItemTypeEnum.ANUNCIOS &&
+    canonicalTipo !== LiturgyItemTypeEnum.MOMENTO
+  ) {
+    built.children = undefined;
   }
 
   const clean: Partial<LiturgyItem> = { ...built, id: itemId };

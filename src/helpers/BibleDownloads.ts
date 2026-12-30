@@ -1,3 +1,4 @@
+import type { BibleBook, BibleVersion } from "@/types/Bible";
 /**
  * BibleDownloads.ts — Detecta quais versões da Bíblia estão "baixadas".
  *
@@ -20,7 +21,7 @@ import UserData from "@/helpers/UserData";
 import Platform from "@/helpers/Platform";
 import { DB_TABLE } from "@/constants/DbTables";
 import { KEYS } from "@/constants/UserDataKeys";
-import type { BibleBook, BibleVersion } from "@/types/Bible";
+
 
 export async function resolveDownloadedBibleVersions(lang: string): Promise<Set<number>> {
   const out = new Set<number>(

@@ -46,17 +46,17 @@
           <div
             class="tl-item"
             :class="{
-              'tl-item-bloco': isCultoBloco(element),
-              'tl-item--checked': !isCultoBloco(element) && isChecked(element),
+              'tl-item-bloco': isWorshipBlock(element),
+              'tl-item--checked': !isWorshipBlock(element) && isChecked(element),
             }"
             :data-item-id="element.id"
-            :data-liturgy-block="isCultoBloco(element) ? 'true' : undefined"
+            :data-liturgy-block="isWorshipBlock(element) ? 'true' : undefined"
             :style="
-              isCultoBloco(element) ? { '--cat-color': element.cor || defaultColor } : undefined
+              isWorshipBlock(element) ? { '--cat-color': element.cor || defaultColor } : undefined
             "
           >
             <!-- Bloco: objeto próprio no array, com seus itens aninhados -->
-            <template v-if="isCultoBloco(element)">
+            <template v-if="isWorshipBlock(element)">
               <div
                 class="tl-bloco"
                 :class="{ 'tl-bloco--collapsed': collapsedBlocos.has(element.id) }"
@@ -211,6 +211,8 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { useLiturgyI18n } from "../i18n";
 import { useCollapsedBlocos } from "../composables/useCollapsedBlocos";
 import { setScrollPosition, restoreScrollPosition } from "@/helpers/ScrollMemory";
@@ -219,8 +221,7 @@ import { ICONS } from "@/config/Icons";
 import { computed, nextTick, onActivated, onMounted, ref, watch } from "vue";
 import draggable from "vuedraggable";
 import LiturgyItemComponent from "./LiturgyItem.vue";
-import { isCultoBloco } from "@/types/Worship";
-import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+
 import type { OverlaySlot } from "@/types/Overlay";
 import { flattenLiturgyItems } from "../entries";
 import { DEFAULT_COLOR } from "../item";
@@ -310,7 +311,7 @@ function onRootItems(list: LiturgyEntry[]): void {
 }
 
 function openBlock(entry: unknown): void {
-  if (isCultoBloco<LiturgyItem>(entry)) props.openBlockDialog(entry as LiturgyBlock);
+  if (isWorshipBlock<LiturgyItem>(entry)) props.openBlockDialog(entry as LiturgyBlock);
 }
 
 function onBlockItems(blockId: string, items: LiturgyItem[]): void {

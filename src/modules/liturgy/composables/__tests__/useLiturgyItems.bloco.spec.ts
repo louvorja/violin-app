@@ -1,8 +1,10 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, ref } from "vue";
-import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { isCultoBloco } from "@/types/Worship";
+
 
 const saved = ref<LiturgyEntry[]>([]);
 let nextId = 0;
@@ -26,7 +28,9 @@ vi.mock("@/helpers/Liturgy", () => ({
     list: () => saved.value,
     get: (id: string) =>
       saved.value
-        .flatMap((entry) => (isCultoBloco<LiturgyItem>(entry) ? [entry, ...entry.items] : [entry]))
+        .flatMap((entry) =>
+          isWorshipBlock<LiturgyItem>(entry) ? [entry, ...entry.items] : [entry]
+        )
         .find((entry) => entry.id === id) ?? null,
     set: (entries: LiturgyEntry[]) => {
       saved.value = entries;
@@ -66,7 +70,7 @@ const block = (
 
 function names(entries: LiturgyEntry[] = saved.value): string[] {
   return entries.flatMap((entry) =>
-    isCultoBloco<LiturgyItem>(entry)
+    isWorshipBlock<LiturgyItem>(entry)
       ? [entry.label, ...entry.items.map((i) => i.item || i.id)]
       : [entry.item || entry.id]
   );
@@ -99,7 +103,7 @@ describe("item em relação ao bloco", () => {
     ui.saveItem();
 
     expect(names()).toEqual(["a", "a1", "solto"]);
-    expect(isCultoBloco(saved.value[1])).toBe(false);
+    expect(isWorshipBlock(saved.value[1])).toBe(false);
   });
 
   it("trocar de bloco na edição move o item para o bloco novo", () => {
@@ -131,7 +135,7 @@ describe("item em relação ao bloco", () => {
     ui.saveItem();
 
     const entries = saved.value;
-    expect(isCultoBloco(entries[0])).toBe(true);
+    expect(isWorshipBlock(entries[0])).toBe(true);
     expect((entries[0] as LiturgyBlock).items.map((i) => i.id)).toEqual(["a2"]);
     expect(entries.at(-1)).toMatchObject({ id: "a1" });
   });
@@ -157,7 +161,7 @@ describe("item em relação ao bloco", () => {
 
     ui.confirmRemoveBlock((saved.value[0] as LiturgyBlock).id);
     expect(saved.value).toHaveLength(1);
-    expect(isCultoBloco(saved.value[0])).toBe(false);
+    expect(isWorshipBlock(saved.value[0])).toBe(false);
     expect(saved.value[0]).toMatchObject({ item: "Hino" });
   });
 });

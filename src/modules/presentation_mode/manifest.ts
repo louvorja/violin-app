@@ -1,3 +1,4 @@
+import { defineAsyncComponent } from "vue";
 import type { Module } from "@/types/Module";
 import type { RibbonPage } from "@/types/Ribbon";
 import { ModuleCategoryEnum } from "@/enums/ModuleCategoryEnum";
@@ -6,6 +7,8 @@ import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { getModulePath } from "@/helpers/ModulePath";
 import { KEYS } from "@/constants/UserDataKeys";
+
+const ProgramRibbonInfo = defineAsyncComponent(() => import("./components/ProgramRibbonInfo.vue"));
 
 const moduleId = ModuleEnum.PRESENTATION_MODE;
 const modulePath = getModulePath(moduleId);
@@ -84,6 +87,14 @@ export const contextualPages: RibbonPage[] = [
         title: "ribbon.groups.program",
         buttons: [
           {
+            id: `${moduleId}_new_program`,
+            icon: ICONS.UI.FILE_PLUS,
+            label: `${btn}.new_program`,
+            action: `${moduleId}_new_program`,
+            color: "#1b4f8a",
+            size: "small",
+          },
+          {
             id: `${moduleId}_new_block`,
             icon: ICONS.ACTIONS.ADD_BOX,
             label: `${btn}.new_block`,
@@ -108,10 +119,10 @@ export const contextualPages: RibbonPage[] = [
             size: "small",
           },
           {
-            id: `${moduleId}_import_liturgy`,
-            icon: ICONS.ACTIONS.IMPORT,
-            label: `${btn}.import_liturgy`,
-            action: `${moduleId}_import_liturgy`,
+            id: `${moduleId}_load_program`,
+            icon: ICONS.ACTIONS.FOLDER_OPEN,
+            label: `${btn}.load_program`,
+            action: `${moduleId}_load_program`,
             color: "#27ae60",
             size: "small",
           },
@@ -121,6 +132,22 @@ export const contextualPages: RibbonPage[] = [
             label: `${btn}.save_program`,
             action: `${moduleId}_save_program`,
             color: "#16a085",
+            size: "small",
+          },
+          {
+            id: `${moduleId}_manage_program`,
+            icon: ICONS.ACTIONS.FILE_SETTINGS,
+            label: `${btn}.manage_program`,
+            action: `${moduleId}_manage_program`,
+            color: "#2c3e50",
+            size: "small",
+          },
+          {
+            id: `${moduleId}_export_program`,
+            icon: ICONS.ACTIONS.EXPORT,
+            label: `${btn}.export_program`,
+            action: `${moduleId}_export_program`,
+            color: "#8e44ad",
             size: "small",
           },
           {
@@ -245,6 +272,11 @@ export const contextualPages: RibbonPage[] = [
             },
           },
         ],
+      },
+      {
+        id: `${moduleCtxId}_info`,
+        title: "ribbon.groups.info",
+        buttons: [{ id: `${moduleId}_program_info`, customButton: ProgramRibbonInfo, label: "" }],
       },
     ],
   },

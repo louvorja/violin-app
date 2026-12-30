@@ -1,6 +1,7 @@
+import type { LiturgyMusicItem } from "@/types/Liturgy";
 import $database from "@/helpers/Database";
 import { listSongs as listCustomSongs, hasPlayback } from "@/helpers/CustomSongs";
-import type { LiturgyMusicItem } from "@/types/Liturgy";
+
 
 /**
  * Carrega o catálogo de músicas do idioma e junta as músicas personalizadas

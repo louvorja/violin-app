@@ -1,3 +1,4 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 /**
  * Junta, para a exportação, os arquivos que a liturgia usa: os dos itens do
  * tipo arquivo (sempre) e, conforme as opções, os da Biblioteca de Mídia, do
@@ -10,7 +11,7 @@
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { isBundledLiturgicalId } from "@/config/LiturgicalAudios";
 import { DB_TABLE } from "@/constants/DbTables";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import { blobOf } from "@/helpers/Bytes";
 import { extensionForMime } from "@/helpers/Mime";
 import type { FileSource, PackageEntry } from "./format";

@@ -1,5 +1,8 @@
-import { isCultoBloco, type CultoEntry } from "@/types/Worship";
-import type { Program, ProgramBlock, ProgramEntry, ProgramItem } from "@/types/Presentation";
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
+import { isWorshipBlock, type WorshipEntry } from "@/types/WorshipBlock";
+
+
 
 /**
  * Relógio do programa. Tudo em minutos desde a meia-noite, com fração: o
@@ -41,17 +44,17 @@ export function minutesOfDate(date: Date): number {
   return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
 }
 
-export function flattenItems(program: { entries: CultoEntry<ProgramItem>[] }): ProgramItem[] {
-  const out: ProgramItem[] = [];
+export function flattenItems(program: { entries: WorshipEntry<LiturgyItem>[] }): LiturgyItem[] {
+  const out: LiturgyItem[] = [];
   for (const entry of program.entries ?? []) {
-    if (isCultoBloco<ProgramItem>(entry)) out.push(...entry.items);
+    if (isWorshipBlock<LiturgyItem>(entry)) out.push(...entry.items);
     else out.push(entry);
   }
   return out;
 }
 
-function itemMinutes(item: ProgramItem): number {
-  return Math.max(0, Number(item.plannedMinutes) || 0);
+function itemMinutes(item: LiturgyItem): number {
+  return Math.max(0, Number(item.duration) || 0);
 }
 
 export function totalMinutes(program: Program): number {
@@ -60,8 +63,8 @@ export function totalMinutes(program: Program): number {
 
 export function blockMinutes(program: Program, blockId: string): number {
   const entry = (program.entries ?? []).find(
-    (e) => isCultoBloco<ProgramItem>(e) && e.id === blockId
-  ) as ProgramBlock | undefined;
+    (e) => isWorshipBlock<LiturgyItem>(e) && e.id === blockId
+  ) as LiturgyBlock | undefined;
   return entry ? entry.items.reduce((sum, item) => sum + itemMinutes(item), 0) : 0;
 }
 
@@ -96,7 +99,7 @@ export function plannedStarts(program: Program): Map<string, number> {
   const starts = new Map<string, number>();
   let cursor = parseHHMM(program.plannedStart) ?? 0;
   for (const entry of program.entries ?? []) {
-    if (isCultoBloco<ProgramItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       cursor = anchoredCursor(cursor, entry);
       for (const item of entry.items) {
         cursor = anchoredCursor(cursor, item);
@@ -117,7 +120,7 @@ export function blockStarts(program: Program): Map<string, number> {
   const starts = new Map<string, number>();
   let cursor = parseHHMM(program.plannedStart) ?? 0;
   for (const entry of program.entries ?? []) {
-    if (isCultoBloco<ProgramItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       cursor = anchoredCursor(cursor, entry);
       starts.set(entry.id, cursor);
       cursor += entry.items.reduce((sum, item) => sum + itemMinutes(item), 0);
@@ -133,7 +136,7 @@ export function blockStarts(program: Program): Map<string, number> {
 function plannedEndOf(program: Program): number {
   let cursor = parseHHMM(program.plannedStart) ?? 0;
   for (const entry of program.entries ?? []) {
-    if (isCultoBloco<ProgramItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       cursor = anchoredCursor(cursor, entry);
       for (const item of entry.items) {
         cursor = anchoredCursor(cursor, item);
@@ -171,13 +174,10 @@ export interface ForecastInput {
 
 function walkEntries(
   program: Program,
-  visit: (
-    _entry: CultoEntry<ProgramItem>,
-    _bloco: ProgramBlock | null
-  ) => void
+  visit: (_entry: WorshipEntry<LiturgyItem>, _bloco: LiturgyBlock | null) => void
 ): void {
   for (const entry of program.entries ?? []) {
-    if (isCultoBloco<ProgramItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       visit(entry, entry);
       for (const item of entry.items) visit(item, entry);
     } else {
@@ -203,7 +203,7 @@ export function forecast(program: Program, input: ForecastInput): ProgramForecas
 
   const start = parseHHMM(program.plannedStart) ?? 0;
   const live = input.liveItemId
-    ? items.find((item) => item.id === input.liveItemId) ?? null
+    ? (items.find((item) => item.id === input.liveItemId) ?? null)
     : null;
 
   let cursor: number;
@@ -212,7 +212,7 @@ export function forecast(program: Program, input: ForecastInput): ProgramForecas
     cursor = input.now + Math.max(0, itemMinutes(live) - Math.max(0, elapsed));
     let passedLive = false;
     for (const entry of program.entries ?? []) {
-      if (isCultoBloco<ProgramItem>(entry)) {
+      if (isWorshipBlock<LiturgyItem>(entry)) {
         if (passedLive) cursor = futureCursor(cursor, entry);
         for (const item of entry.items) {
           if (!passedLive) {
@@ -234,7 +234,7 @@ export function forecast(program: Program, input: ForecastInput): ProgramForecas
   } else {
     cursor = Math.max(input.now, start);
     for (const entry of program.entries ?? []) {
-      if (isCultoBloco<ProgramItem>(entry)) {
+      if (isWorshipBlock<LiturgyItem>(entry)) {
         cursor = futureCursor(cursor, entry);
         for (const item of entry.items) {
           cursor = futureCursor(cursor, item);

@@ -203,7 +203,7 @@
         >
           <ReturnMirror
             :cleared="cleared"
-            :up-next="upNext?.title ?? ''"
+            :up-next="upNext?.item ?? ''"
             :override="returnOverride"
           />
           <span v-if="!screenOn.stage" class="pm-outputs__idle" data-testid="pm-outputs-stage-off">
@@ -306,7 +306,7 @@
       <ReturnMirror
         v-else
         :cleared="cleared"
-        :up-next="upNext?.title ?? ''"
+        :up-next="upNext?.item ?? ''"
         :override="returnOverride"
       />
     </ScreenZoom>
@@ -314,12 +314,13 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, ref, watch } from "vue";
 import { LjButton, LjChip, LjIcon, LjMenu } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { useModuleI18n } from "@/composables/useModuleI18n";
-import type { ProgramItem } from "@/types/Presentation";
+
 import LiveMirror from "./LiveMirror.vue";
 import ReturnMirror from "./ReturnMirror.vue";
 import { returnOverride, useHasStageMonitor, useOutputs } from "../composables/useOutputs";
@@ -345,7 +346,7 @@ import {
 
 const props = defineProps<{
   /** O próximo item do programa, que o retorno mostra embaixo. */
-  upNext: ProgramItem | null;
+  upNext: LiturgyItem | null;
   liveKind: LiveKind | null;
   /** Há conteúdo no ar (na tela ou só tocando). */
   onAir: boolean;

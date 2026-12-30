@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { isCultoBloco } from "@/types/Worship";
 import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
+import { describe, expect, it } from "vitest";
+
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { DEFAULT_FORM } from "../itemForm";
 import { applyLiturgyBlockDrag, applyLiturgyRootDrag } from "../reorder";
@@ -68,7 +70,7 @@ describe("arraste da liturgia", () => {
     const finalSourceFirst = applyLiturgyBlockDrag(sourceFirst, "b", [item("z"), item("x")]);
 
     for (const result of [finalDestFirst, finalSourceFirst]) {
-      expect(isCultoBloco(result[0])).toBe(true);
+      expect(isWorshipBlock(result[0])).toBe(true);
       expect((result[0] as LiturgyBlock).items.map((item) => item.id)).toEqual(["y"]);
       expect((result[1] as LiturgyBlock).items.map((item) => item.id)).toEqual(["z", "x"]);
     }

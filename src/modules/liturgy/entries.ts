@@ -1,6 +1,8 @@
-import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { isCultoBloco, type CultoEntry } from "@/types/Worship";
 import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock, type WorshipEntry } from "@/types/WorshipBlock";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+
+
 import { DEFAULT_COLOR } from "./item";
 
 /**
@@ -73,7 +75,7 @@ export function normalizeLiturgyEntries(raw: unknown): LiturgyEntry[] {
   const blocks = new Map<string, LiturgyBlock>();
   const blockByEntry = new WeakMap<object, LiturgyBlock>();
   const isBlockLike = (entry: unknown): entry is Record<string, unknown> =>
-    isCultoBloco(entry) ||
+    isWorshipBlock(entry) ||
     (!!entry && typeof entry === "object" && (entry as { kind?: unknown }).kind === "block");
   for (const entry of list) {
     if (!entry || typeof entry !== "object") continue;
@@ -116,7 +118,7 @@ export function normalizeLiturgyEntries(raw: unknown): LiturgyEntry[] {
 export function flattenLiturgyItems(entries: readonly LiturgyEntry[]): LiturgyItem[] {
   const out: LiturgyItem[] = [];
   for (const entry of entries) {
-    if (isCultoBloco(entry)) out.push(...entry.items);
+    if (isWorshipBlock(entry)) out.push(...entry.items);
     else out.push(entry);
   }
   return out;
@@ -124,7 +126,7 @@ export function flattenLiturgyItems(entries: readonly LiturgyEntry[]): LiturgyIt
 
 export function findLiturgyItem(entries: readonly LiturgyEntry[], id: string): LiturgyItem | null {
   for (const entry of entries) {
-    if (isCultoBloco(entry)) {
+    if (isWorshipBlock(entry)) {
       const found = entry.items.find((item) => item.id === id);
       if (found) return found;
     } else if (entry.id === id) {
@@ -139,7 +141,7 @@ export function mapLiturgyEntries(
   fn: (_item: LiturgyItem) => LiturgyItem
 ): LiturgyEntry[] {
   return entries.map((entry) =>
-    isCultoBloco(entry) ? { ...entry, items: entry.items.map(fn) } : fn(entry)
+    isWorshipBlock(entry) ? { ...entry, items: entry.items.map(fn) } : fn(entry)
   );
 }
 
@@ -155,11 +157,11 @@ export function updateLiturgyItem(
 export function removeLiturgyItem(entries: readonly LiturgyEntry[], id: string): LiturgyEntry[] {
   return entries
     .map((entry) => {
-      if (!isCultoBloco(entry)) return entry;
+      if (!isWorshipBlock(entry)) return entry;
       if (!entry.items.some((item) => item.id === id)) return entry;
       return { ...entry, items: entry.items.filter((item) => item.id !== id) };
     })
-    .filter((entry) => !(!isCultoBloco(entry) && entry.id === id));
+    .filter((entry) => !(!isWorshipBlock(entry) && entry.id === id));
 }
 
 export function newLiturgyBlock(
@@ -179,7 +181,7 @@ export function newLiturgyBlock(
 export function legacyFlatLiturgyEntries(entries: readonly LiturgyEntry[]): LiturgyItem[] {
   const out: LiturgyItem[] = [];
   for (const entry of entries) {
-    if (isCultoBloco(entry)) {
+    if (isWorshipBlock(entry)) {
       const blockItem = {
         id: entry.id,
         tipo: LiturgyItemTypeEnum.BLOCO,
@@ -206,4 +208,4 @@ export function legacyFlatLiturgyEntries(entries: readonly LiturgyEntry[]): Litu
   return out;
 }
 
-export type { CultoEntry };
+export type { WorshipEntry };

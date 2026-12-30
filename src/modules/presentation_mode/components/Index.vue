@@ -42,8 +42,11 @@
         @new-block="openNewBlock"
         @duplicate-item="duplicateItem"
         @remove-item="(id: string) => confirmRemoveItem(id)"
+        @new-program="startNewProgram"
         @import="openLiturgyPicker"
-        @save="saveAsLiturgy"
+        @save="openSaveProgram"
+        @manage="openManageProgramDialog"
+        @export="openExportProgram"
         @settings="settingsDialogOpen = true"
       >
         <template #foot>
@@ -182,7 +185,7 @@
           :can-navigate="canNavigate"
           :locked="outputLocked"
           :can-take-off="canTakeOff"
-          :up-next-title="upNextItem?.title ?? null"
+          :up-next-title="upNextItem?.item ?? null"
           @navigate="navigate"
           @take-off="takeOff"
         />
@@ -203,7 +206,7 @@
         @preview="stage.show"
         @play="(p: Playable, options?: PlayOptions) => dispatch(fromProgramFolder(p), options)"
         @close-program-folder="programFolder = null"
-        @add="(item: ProgramItem) => addItem(item, ensureBlock())"
+        @add="(item: LiturgyItem) => addItem(item, ensureBlock())"
         @stop="takeOff"
         @toggle-width="libraryLayout.toggleWidth"
         @toggle-height="libraryLayout.toggleHeight"
@@ -225,7 +228,7 @@
       @save="onSaveItem"
       @remove="confirmRemoveItem(editingItem?.id ?? null)"
     />
-    <WorshipBlockDialog
+    <LiturgyBlockDialog
       v-model="blockDialogOpen"
       :label="editingBlock?.label ?? ''"
       :time="editingBlock?.time ?? ''"
@@ -252,15 +255,33 @@
 
     <LiturgyLoadDialog
       v-model="liturgyLoadOpen"
-      :title="tm('alerts.import_title')"
+      :title="tm('alerts.load_title')"
       :option-extra="liturgyExtra"
+      :before-delete="onProgramBeforeDelete"
       @picked="onLiturgyPicked"
+      @deleted="onProgramDeleted"
+    />
+    <LiturgyMetaDialog
+      v-model="metaOpen"
+      :title="metaTitle"
+      :doc-id="metaDocId"
+      :initial="metaInitial"
+      @submit="onMetaSubmit"
+    />
+    <LiturgyExportDialog
+      v-model="exportDialog"
+      :counts="exportCounts"
+      :title="tm('alerts.export_title')"
+      @confirm="confirmExport"
     />
   </ModuleContainer>
 </template>
 
 <script setup lang="ts">
+import type { LiturgyBlock, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { kindOf } from "@/modules/liturgy/item";
 import { LjButton, LjIcon } from "@/components/ui";
 import ModuleContainer from "@/components/ModuleContainer.vue";
 import { ICONS } from "@/config/Icons";
@@ -274,13 +295,15 @@ import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import { useBroadcastListener } from "@/composables/useBroadcastListener";
 import { useModuleI18n } from "@/composables/useModuleI18n";
 import { isModuleExpanded, toggleModuleExpanded } from "@/composables/useModuleExpanded";
-import type { ProgramItem } from "@/types/Presentation";
-import type { LiturgyOptionExtra, LiturgyPick } from "@/types/LiturgyLibrary";
+
+import type { LiturgyOptionExtra, WorshipLibraryItem, WorshipPick } from "@/types/LiturgyLibrary";
 import ProgramPanel from "./ProgramPanel.vue";
 import ProgramItemDialog from "./ProgramItemDialog.vue";
-import WorshipBlockDialog from "@/components/WorshipBlockDialog.vue";
+import LiturgyBlockDialog from "@components/liturgy/LiturgyBlockDialog.vue";
 import ProgramSettingsDialog from "./ProgramSettingsDialog.vue";
-import LiturgyLoadDialog from "@/modules/liturgy/components/LiturgyLoadDialog.vue";
+import LiturgyLoadDialog from "@components/liturgy/LiturgyLoadDialog.vue";
+import LiturgyMetaDialog from "@components/liturgy/LiturgyMetaDialog.vue";
+import LiturgyExportDialog from "@components/liturgy/LiturgyExportDialog.vue";
 import OutputsPanel from "./OutputsPanel.vue";
 import StageSlides from "./StageSlides.vue";
 import StageVisor from "./StageVisor.vue";
@@ -367,6 +390,7 @@ import { useColumnLayout } from "../composables/useColumnLayout";
 import { useStageHeader } from "../composables/useStageHeader";
 import ColumnResizeHandle from "./ColumnResizeHandle.vue";
 import { useProgramLiturgy } from "../composables/useProgramLiturgy";
+import { forgetProgram } from "../composables/programStore";
 import { useProgramEditing } from "../composables/useProgramEditing";
 import { COLORS, DEFAULT_COLOR } from "@/modules/liturgy/itemForm";
 import { module as manifest } from "../manifest";
@@ -379,6 +403,7 @@ const alertKey = (key: string) => `modules.${moduleId}.${key}`;
 const {
   date,
   program,
+  dirty,
   selectedItemId,
   ensureLoaded,
   setPlannedStart,
@@ -393,12 +418,30 @@ const {
   outputLocked,
   setOutputLocked,
   prepare,
+  confirmDiscardChanges,
+  newProgram,
+  adoptDocument,
 } = useProgram();
 const { execute, executeChild, projectPath, projectCanva, projectPdf, sendBible } =
   useProgramExecution();
-const { importFromLibrary, saveAsLiturgy } = useProgramLiturgy();
+const {
+  loadPick,
+  saveProgram,
+  openManageProgram,
+  exportProgram,
+  metaOpen,
+  metaTitle,
+  metaDocId,
+  metaInitial,
+  onMetaSubmit,
+  exportDialog,
+  exportCounts,
+  confirmExport,
+} = useProgramLiturgy();
 const blockOptions = computed(() =>
-  program.value.entries.filter((entry) => entry.kind === "block")
+  program.value.entries.filter((entry): entry is LiturgyBlock =>
+    isWorshipBlock<LiturgyBlock>(entry)
+  )
 );
 const stage = useStage();
 const folders = useFolderItems();
@@ -431,9 +474,11 @@ onMounted(() => {
   if (outputLocked.value) setOutputLocked(false);
   // Telas abertas mostrando algo que ninguém controla (o app recarregou): voltam ao fundo.
   void resetOrphanScreens();
-  offCloseGuard = setModuleCloseGuard(moduleId, () => {
-    if (!screenOn.value.main && !screenOn.value.stage && !onAir.value) return true;
-    return confirmarFechamento();
+  offCloseGuard = setModuleCloseGuard(moduleId, async () => {
+    const hasOnAir = screenOn.value.main || screenOn.value.stage || onAir.value;
+    if (hasOnAir) return confirmarFechamento();
+    if (dirty.value) return confirmDiscardChanges();
+    return true;
   });
 });
 onBeforeUnmount(() => offCloseGuard?.());
@@ -455,12 +500,12 @@ function toggleExpand(): void {
 
 /* ─── Ao vivo ─── */
 
-function findItem(itemId: string): ProgramItem | null {
+function findItem(itemId: string): LiturgyItem | null {
   return flattenItems(program.value).find((item) => item.id === itemId) ?? null;
 }
 
 /** O item do programa por trás do que está no palco (o próprio, o momento, a pasta). */
-function itemOf(playable: Playable | null | undefined): ProgramItem | null {
+function itemOf(playable: Playable | null | undefined): LiturgyItem | null {
   const id = itemIdOf(playable);
   return id ? findItem(id) : null;
 }
@@ -499,11 +544,11 @@ function dispatch(
   }
   // Pasta: a série passa o próximo vídeo; a pasta comum abre na biblioteca para o operador escolher.
   // O marcador anda já: pasta vazia ou à espera da escolha também é o momento do culto.
-  if (playable.type === "program" && item?.kind === "folder" && item.folder) {
+  if (playable.type === "program" && item && kindOf(item) === "folder" && item.dir) {
     const folderItem = item;
     markOnly(folderItem, force);
     openProgramFolder(folderItem);
-    void folders.nextOf(item.folder).then((next) => {
+    void folders.nextOf(item.dir).then((next) => {
       if (next) dispatch({ type: "folderFile", itemId: folderItem.id, entry: next }, { force });
     });
     return;
@@ -528,25 +573,26 @@ function dispatch(
   if (!underVisual) stage.show(playable);
   // A tela é uma só: o que entra tira o vídeo que estava (na tela ou só no retorno).
   const video = playsVideo(playable, item);
-  const music = playable.type === "song" || item?.kind === "music";
+  const music = playable.type === "song" || (!!item && kindOf(item) === "music");
   claimScreen(video ? "video" : music ? "music" : "other");
   // Sem áudio: o mudo do palco. Outra mídia com som devolve o volume de antes.
   if (muted) playerMute.mute();
-  else if (video || playable.type === "song" || item?.kind === "music") playerMute.unmute();
+  else if (video || playable.type === "song" || (!!item && kindOf(item) === "music"))
+    playerMute.unmute();
   if (playable.type === "child" && item) {
     goLive(item.id);
     executeChild(item, playable.childId);
-    Telemetry.track("presentation_moment_child_live", { kind: item.kind });
+    Telemetry.track("presentation_moment_child_live", { kind: kindOf(item) });
   } else if (playable.type === "folderFile" && item) {
     goLive(item.id);
     if (expected.kind !== "audio")
-      library.startQueue(playable.entry, folders.filesOf(item.folder ?? ""));
+      library.startQueue(playable.entry, folders.filesOf(item.dir ?? ""));
     projectPath(playable.entry.path, playable.entry.name);
     Telemetry.track("presentation_folder_file_live", {});
   } else if (item) {
     goLive(item.id);
     void execute(item, mode);
-    Telemetry.track("presentation_item_live", { kind: item.kind });
+    Telemetry.track("presentation_item_live", { kind: kindOf(item) });
   } else if (playable.type === "file") {
     if (expected.kind !== "audio") library.startQueue(playable.entry);
     projectPath(playable.entry.path, playable.entry.name);
@@ -573,7 +619,7 @@ function dispatch(
  * O marcador do programa anda sem mandar nada às telas: o item é o momento do
  * culto mesmo quando não tem o que mostrar. Com a saída travada, vai para a fila.
  */
-function markOnly(item: ProgramItem, force: boolean): void {
+function markOnly(item: LiturgyItem, force: boolean): void {
   if (outputLocked.value && !force) prepare(item.id);
   else goLive(item.id);
 }
@@ -712,25 +758,25 @@ const momentPreview = computed(() => {
   const t = stage.preview.value;
   if (!stagePreview.value || t?.type !== "program") return null;
   const item = findItem(t.itemId);
-  return item && (item.kind === "moment" || item.children?.length) ? item : null;
+  return item && (kindOf(item) === "moment" || item.children?.length) ? item : null;
 });
 
 /* ─── Pasta do programa: abre na biblioteca, não no palco ─── */
 
 /** O item pasta/série que abriu a pasta na aba Arquivos (a faixa "Aberta pelo programa"). */
-const programFolder = ref<ProgramItem | null>(null);
+const programFolder = ref<LiturgyItem | null>(null);
 
-function openProgramFolder(item: ProgramItem): void {
-  if (!item.folder) return;
+function openProgramFolder(item: LiturgyItem): void {
+  if (!item.dir || kindOf(item) !== "folder") return;
   programFolder.value = item;
   libraryTab.value = "files";
-  void library.openPath(item.folder);
+  void library.openPath(item.dir);
 }
 
 /** Um clique no programa: pasta abre na biblioteca; o resto vai para a prévia. */
 function previewItem(itemId: string): void {
   const item = findItem(itemId);
-  if (item?.kind === "folder" && item.folder) openProgramFolder(item);
+  if (item && kindOf(item) === "folder" && item.dir) openProgramFolder(item);
   else stage.show({ type: "program", itemId });
 }
 
@@ -740,8 +786,8 @@ function previewItem(itemId: string): void {
  */
 function fromProgramFolder(p: Playable): Playable {
   const item = programFolder.value;
-  if (p.type !== "file" || !item?.folder) return p;
-  const inFolder = folders.filesOf(item.folder)?.some((e) => e.path === p.entry.path);
+  if (p.type !== "file" || !item?.dir) return p;
+  const inFolder = folders.filesOf(item.dir)?.some((e) => e.path === p.entry.path);
   return inFolder ? { type: "folderFile", itemId: item.id, entry: p.entry } : p;
 }
 
@@ -928,7 +974,7 @@ useSeriesRecorder(() => pathOf(liveOrigin.value));
 const programNeededPaths = () => [
   ...programFilePaths(program.value),
   ...flattenItems(program.value).flatMap((i) =>
-    i.kind === "folder" && i.folder ? folders.neededPathsOf(i.folder) : []
+    kindOf(i) === "folder" && i.dir ? folders.neededPathsOf(i.dir) : []
   ),
 ];
 useProgramDownloads(programNeededPaths);
@@ -1017,7 +1063,7 @@ const liveHistoryId = computed(() => {
 
 /** "Guardar o que passou como programa": as linhas viram os itens do dia, na ordem. */
 function saveHistoryAsProgram(): void {
-  const list = airHistory.entries.value.map(historyItem).filter((i): i is ProgramItem => !!i);
+  const list = airHistory.entries.value.map(historyItem).filter((i): i is LiturgyItem => !!i);
   if (!list.length) return;
   setEntries([...program.value.entries, ...list]);
   Telemetry.track("presentation_history_saved", { items: list.length });
@@ -1052,14 +1098,25 @@ watch(
   },
   { flush: "sync" }
 );
+watch(
+  [metaOpen, exportDialog],
+  ([meta, exp]) => {
+    if (meta || exp) ensureLiturgyTranslations();
+  },
+  { flush: "sync" }
+);
 
 /* ─── Programa ─── */
 
 const settingsDialogOpen = ref(false);
 
-/* ─── Importar liturgia: o mesmo seletor do módulo Liturgia ─── */
+/* ─── Carregar programa: o mesmo seletor do módulo Liturgia ─── */
 
 const liturgyLoadOpen = ref(false);
+
+function ensureLiturgyTranslations(): void {
+  void ModuleManager.ensureTranslations(ModuleEnum.LITURGY).catch(() => {});
+}
 
 /** A liturgia do dia da semana já montada no módulo (mesmo sem salvar). */
 const liturgyExtra = computed<LiturgyOptionExtra | null>(() => {
@@ -1076,19 +1133,52 @@ const liturgyExtra = computed<LiturgyOptionExtra | null>(() => {
   return {
     name: tm("alerts.import_day_name"),
     subtitle: label,
-    items,
+    entries: items,
   };
 });
 
 function openLiturgyPicker(): void {
   // As traduções do módulo Liturgia chegam com a primeira chave; adianta para
   // o diálogo não piscar chaves cruas. Falhar aqui não impede o seletor.
-  void ModuleManager.ensureTranslations(ModuleEnum.LITURGY).catch(() => {});
+  ensureLiturgyTranslations();
   liturgyLoadOpen.value = true;
 }
 
-function onLiturgyPicked(pick: LiturgyPick): void {
-  void importFromLibrary(pick);
+function onLiturgyPicked(pick: WorshipPick): void {
+  void loadPick(pick);
+}
+
+function onProgramBeforeDelete(item: WorshipLibraryItem): void {
+  if (item.kind === "program" && program.value.kind === "program" && program.value.id === item.id) {
+    forgetProgram(item.date);
+  }
+}
+
+function onProgramDeleted(id: string): void {
+  if (program.value.id !== id) return;
+  adoptDocument(
+    { ...program.value, id: "", kind: "program", name: "", color: DEFAULT_COLOR, binding: null },
+    { resetRuntime: false, dirty: true }
+  );
+}
+
+function openSaveProgram(): void {
+  ensureLiturgyTranslations();
+  void saveProgram();
+}
+
+function openManageProgramDialog(): void {
+  ensureLiturgyTranslations();
+  void openManageProgram();
+}
+
+function openExportProgram(): void {
+  ensureLiturgyTranslations();
+  void exportProgram();
+}
+
+async function startNewProgram(): Promise<void> {
+  if (await newProgram()) Telemetry.track("presentation_program_new", {});
 }
 
 // Todas as ações do ribbon contextual chegam aqui; as sem handler são ignoradas.
@@ -1100,8 +1190,11 @@ const RIBBON_HANDLERS: Record<string, () => void> = {
   new_item: openNewItem,
   duplicate: duplicateSelected,
   delete_item: () => confirmRemoveItem(selectedItemId.value),
-  import_liturgy: openLiturgyPicker,
-  save_program: saveAsLiturgy,
+  new_program: () => void startNewProgram(),
+  load_program: openLiturgyPicker,
+  save_program: openSaveProgram,
+  manage_program: openManageProgramDialog,
+  export_program: openExportProgram,
   start: () => void startOutputs(),
   stop: () => void stopOutputs(),
   clear: () => setCleared(true),

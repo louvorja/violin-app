@@ -1,7 +1,7 @@
 <template>
-  <LjDialog v-model="internalShow" :title="t('library.manage_title')" size="md">
-    <LjField layout="column" :label="t('library.manage_name')" :error="nameError">
-      <LjInput v-model="form.name" />
+  <LjDialog v-model="internalShow" :title="dialogTitle" size="md">
+    <LjField layout="column" :label="nameLabel" :error="nameError">
+      <LjInput v-model="form.name" autofocus @keyup.enter="doSave" />
     </LjField>
 
     <LjField layout="column" :label="t('inputs.color')">
@@ -25,11 +25,16 @@
 
     <LjDivider class="lmd-divider" />
 
-    <LjField layout="column" :label="t('library.manage_binding')" class="lmd-binding-field">
+    <LjField
+      layout="column"
+      :label="t('library.manage_binding')"
+      :error="bindingError"
+      class="lmd-binding-field"
+    >
       <LjSelect
         :model-value="bindingType"
         :items="bindingOptions"
-        @update:model-value="bindingType = String($event)"
+        @update:model-value="onBindingTypeChange(String($event))"
       />
     </LjField>
 
@@ -62,7 +67,8 @@
 </template>
 
 <script setup lang="ts">
-import { useLiturgyI18n } from "../i18n";
+import type { LiturgyBinding } from "@/types/WorshipDoc";
+import { useLiturgyI18n } from "@modules/liturgy/i18n";
 import { computed, reactive, ref, watch } from "vue";
 import {
   LjButton,
@@ -73,20 +79,35 @@ import {
   LjInput,
   LjPopover,
   LjSelect,
-} from "@/components/ui";
+} from "@components/ui";
 import { ICONS } from "@/config/Icons";
-import $alert, { escapeHtml } from "@/helpers/Alert";
-import $liturgy from "@/helpers/Liturgy";
-import { useLiturgyLibrary } from "../composables/useLiturgyLibrary";
-import { COLORS } from "../composables/useLiturgyItems";
+import { DEFAULT_COLOR } from "@modules/liturgy/item";
+import { COLORS } from "@modules/liturgy/composables/useLiturgyItems";
+import { useLiturgyLibrary, WEEKDAY_KEYS } from "@modules/liturgy/composables/useLiturgyLibrary";
+
+export interface WorshipMeta {
+  name: string;
+  color: string;
+  binding: LiturgyBinding | null;
+}
 
 const { t } = useLiturgyI18n();
 
 const emit = defineEmits<{
   (e: "update:modelValue", v: boolean): void;
-  (e: "managed"): void;
+  (e: "submit", meta: WorshipMeta): void;
 }>();
-const props = defineProps<{ modelValue: boolean }>();
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean;
+    title?: string;
+    nameLabel?: string;
+    /** Id do documento editado (para permitir manter o próprio nome). */
+    docId?: string | null;
+    initial?: Partial<WorshipMeta> | null;
+  }>(),
+  { title: "", nameLabel: "", docId: null, initial: null }
+);
 
 const library = useLiturgyLibrary();
 const internalShow = ref(props.modelValue);
@@ -98,10 +119,13 @@ watch(
 );
 watch(internalShow, (v) => emit("update:modelValue", v));
 
-const form = reactive({ name: "", color: "#00004F" });
+const dialogTitle = computed(() => props.title || t("library.manage_title"));
+const nameLabel = computed(() => props.nameLabel || t("library.manage_name"));
+const form = reactive({ name: "", color: DEFAULT_COLOR });
 const bindingType = ref("");
 const bindingValue = ref("");
 const nameError = ref("");
+const bindingError = ref("");
 
 const bindingOptions = computed(() => [
   { value: "", label: t("library.manage_binding_none") },
@@ -110,8 +134,6 @@ const bindingOptions = computed(() => [
   { value: "thirteenth_sabbath", label: t("library.manage_binding_13th") },
 ]);
 
-const WEEKDAY_KEYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-
 const dayOptions = computed(() =>
   WEEKDAY_KEYS.map((key, index) => ({
     title: t(`library.weekday_${key}`),
@@ -119,60 +141,66 @@ const dayOptions = computed(() =>
   }))
 );
 
-watch(internalShow, async (v) => {
-  if (!v) return;
-  nameError.value = "";
-  const currentId = $liturgy.getCurrentLiturgyId();
-  if (!currentId) {
-    $alert.info({ text: escapeHtml(t("library.no_liturgy_selected")), translate: false });
-    internalShow.value = false;
-    return;
-  }
-  const item = await library.get(currentId);
-  if (!item) {
-    $alert.info({ text: escapeHtml(t("library.no_liturgy_selected")), translate: false });
-    internalShow.value = false;
-    return;
-  }
-  form.name = item.name;
-  form.color = item.color;
-  if (item.binding) {
-    bindingType.value = item.binding.type;
-    bindingValue.value = item.binding.value;
-  } else {
-    bindingType.value = "";
-    bindingValue.value = "";
-  }
-});
+watch(
+  internalShow,
+  (v) => {
+    if (!v) return;
+    nameError.value = "";
+    bindingError.value = "";
+    form.name = props.initial?.name ?? "";
+    form.color = props.initial?.color || DEFAULT_COLOR;
+    const binding = props.initial?.binding ?? null;
+    bindingType.value = binding?.type ?? "";
+    bindingValue.value = binding?.value ?? "";
+  },
+  { immediate: true }
+);
+
+function onBindingTypeChange(value: string): void {
+  if (value === bindingType.value) return;
+  bindingType.value = value;
+  // Dia da semana, data e 13º sábado têm formatos diferentes: não reaproveita
+  // o valor do tipo anterior.
+  bindingValue.value = "";
+  bindingError.value = "";
+}
+
+function validBindingValue(type: string, value: string): boolean {
+  const trimmed = value.trim();
+  if (type === "day_of_week") return /^[0-6]$/.test(trimmed);
+  if (type === "date") return /^\d{4}-\d{2}-\d{2}$/.test(trimmed);
+  if (type === "thirteenth_sabbath") return true;
+  return false;
+}
+
+function binding(): LiturgyBinding | null {
+  if (!bindingType.value) return null;
+  if (!validBindingValue(bindingType.value, bindingValue.value)) return null;
+  return {
+    type: bindingType.value as LiturgyBinding["type"],
+    value: bindingValue.value.trim(),
+  };
+}
 
 async function doSave() {
   const n = form.name.trim();
   if (!n) return;
   nameError.value = "";
-  const currentId = $liturgy.getCurrentLiturgyId();
-  if (!currentId) return;
-  const [current, existing] = await Promise.all([library.get(currentId), library.getByName(n)]);
-  if (!current) return;
-  if (existing && existing.id !== currentId) {
+  bindingError.value = "";
+  if (bindingType.value && !binding()) {
+    bindingError.value = t(
+      bindingType.value === "date"
+        ? "library.manage_binding_date_required"
+        : "library.manage_binding_day_required"
+    );
+    return;
+  }
+  const existing = await library.getByNameAny(n);
+  if (existing && existing.id !== props.docId) {
     nameError.value = t("library.name_exists");
     return;
   }
-  const binding = bindingType.value
-    ? {
-        type: bindingType.value as "day_of_week" | "date" | "thirteenth_sabbath",
-        value: bindingValue.value,
-      }
-    : null;
-  const saved = await library.save({
-    id: currentId,
-    name: n,
-    color: form.color,
-    items: current.items ?? [],
-    binding,
-  });
-  $liturgy.setCurrentLiturgyId(saved.id);
-  internalShow.value = false;
-  emit("managed");
+  emit("submit", { name: n, color: form.color, binding: binding() });
 }
 </script>
 

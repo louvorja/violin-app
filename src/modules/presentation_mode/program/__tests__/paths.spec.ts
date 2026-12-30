@@ -1,7 +1,10 @@
+import type { LiturgyBlock } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
 import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { Program, ProgramBlock } from "@/types/Presentation";
+
 import { isUrl, programFilePaths } from "../paths";
+import { newItem } from "@/modules/liturgy/item";
 
 describe("programFilePaths", () => {
   it("junta os arquivos dos itens (blocos e soltos) e dos momentos, sem URLs nem repetidos", () => {
@@ -12,49 +15,24 @@ describe("programFilePaths", () => {
           id: "s",
           label: "Culto",
           items: [
-            {
-              id: "a",
-              kind: "file",
-              title: "A",
-              liturgyItem: { tipo: LiturgyItemTypeEnum.ARQUIVO, dir: "/igreja/a.mp4" },
-            },
-            {
-              id: "b",
-              kind: "online_video",
-              title: "B",
-              liturgyItem: { tipo: LiturgyItemTypeEnum.ARQUIVO, dir: "https://youtu.be/x" },
-            },
-            {
+            newItem(LiturgyItemTypeEnum.ARQUIVO, { id: "a", item: "A", dir: "/igreja/a.mp4" }),
+            newItem(LiturgyItemTypeEnum.ARQUIVO, { id: "b", item: "B", dir: "https://youtu.be/x" }),
+            newItem(LiturgyItemTypeEnum.MOMENTO, {
               id: "m",
-              kind: "moment",
-              title: "M",
+              item: "M",
               children: [
-                { id: "1", title: "1", path: "/igreja/a.mp4" },
-                { id: "2", title: "2", path: "/igreja/b.png" },
-                { id: "3", title: "anúncio" },
+                { id: "1", title: "1", kind: "image", path: "/igreja/a.mp4" },
+                { id: "2", title: "2", kind: "image", path: "/igreja/b.png" },
+                { id: "3", title: "anúncio", kind: "announcements" },
               ],
-            },
-            {
-              id: "c",
-              kind: "music",
-              title: "C",
-              liturgyItem: { tipo: LiturgyItemTypeEnum.MUSICA, dir: "/nao/conta.mp3" },
-            },
+            }),
+            newItem(LiturgyItemTypeEnum.MUSICA, { id: "c", item: "C", dir: "/nao/conta.mp3" }),
           ],
-        } as ProgramBlock,
-        {
-          id: "solto",
-          kind: "file",
-          title: "Solto",
-          liturgyItem: { tipo: LiturgyItemTypeEnum.ARQUIVO, dir: "/igreja/c.mp4" },
-        },
+        } as LiturgyBlock,
+        newItem(LiturgyItemTypeEnum.ARQUIVO, { id: "solto", item: "Solto", dir: "/igreja/c.mp4" }),
       ],
     } as unknown as Program;
-    expect(programFilePaths(program)).toEqual([
-      "/igreja/a.mp4",
-      "/igreja/b.png",
-      "/igreja/c.mp4",
-    ]);
+    expect(programFilePaths(program)).toEqual(["/igreja/a.mp4", "/igreja/b.png", "/igreja/c.mp4"]);
   });
 
   it("isUrl separa endereço de caminho do disco", () => {

@@ -34,7 +34,7 @@ completa e os limites testados estão em
 [`architecture-refactor-final-report.md`](architecture-refactor-final-report.md).
 
 O **Modo apresentação** (`src/modules/presentation_mode`) é a mesa de operação do
-culto: programa por data à esquerda (documento no `DocStore`), palco com prévia e
+culto: programa por data à esquerda (documento unificado em `liturgy.library`, com cópia opcional na pasta da igreja), palco com prévia e
 controles no centro, biblioteca embaixo (Arquivos, Mídia com o Online, Áudio,
 Músicas, Bíblia e Sobreposições) e as saídas à direita — liga/desliga por tela, miniaturas que
 refletem as telas reais, "Tirar do ar" e "Limpar tela" (`projection_clear`). Ele
@@ -52,7 +52,12 @@ gravação nunca passa por cima do que outro computador salvou depois da leitura
 Caminhos dentro da pasta viajam como `igreja:<relativo>`, porque o mesmo OneDrive
 mora em endereços diferentes no Mac e no Windows. Cópias em conflito do
 sincronizador e edições simultâneas viram uma escolha de versão para o operador.
-Sem a pasta, o programa continua no DocStore deste computador.
+Sem a pasta, o programa continua no armazenamento unificado deste computador.
+No Modo apresentação, carregar uma liturgia ou programa edita o próprio
+documento (mesmo UUID; sem cópia de trabalho): um programa novo é rascunho até
+o primeiro **Salvar programa**, que cria o `ProgramDoc` da data; os diálogos de
+carregar (liturgias e programas com ícone de tipo), metadados (nome/cor/vínculo)
+e exportação `.llja` são compartilhados com o módulo Liturgia.
 
 ---
 
@@ -503,7 +508,8 @@ louvorja/
 ├── custom_collections.songs / .collections   ← Coletâneas personalizadas
 ├── media_library.library                     ← Biblioteca de mídia
 ├── audio_library / image_library             ← bibliotecas legadas de mídia
-└── liturgy.library                           ← liturgias salvas
+├── liturgy.library                           ← documentos do culto: liturgias, dias, programas e modelos (kind)
+└── liturgy.library.v1                        ← backup da biblioteca anterior à migração
 ```
 
 Helper genérico para a tabela `settings`:
@@ -2577,8 +2583,9 @@ instrumental não se oferece **Playback** (`has_instrumental_music`).
 
 ### Executar item da liturgia sem abrir o módulo
 
-O `GET /api/liturgy` (sem `day`) devolve a lista de **hoje** e só cai no dia
-ativo se hoje estiver vazio. Já o `ACTIVE_DAY` — que o renderer usava para achar
+O `GET /api/liturgy` (sem `day`) devolve a lista de **hoje** (do `DayDoc` em
+`liturgy.library`, com fallback ao UserData antigo antes da migração) e só cai
+no dia ativo se hoje estiver vazio. Já o `ACTIVE_DAY` — que o renderer usava para achar
 o item — só é sincronizado para hoje quando o módulo de liturgia **abre** na
 sessão (`useLiturgyPersistence`), então antes disso ele apontava para o dia da
 última sessão e o `liturgy-execute` respondia 200 sem executar nada

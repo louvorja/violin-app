@@ -14,7 +14,7 @@ export function useLiturgyAutoLoad() {
         const currentId = $liturgy.getCurrentLiturgyId();
         if (currentId === item.id) return;
         const activeDay = $liturgy.getActiveDay();
-        $liturgy.set(item.items, activeDay);
+        $liturgy.set(item.entries, activeDay);
         $liturgy.setDayLiturgyId(activeDay, item.id);
         $liturgy.setCurrentLiturgyId(item.id);
         return;

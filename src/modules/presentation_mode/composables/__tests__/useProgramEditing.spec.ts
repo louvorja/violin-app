@@ -1,6 +1,9 @@
+import type { Program } from "@/types/Presentation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import type { Program } from "@/types/Presentation";
+
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { newItem } from "@/modules/liturgy/item";
 
 const store = new Map<string, Program>();
 vi.mock("@/helpers/DocStore", () => ({
@@ -67,7 +70,7 @@ describe("useProgramEditing — blocos", () => {
         kind: "block",
         id: "b1",
         label: "Culto",
-        items: [{ id: "i1", kind: "note", title: "Aviso", plannedMinutes: 1 }],
+        items: [newItem(LiturgyItemTypeEnum.ANOTACAO, { id: "i1", item: "Aviso", duration: 1 })],
       },
     ]);
     const editing = useProgramEditing({
@@ -80,7 +83,7 @@ describe("useProgramEditing — blocos", () => {
     expect(yesno).toHaveBeenCalledOnce();
     expect(editing.blockDialogOpen.value).toBe(false);
     expect(program.program.value.entries).toEqual([
-      { id: "i1", kind: "note", title: "Aviso", plannedMinutes: 1 },
+      expect.objectContaining({ id: "i1", tipo: LiturgyItemTypeEnum.ANOTACAO, item: "Aviso" }),
     ]);
   });
 });

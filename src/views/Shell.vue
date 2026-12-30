@@ -162,6 +162,7 @@ import { shouldAutoInstallCatalog } from "@/helpers/CatalogAutoInstall";
 const ChatDrawer = defineAsyncComponent(() => import("@/components/ChatDrawer.vue"));
 import { useChat } from "@/composables/useChat";
 import ScheduledStore from "@/helpers/ScheduledStore";
+import { flushWorshipDocs } from "@/helpers/WorshipDocs";
 
 const { locale, t } = useI18n();
 const { applyStoredTheme } = useAppTheme();
@@ -338,7 +339,19 @@ let beforeUnloadHandler: ((e: BeforeUnloadEvent) => void) | null = null;
  */
 function onPageHide() {
   void ScheduledStore.flush();
+  flushChurchDocs();
 }
+
+/** Documentos do culto (dias/notas) usam debounce: fecha o ciclo ao sair/ocultar. */
+function flushChurchDocs() {
+  void flushWorshipDocs().catch((error) => {
+    console.warn("[Shell] falha ao flush dos documentos do culto:", error);
+  });
+}
+
+const onVisibilityHidden = () => {
+  if (document.visibilityState === "hidden") flushChurchDocs();
+};
 
 /**
  * Só vale avisar antes de recarregar quando o reload destrói algo em curso:
@@ -849,8 +862,10 @@ onMounted(() => {
     window.addEventListener("beforeunload", beforeUnloadHandler);
   }
 
-  // pagehide: flush de itens agendados antes do unload (web + Electron).
+  // pagehide/beforeunload/ocultar: flush de itens agendados e documentos do culto.
   window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("beforeunload", onPageHide);
+  document.addEventListener("visibilitychange", onVisibilityHidden);
 
   $appdata.set(KEYS.SHELL.IS_MOBILE, platform.android || platform.ios);
   if (platform.electron) {
@@ -966,6 +981,8 @@ onBeforeUnmount(() => {
   }
   if (beforeUnloadHandler) window.removeEventListener("beforeunload", beforeUnloadHandler);
   window.removeEventListener("pagehide", onPageHide);
+  window.removeEventListener("beforeunload", onPageHide);
+  document.removeEventListener("visibilitychange", onVisibilityHidden);
   if (messageHandler) window.removeEventListener("message", messageHandler);
 
   if (_updaterUnsub) {

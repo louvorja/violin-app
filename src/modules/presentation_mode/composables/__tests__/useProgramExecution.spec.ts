@@ -1,11 +1,12 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import $userdata from "@/helpers/UserData";
 import { KEYS } from "@/constants/UserDataKeys";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { MusicActionEnum } from "@/enums/MusicActionEnum";
-import type { ProgramItem } from "@/types/Presentation";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import { newItem } from "@/modules/liturgy/item";
 import type {
   ItemExecutionAdapter,
@@ -47,20 +48,16 @@ vi.mock("@/modules/liturgy/composables/useItemExecution", () => ({
 
 const { useProgramExecution, playMusicInMode } = await import("../useProgramExecution");
 
-function music(fields: Partial<LiturgyItem> = {}): ProgramItem {
-  return {
+function music(fields: Partial<LiturgyItem> = {}): LiturgyItem {
+  return newItem(LiturgyItemTypeEnum.MUSICA, {
     id: "i1",
-    kind: "music",
-    title: "Grande Comandante",
-    plannedMinutes: 3,
-    liturgyItem: newItem(LiturgyItemTypeEnum.MUSICA, {
-      id: "s1",
-      id_music: 70,
-      musica: 70,
-      subtipo: "sung",
-      ...fields,
-    }),
-  };
+    item: "Grande Comandante",
+    duration: 3,
+    id_music: 70,
+    musica: 70,
+    subtipo: "sung",
+    ...fields,
+  });
 }
 
 /**
@@ -143,64 +140,50 @@ describe("useProgramExecution", () => {
   });
 
   it("item com sub-itens não executa", async () => {
-    const announcements: ProgramItem = {
+    const announcements: LiturgyItem = newItem(LiturgyItemTypeEnum.ANUNCIOS, {
       id: "n",
-      kind: "announcements",
-      title: "Anúncios",
-      plannedMinutes: 5,
+      item: "Anúncios",
+      duration: 5,
       children: [{ id: "c", title: "Aviso", kind: "image" }],
-    };
+    });
     expect(await useProgramExecution().execute(announcements)).toBe("skipped");
     expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("sub-item de anúncio usa a seleção/ordem dos filhos e começa pelo clicado", () => {
-    const announcements: ProgramItem = {
+    const announcements: LiturgyItem = newItem(LiturgyItemTypeEnum.ANUNCIOS, {
       id: "n",
-      kind: "announcements",
-      title: "Anúncios",
-      plannedMinutes: 5,
-      liturgyItem: newItem(LiturgyItemTypeEnum.ANUNCIOS, {
-        id: "l-n",
-        item: "Anúncios",
-        anuncios_ids: ["antigo"],
-      }),
+      item: "Anúncios",
+      duration: 5,
       children: [
-        { id: "c2", title: "B", kind: "image", ref: "an2" },
-        { id: "c1", title: "A", kind: "image", ref: "an1" },
+        { id: "c2", title: "B", kind: "announcements", ref: "an2" },
+        { id: "c1", title: "A", kind: "announcements", ref: "an1" },
       ],
-    };
+    });
     const execution = useProgramExecution();
     expect(execution.executeChild(announcements, "c1")).toBe(true);
     expect(executeAnnouncements).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "l-n",
-        tipo: LiturgyItemTypeEnum.ANUNCIOS,
-        anuncios_ids: ["an2", "an1"],
-      }),
+      expect.objectContaining({ id: "n", tipo: LiturgyItemTypeEnum.ANUNCIOS }),
       1
     );
+    const sent = executeAnnouncements.mock.calls[0][0] as LiturgyItem;
+    expect(sent.children?.map((c) => c.ref)).toEqual(["an2", "an1"]);
   });
 
   it("arquivo local chega ao despacho com overlay, cor e tipo de origem preservados", async () => {
-    const item: ProgramItem = {
+    const item: LiturgyItem = newItem(LiturgyItemTypeEnum.ARQUIVO, {
       id: "p-file",
-      kind: "image",
-      title: "Foto do culto",
-      plannedMinutes: 1,
-      liturgyItem: newItem(LiturgyItemTypeEnum.ARQUIVO, {
-        id: "l-file",
-        dir: "/culto/foto.jpg",
-        item: "Foto do culto",
-        cor: "#112233",
-        linked_overlay_id: "overlay-1",
-      }),
-    };
+      dir: "/culto/foto.jpg",
+      item: "Foto do culto",
+      duration: 1,
+      cor: "#112233",
+      linked_overlay_id: "overlay-1",
+    });
     expect(await useProgramExecution().execute(item)).toBe("projected");
     expect(ensureLocal).toHaveBeenCalledWith("/culto/foto.jpg", "Foto do culto");
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        id: "l-file",
+        id: "p-file",
         tipo: LiturgyItemTypeEnum.ARQUIVO,
         dir: "/culto/foto.jpg",
         cor: "#112233",
@@ -211,18 +194,13 @@ describe("useProgramExecution", () => {
   });
 
   it("PowerPoint local vira PDF mantendo o overlay vinculado", async () => {
-    const item: ProgramItem = {
+    const item: LiturgyItem = newItem(LiturgyItemTypeEnum.ARQUIVO, {
       id: "p-ppt",
-      kind: "presentation",
-      title: "Slides",
-      plannedMinutes: 5,
-      liturgyItem: newItem(LiturgyItemTypeEnum.ARQUIVO, {
-        id: "l-ppt",
-        dir: "/culto/slides.pptx",
-        item: "Slides",
-        linked_overlay_id: "overlay-2",
-      }),
-    };
+      dir: "/culto/slides.pptx",
+      item: "Slides",
+      duration: 5,
+      linked_overlay_id: "overlay-2",
+    });
     expect(await useProgramExecution().execute(item)).toBe("projected");
     expect(powerPointAsPdf).toHaveBeenCalledWith("/culto/slides.pptx", "Slides");
     expect(dispatch).toHaveBeenCalledWith(
@@ -236,16 +214,12 @@ describe("useProgramExecution", () => {
 
   it("download recusado aborta sem despachar o arquivo", async () => {
     ensureLocal.mockResolvedValueOnce(false);
-    const item: ProgramItem = {
+    const item: LiturgyItem = newItem(LiturgyItemTypeEnum.ARQUIVO, {
       id: "p-cloud",
-      kind: "video",
-      title: "Vídeo na nuvem",
-      plannedMinutes: 5,
-      liturgyItem: newItem(LiturgyItemTypeEnum.ARQUIVO, {
-        id: "l-cloud",
-        dir: "/OneDrive/video.mp4",
-      }),
-    };
+      dir: "/OneDrive/video.mp4",
+      item: "Vídeo na nuvem",
+      duration: 5,
+    });
     expect(await useProgramExecution().execute(item)).toBe("skipped");
     expect(dispatch).not.toHaveBeenCalled();
   });
@@ -253,19 +227,14 @@ describe("useProgramExecution", () => {
   it("design do Canva renova o link e mantém o overlay do item", async () => {
     const designUrl = vi.fn(async () => ({ ok: true, url: "https://canva.com/view/novo" }));
     (window as { louvorjaApi?: unknown }).louvorjaApi = { canva: { designUrl } };
-    const item: ProgramItem = {
+    const item: LiturgyItem = newItem(LiturgyItemTypeEnum.SITE, {
       id: "p-canva",
-      kind: "site",
-      title: "Arte do culto",
-      plannedMinutes: 5,
-      liturgyItem: newItem(LiturgyItemTypeEnum.SITE, {
-        id: "l-canva",
-        url: "https://canva.com/view/antigo",
-        item: "Arte do culto",
-        ref_id: "canva:design-1",
-        linked_overlay_id: "overlay-site",
-      }),
-    };
+      url: "https://canva.com/view/antigo",
+      item: "Arte do culto",
+      duration: 5,
+      ref_id: "canva:design-1",
+      linked_overlay_id: "overlay-site",
+    });
     expect(await useProgramExecution().execute(item)).toBe("projected");
     expect(designUrl).toHaveBeenCalledWith("design-1");
     expect(dispatch).toHaveBeenCalledWith(
@@ -287,13 +256,13 @@ describe("useProgramExecution", () => {
       verses: [16],
       version_id: 1,
     };
-    const item: ProgramItem = {
+    const item: LiturgyItem = newItem(LiturgyItemTypeEnum.BIBLIA, {
       id: "p-bible",
-      kind: "bible",
-      title: "Leitura",
-      plannedMinutes: 2,
+      item: "Leitura",
+      subitem: "João 3:16",
+      duration: 2,
       bible,
-    };
+    });
     expect(await useProgramExecution().execute(item)).toBe("projected");
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({

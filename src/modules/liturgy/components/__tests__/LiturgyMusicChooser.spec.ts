@@ -1,3 +1,4 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, type VueWrapper } from "@vue/test-utils";
 import { computed, nextTick, ref, toValue } from "vue";
@@ -5,7 +6,7 @@ import { TooltipProvider } from "reka-ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { mountUi } from "@/components/ui/__tests__/mountUi";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 
 const catalogo = [{ id_music: 7, name: "Castelo Forte", has_instrumental_music: true }];
 const personalizada = {

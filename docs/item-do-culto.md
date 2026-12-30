@@ -13,7 +13,8 @@ cópias paralelas, e o que continua sendo decisão de arquitetura.
 ## Ponto de partida
 
 O programa já carrega o item da liturgia inteiro em `ProgramItem.liturgyItem`
-e executa pelo `executeItem` da liturgia. (O campo já se chamou `source`;
+e executa pelo `executeItem` da liturgia. (Histórico: hoje o item é único e não
+existe mais o objeto aninhado; ver "Armazenamento unificado" abaixo.) (O campo já se chamou `source`;
 documentos antigos são migrados na leitura por `program/normalize.ts`.) A
 duplicação estava em volta disso:
 
@@ -30,11 +31,12 @@ duplicação estava em volta disso:
 
 ## Decisão
 
-**A liturgia é a fonte da verdade do item; o programa estende.** O
-`LiturgyItem` continua sendo o formato gravado — UserData por dia da semana,
-`liturgy.library` no DocStore e o `.ja` não mudam. O programa acrescenta o
-que é dele (`bible`, `children`, `folder`, `fill`, `subtitle`, `plannedMinutes`)
-sem uma segunda tabela de tipos, padrões, validação ou construtor de item.
+**A liturgia é a fonte da verdade do item; o programa estende.** O item é
+único (`LiturgyItem`): o programa acrescenta só campos opcionais
+(`subtitle`, `fill`, `children`) e tipos próprios (`momento`; pasta é
+`ARQUIVO` + `subtipo: "dir"`). O programa usa diretamente `LiturgyItem`,
+`LiturgyBlock` e `LiturgyEntry` (sem apelidos `Program*`); não existe mais a
+cópia aninhada em `liturgyItem`. O `.ja`/`.llja` continuam iguais.
 
 Três formas de interface foram comparadas:
 
@@ -64,9 +66,9 @@ KIND_ICONS              // tabela única de ícones (liturgia + programa)
 DEFAULT_COLOR           // #00004F, usado por liturgia e programa
 ```
 
-`LiturgyItemKind` fica em `src/types/Liturgy.ts`, e `ProgramItemKind` passa
-a ser `LiturgyItemKind | "moment" | "folder"`. `program/kinds.ts` só reexporta
-`KIND_ICONS` e mantém `FILE_KINDS`/`isFileKind`.
+`LiturgyItemKind` fica em `src/types/Liturgy.ts` e já inclui `moment`, `folder`
+e `utility`; o programa usa diretamente `LiturgyItemKind`.
+`program/kinds.ts` só reexporta `KIND_ICONS` e mantém `FILE_KINDS`/`isFileKind`.
 
 ### Ajustes de paridade entre os dois
 
@@ -79,13 +81,14 @@ a ser `LiturgyItemKind | "moment" | "folder"`. `program/kinds.ts` só reexporta
   importação segue `anuncios_ids` (e sincroniza a lista), reordenar/remover
   filhos no programa atualiza `anuncios_ids`, e `executeAnnouncements` respeita
   a ordem do array. O sub-item clicado define o índice inicial.
-- **Agenda.** `ProgramBlock` e `ProgramItem` aceitam `time`/`time_mode`
+- **Agenda.** `LiturgyBlock` e `LiturgyItem` aceitam `time`/`time_mode`
   opcionais, equivalentes às âncoras do bloco/item da liturgia. O primeiro
   horário manual vindo da liturgia vira o `plannedStart` do programa; os
   demais ficam como âncora do bloco/item. O relógio do programa respeita as
-  âncoras (inclusive a previsão de término), e salvar o programa como liturgia
-  devolve o horário do bloco e a âncora manual do item. A agenda e o `checked`
-  da liturgia não são copiados para dentro do `liturgyItem` do programa.
+  âncoras (inclusive a previsão de término), e converter o programa para
+  liturgia (Salvar/Exportar) devolve o horário do bloco e a âncora manual do
+  item. A agenda e o `checked` da liturgia não são copiados para dentro do
+  `liturgyItem` do programa.
 - **Escolher depois = pendência.** Música da liturgia com `escolha` (ou sem
   `id_music`) não tem conteúdo: vira `fill` na importação, conta como pendência
   no programa e o modelo de culto a guarda vazia para a próxima semana.
@@ -93,9 +96,10 @@ a ser `LiturgyItemKind | "moment" | "folder"`. `program/kinds.ts` só reexporta
   pulados, previsão) e não é gravado no documento; `checked` é a marcação por
   dia do módulo Liturgia. São coisas diferentes de propósito: importar descarta
   o `checked` da liturgia e exportar não grava `doneIds`.
-- **Salvar programa como liturgia.** Momento vira seus arquivos (e anúncios
-  referenciados) como itens executáveis; pasta vira `ARQUIVO` com `subtipo:
-  "dir"`; pendência vazia vira anotação; os demais tipos saem com o
+- **Programa ↔ liturgia.** Converter o programa para liturgia (Salvar sobre
+  uma `LiturgyDoc` ou Exportar `.llja`) faz momento virar seus arquivos (e
+  anúncios referenciados) como itens executáveis; pasta vira `ARQUIVO` com
+  `subtipo: "dir"`; pendência vazia vira anotação; os demais tipos saem com o
   `liturgyItem` preservado.
 
 ## Etapa 2 — a execução
@@ -134,7 +138,7 @@ foi projetado, pulado ou falhou.
 ## Etapa 3 — blocos unificados e diálogo compartilhado
 
 - **Um array misto, a ordem é a verdade.** Em liturgia e programa o documento
-  guarda `entries: Array<CultoBloco<T> | T>` (`src/types/Worship.ts`): blocos são
+  guarda `entries: Array<CultoBloco<T> | T>` (`../src/types/WorshipBlock.ts`): blocos são
   objetos próprios (`kind: "block"`, `label`, `time`/`time_mode`, `cor` e
   `items`) e itens soltos ficam diretamente no array. A liturgia deixou de ter
   `BLOCO` como tipo de item; os dois módulos aceitam item sem bloco.
@@ -157,10 +161,10 @@ foi projetado, pulado ou falhou.
   “escolher na hora do culto” nos dois. Campos próprios do programa
   (`subtitle`, `fill`, filhos de momento, pasta) entram pelo slot
   `#program-fields` do mesmo diálogo.
-- **Bloco editado pelo mesmo diálogo**: `WorshipBlockDialog.vue` cuida de
+- **Bloco editado pelo mesmo diálogo**: `LiturgyBlockDialog` cuida de
   nome, horário e cor nos dois módulos, substituindo o antigo formulário de
   item `BLOCO` e o diálogo de sessão do programa. No modelo, UI e textos o
-  programa fala em **bloco** (`ProgramBlock`, `blockStarts`, `blockDialogOpen`…);
+  programa fala em **bloco** (`LiturgyBlock`, `blockStarts`, `blockDialogOpen`…);
   os documentos antigos com `sessions` continuam legíveis na leitura.
 - **Vídeo on-line no programa**: o wrapper do diálogo carrega a mesma lista de
   Meus Vídeos Online + coletânea usada pela liturgia, então o seletor de vídeo
@@ -174,8 +178,8 @@ foi projetado, pulado ou falhou.
   programa (`ProgramItemDialog.vue` + `program/itemForm.ts`) usam o mesmo
   `setFormField`, `onTypeChange`, `onMusicChange`, `onScheduledCategoryChange`,
   `setMusicChoice`, `resetForm`, `validate` e `buildItem`. O programa só
-  mapeia os campos próprios (`moment`, `folder`, `subtitle`, `fill`, `children`,
-  pasta) e guarda o resultado em `ProgramItem.liturgyItem`. O catálogo de
+  mapeia os campos próprios (`moment`, `folder`, `subtitle`, `fill`, `children`)
+  no mesmo item unificado. O catálogo de
   músicas (catálogo + personalizadas) também é carregado pelo mesmo
   `loadWorshipMusics` (`src/modules/liturgy/musics.ts`).
 - **Validação única e mais rigorosa na liturgia.** Antes o programa tinha
@@ -201,8 +205,8 @@ foi projetado, pulado ou falhou.
 - **Uma tabela de ícones.** `KIND_ICONS` em `item.ts` é a única tabela;
   `iconForItem` (liturgia, painel lateral e controle remoto) e o programa
   (`program/kinds.ts`) leem dela. `CREATABLE_KINDS`, obsoleto, foi removido.
-- **Cor do bloco no programa.** `WorshipBlockDialog.vue` oferece a cor também
-  no programa; `useProgramEditing.onSaveBlock` grava `cor` no `ProgramBlock`.
+- **Cor do bloco no programa.** `LiturgyBlockDialog` oferece a cor também
+  no programa; `useProgramEditing.onSaveBlock` grava `cor` no `LiturgyBlock`.
   `ProgramPanel.vue` aplica a cor em tom claro como a liturgia: cabeçalho com
   `color-mix` 10% sobre a superfície, bordas 22% e itens do bloco com 7% de
   fundo (com ajuste para o tema escuro). A importação/roundtrip já preservava
@@ -217,17 +221,80 @@ foi projetado, pulado ou falhou.
   a versão já reconciliada entre os dois eventos do mesmo arraste. O painel
   do programa segue o mesmo desenho (`program/reorder.ts`).
 
+## Armazenamento unificado
+
+Liturgias salvas, dias da semana, programas e modelos moram na mesma coleção
+`liturgy.library` do DocStore (`src/helpers/WorshipDocs.ts`), discriminados por
+`kind` e com `entries` no mesmo array misto de blocos e itens:
+
+| Documento | `id` na tabela | Campos próprios |
+| --------- | -------------- | --------------- |
+| `LiturgyDoc` | UUID | `kind: "liturgy"` + base (`name`, `color`, `binding`, `entries`) |
+| `DayDoc` | `day:0`…`day:6` | `weekday`, `linkedLiturgyId`, `notes` |
+| `ProgramDoc` | UUID (`newWorshipDocId()`, como a liturgia) | `kind: "program"` + base + `date`, `plannedStart` |
+| `ModelDoc` | `model:<slug>` | `slug`, `name`, `plannedStart` |
+
+`LiturgyDoc` e `ProgramDoc` compartilham o mesmo envelope (`LiturgyDocBase`:
+`id`, `name`, `color`, `binding`, `entries`, `createdAt`, `updatedAt`) e o mesmo
+normalizador; o programa só acrescenta `date` e `plannedStart`. O documento
+carregado no Modo apresentação é editado diretamente (mesmo UUID), sem cópia de
+trabalho: carregar uma liturgia mantém `kind: "liturgy"` e salvar sobrescreve a
+mesma `LiturgyDoc`; carregar um programa usa o próprio `ProgramDoc`; um
+programa novo sem documento é rascunho com `id` vazio até o primeiro Salvar
+(modal de nome, cor e vínculo), que cria o `ProgramDoc` da data. A pasta da
+igreja leva `name`/`color`/`binding` como campos extras ignorados por versões
+antigas.
+
+- O dia da semana saiu do UserData; só `active_day` e `current_liturgy_id`
+  continuam lá. `checked` e `blocoId` só existem em `DayDoc` (são removidos ao
+  salvar biblioteca, programa ou modelo).
+- A leitura injeta o cache reativo antes do mount; escritas usam fila
+  serializada com debounce, objetos planos (nunca Proxy reativo) e
+  `flushWorshipDocs()` no `pagehide`/`beforeunload`/`visibilitychange`.
+- O `GET /api/liturgy` do controle remoto lê os `DayDoc`s da coleção unificada
+  (com fallback ao UserData antigo antes da migração). Mudanças são propagadas
+  entre janelas por `Broadcast` e o cache é recarregado sem apagar edições
+  locais pendentes.
+- A migração é única, idempotente e atômica (marcador `__meta__`, `schema: 4`,
+  gravado no mesmo `putMany` dos documentos): aceita `liturgy.library.items`,
+  os dias/vínculos/notas antigos do UserData e as coleções
+  `presentation_mode.programs`/`presentation_mode.models`. A biblioteca antiga
+  é copiada para `liturgy.library.v1` (tabela declarada em `DB_TABLE`, inclusive
+  no IndexedDB web); falha de leitura/escrita não marca a migração como feita.
+- A pasta da igreja não muda de formato: `programas/AAAA-MM-DD.json` e
+  `modelos/<slug>.json` continuam `version: 1` com `ProgramItem` antigo; a
+  conversão fica na fronteira (`program/legacyFile.ts`). Liturgias e dias não
+  vão para a pasta nesta etapa.
+- A liturgia e o programa usam o item único `LiturgyItem`; `types/Presentation.ts`
+  guarda só o tipo composto `Program` do documento atual. `normalizeWorshipItem`
+  achata o formato antigo (`liturgyItem`/`source`, `title`, `plannedMinutes`,
+  `folder`, `notes`) na leitura e `legacyFile.ts` reconstrói o formato antigo ao
+  gravar na pasta.
+
+### Carregar, salvar, gerenciar e exportar (compartilhado entre os módulos)
+
+A UI da biblioteca é uma só, parametrizada pelo módulo hospedeiro:
+
+- `../src/components/liturgy/LiturgyLoadDialog.vue` lista liturgias **e** programas com
+  ícone/tipo em cada item (e a opção extra da liturgia do dia); emite um
+  `WorshipPick` com `kind`, `date`, `plannedStart` e `entries`. No módulo
+  Liturgia, escolher um programa converte com `programToLiturgy` para o dia
+  ativo como rascunho; no Modo apresentação, escolher liturgia/programa adota o
+  documento escolhido.
+- `../src/components/liturgy/LiturgyMetaDialog.vue` é o mesmo formulário de nome, cor e
+  vínculo para o primeiro Salvar e para Gerenciar (liturgia ou programa); a
+  checagem de nome repetido considera os dois tipos (`getByNameAny`).
+- `../src/components/liturgy/LiturgyExportDialog.vue` + `useWorshipExportFlow` reutilizam
+  o `.llja` de `useLiturgyExport`; exportar programa converte as entradas com
+  `programToLiturgy` e usa nome/cor do documento atual.
+- O Modo apresentação expõe **Carregar programa**, **Salvar programa**,
+  **Gerenciar programa** e **Exportar programa** na ribbon e no menu do painel
+  em tela cheia.
+
 ## Para decidir junto (fase 2)
 
-1. **Um módulo só.** Liturgia e programa como um módulo profundo: o bloco e os
-   extras do programa viram campos opcionais do item. As etapas 1 a 4 já
-   recebem `LiturgyItem`, então nenhum chamador delas muda.
-2. **Agenda.** Âncoras HH:MM da liturgia e minutos com previsão de atraso do
-   programa são modelos diferentes. Unificar antes do item 1 daria um módulo
-   raso.
-3. **Armazenamento e a pasta da igreja.** O programa grava no DocStore e,
-   com uma pasta da igreja escolhida (uma pasta sincronizada pela nuvem, como o
-   OneDrive), também lá, conferindo se outro computador alterou o arquivo. Para
-   a liturgia ganhar o mesmo, a lista do dia precisa sair das preferências
-   (UserData) para um documento próprio — uma migração de dados, que não volta
-   atrás. O modo nativo continua o padrão; a pasta seria opcional.
+1. **Agenda.** Âncoras HH:MM da liturgia e minutos com previsão de atraso do
+   programa são modelos diferentes. Unificar antes de um módulo só daria um
+   módulo raso.
+2. **Pasta da igreja para liturgias/dias.** Hoje a pasta continua só com
+   programas e modelos; estender para liturgias é decisão futura.

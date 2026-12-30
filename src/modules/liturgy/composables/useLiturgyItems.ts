@@ -1,3 +1,5 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem, LiturgyMusicItem, ScheduledCategory } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { useLiturgyI18n, chaveLiturgia } from "../i18n";
 import { requestLiturgyImport } from "../openRequests";
 import { agendaEntriesParaPersistir, lerHorario, prepararAgendaEntries } from "../agenda";
@@ -9,7 +11,7 @@ import {
   removeLiturgyItem,
   updateLiturgyItem,
 } from "../entries";
-import { isCultoBloco } from "@/types/Worship";
+
 import { useLiturgyExecution } from "./useLiturgyExecution";
 import { useWorshipItemForm } from "./useWorshipItemForm";
 import { loadWorshipMusics } from "../musics";
@@ -28,13 +30,7 @@ import { readAllSlots as readAllOverlaySlots } from "@/helpers/Overlay";
 import type { OverlaySlot } from "@/types/Overlay";
 import { useBroadcastListener } from "@/composables/useBroadcastListener";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
-import type {
-  LiturgyBlock,
-  LiturgyEntry,
-  LiturgyItem,
-  ScheduledCategory,
-  LiturgyMusicItem,
-} from "@/types/Liturgy";
+
 import { localPathOf } from "@/helpers/FilePath";
 import { useMusicCatalog } from "@/composables/useMusicCatalog";
 import { musicTitle } from "@root/config/musicCatalog.mjs";
@@ -152,7 +148,7 @@ export function useLiturgyItems(
   });
 
   const blocks = computed(
-    (): LiturgyBlock[] => entries.value.filter(isCultoBloco) as LiturgyBlock[]
+    (): LiturgyBlock[] => entries.value.filter(isWorshipBlock) as LiturgyBlock[]
   );
 
   const totalDuration = computed(() =>
@@ -229,7 +225,7 @@ export function useLiturgyItems(
     const target =
       id !== null
         ? (rawEntries.find(
-            (entry): entry is LiturgyBlock => isCultoBloco(entry) && entry.id === id
+            (entry): entry is LiturgyBlock => isWorshipBlock(entry) && entry.id === id
           ) ?? null)
         : null;
     editingBlockId.value = target?.id ?? null;
@@ -248,7 +244,7 @@ export function useLiturgyItems(
     const nextEntries = [...$liturgy.entries(activeDay.value)];
     if (editingBlockId.value) {
       const idx = nextEntries.findIndex(
-        (entry) => isCultoBloco(entry) && entry.id === editingBlockId.value
+        (entry) => isWorshipBlock(entry) && entry.id === editingBlockId.value
       );
       if (idx >= 0) {
         const current = nextEntries[idx] as LiturgyBlock;
@@ -279,7 +275,7 @@ export function useLiturgyItems(
     $alert.yesno({ text: chaveLiturgia("dialog.remove_block_confirm") }, (btn?: string) => {
       if (btn !== "yes") return;
       const nextEntries = [...$liturgy.entries(activeDay.value)];
-      const idx = nextEntries.findIndex((entry) => isCultoBloco(entry) && entry.id === blockId);
+      const idx = nextEntries.findIndex((entry) => isWorshipBlock(entry) && entry.id === blockId);
       if (idx >= 0) {
         // Os itens do bloco não somem junto: viram soltos no mesmo ponto do array.
         nextEntries.splice(idx, 1, ...block.items);
@@ -397,12 +393,12 @@ export function useLiturgyItems(
     const initial = item ? { ...DEFAULT_FORM(), ...item } : null;
     const owner = item
       ? entries.value.find(
-          (entry) => isCultoBloco(entry) && entry.items.some((child) => child.id === item.id)
+          (entry) => isWorshipBlock(entry) && entry.items.some((child) => child.id === item.id)
         )
       : null;
     const original = item ? $liturgy.get(item.id, activeDay.value) : null;
     resetForm(initial, {
-      blockId: owner && isCultoBloco(owner) ? owner.id : "",
+      blockId: owner && isWorshipBlock(owner) ? owner.id : "",
       isNew: index < 0,
       original: original ?? null,
     });
@@ -418,7 +414,7 @@ export function useLiturgyItems(
 
   function appendToBlock(entries: LiturgyEntry[], blockId: string, item: LiturgyItem): void {
     const block = entries.find(
-      (entry): entry is LiturgyBlock => isCultoBloco(entry) && entry.id === blockId
+      (entry): entry is LiturgyBlock => isWorshipBlock(entry) && entry.id === blockId
     );
     if (block) block.items.push(item);
     else entries.push(item);
@@ -470,7 +466,7 @@ export function useLiturgyItems(
     if (isEditing) {
       for (let i = 0; i < next.length; i++) {
         const entry = next[i];
-        if (isCultoBloco<LiturgyItem>(entry)) {
+        if (isWorshipBlock<LiturgyItem>(entry)) {
           const itemIndex = entry.items.findIndex((item) => item.id === itemId);
           if (itemIndex >= 0) {
             origBlockId = entry.id;
@@ -535,7 +531,7 @@ export function useLiturgyItems(
     let next = normalizeLiturgyEntries($liturgy.entries(activeDay.value));
     let placed = false;
     next = next.map((entry) => {
-      if (!isCultoBloco<LiturgyItem>(entry)) return entry;
+      if (!isWorshipBlock<LiturgyItem>(entry)) return entry;
       const idx = entry.items.findIndex((child) => child.id === item.id);
       if (idx < 0) return entry;
       placed = true;
@@ -544,7 +540,7 @@ export function useLiturgyItems(
       return { ...entry, items };
     });
     if (!placed) {
-      const idx = next.findIndex((entry) => !isCultoBloco(entry) && entry.id === item.id);
+      const idx = next.findIndex((entry) => !isWorshipBlock(entry) && entry.id === item.id);
       if (idx >= 0) next.splice(idx + 1, 0, clone);
       else next.push(clone);
     }

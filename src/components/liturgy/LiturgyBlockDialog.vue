@@ -14,7 +14,7 @@
         <LjInput v-model="timeValue" type="time" data-testid="worship-block-time" />
       </LjField>
       <LjField v-if="showColor" :label="colorLabel">
-        <WorshipColorInput
+        <LiturgyColorInput
           :model-value="colorValue"
           :colors="colors"
           :label="colorLabel"
@@ -49,10 +49,10 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { LjButton, LjDialog, LjField, LjInput } from "@/components/ui";
+import { LjButton, LjDialog, LjField, LjInput } from "@components/ui";
 import { ICONS } from "@/config/Icons";
-import { DEFAULT_COLOR } from "@/modules/liturgy/item";
-import WorshipColorInput from "./WorshipColorInput.vue";
+import { DEFAULT_COLOR } from "@modules/liturgy/item";
+import LiturgyColorInput from "./LiturgyColorInput.vue";
 
 export interface WorshipBlockDraft {
   label: string;

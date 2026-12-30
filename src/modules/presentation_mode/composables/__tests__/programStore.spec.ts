@@ -1,5 +1,9 @@
+import type { LiturgyBlock, LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Program, ProgramBlock } from "@/types/Presentation";
+
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { newItem } from "@/modules/liturgy/item";
 
 const ROOT = "/Users/operador/OneDrive/Igreja";
 
@@ -58,6 +62,7 @@ vi.mock("@/helpers/Platform", () => ({
 }));
 vi.mock("@/helpers/DocStore", () => ({
   default: {
+    getAll: async () => [...m.docs.values()],
     get: async (_t: string, id: string) => m.docs.get(id),
     put: async (_t: string, v: { id: string }) =>
       void m.docs.set(v.id, JSON.parse(JSON.stringify(v))),
@@ -80,10 +85,53 @@ import {
   peekProgram,
   resolveConflict,
   saveProgram,
+  saveProgramNow,
   sync,
 } from "../programStore";
 
 const program = (title: string): Program => ({
+  id: "11111111-1111-4111-8111-111111111111",
+  kind: "program",
+  name: "Programa 2026-10-10",
+  color: "#00004F",
+  binding: null,
+  date: "2026-10-10",
+  plannedStart: "08:55",
+  entries: [
+    {
+      kind: "block",
+      id: "s",
+      label: "Culto",
+      items: [
+        newItem(LiturgyItemTypeEnum.ARQUIVO, {
+          id: "a",
+          subtipo: "dir",
+          item: title,
+          duration: 6,
+          dir: `${ROOT}/Sábado/Anúncios`,
+        }),
+      ],
+    },
+  ],
+  createdAt: "",
+  updatedAt: "",
+});
+const firstBlock = (p: { entries?: unknown[] } | null | undefined): LiturgyBlock | undefined =>
+  p?.entries?.[0] as LiturgyBlock | undefined;
+const titleOf = (p: { entries?: unknown[] } | null | undefined) => {
+  const it = firstBlock(p)?.items[0] as { item?: string; title?: string } | undefined;
+  return it?.item ?? it?.title;
+};
+const folderOf = (p: { entries?: unknown[] } | null | undefined) => {
+  const it = firstBlock(p)?.items[0] as { dir?: string; folder?: string } | undefined;
+  return it?.dir ?? it?.folder;
+};
+const onDisk = () =>
+  m.files.get("program/2026-10-10")?.doc as
+    | { savedBy: string; program: { entries?: unknown[] } }
+    | undefined;
+/** Arquivo no formato `version: 1` antigo (LiturgyItem com `title`/`folder`). */
+const legacyFileProgram = (title: string, folder = `${ROOT}/Sábado/Anúncios`) => ({
   id: "2026-10-10",
   date: "2026-10-10",
   plannedStart: "08:55",
@@ -93,19 +141,19 @@ const program = (title: string): Program => ({
       id: "s",
       label: "Culto",
       items: [
-        { id: "a", kind: "folder", title, plannedMinutes: 6, folder: `${ROOT}/Sábado/Anúncios` },
+        {
+          id: "a",
+          kind: "folder",
+          title,
+          plannedMinutes: 6,
+          folder,
+        },
       ],
     },
   ],
   createdAt: "",
   updatedAt: "",
 });
-const firstBlock = (p: Program | null | undefined): ProgramBlock | undefined =>
-  p?.entries[0] as ProgramBlock | undefined;
-const titleOf = (p: Program | null | undefined) => firstBlock(p)?.items[0]?.title;
-const folderOf = (p: Program | null | undefined) => firstBlock(p)?.items[0]?.folder;
-const onDisk = () =>
-  m.files.get("program/2026-10-10")?.doc as { savedBy: string; program: Program } | undefined;
 /** Outro computador grava o arquivo. */
 const otherSaves = (title: string) =>
   m.files.set("program/2026-10-10", {
@@ -113,25 +161,7 @@ const otherSaves = (title: string) =>
       version: 1,
       savedBy: "PC da igreja",
       savedAt: "2026-10-10T08:00:00Z",
-      program: {
-        ...program(title),
-        entries: [
-          {
-            kind: "block",
-            id: "s",
-            label: "Culto",
-            items: [
-              {
-                id: "a",
-                kind: "folder",
-                title,
-                plannedMinutes: 6,
-                folder: "igreja:Sábado/Anúncios",
-              },
-            ],
-          },
-        ],
-      },
+      program: legacyFileProgram(title, "igreja:Sábado/Anúncios"),
     },
     mtime: ++m.clock,
   });
@@ -150,7 +180,7 @@ describe("programStore", () => {
     m.root = "";
     m.setRoot("");
     m.docs.set("2026-10-10", program("Local"));
-    expect(titleOf((await loadProgram("2026-10-10")))).toBe("Local");
+    expect(titleOf(await loadProgram("2026-10-10"))).toBe("Local");
     expect(sync.state).toBe("local");
     saveProgram(program("Outro"));
     await flushProgram();
@@ -233,7 +263,7 @@ describe("programStore", () => {
         version: 1,
         savedBy: "PC da igreja",
         savedAt: "2026-10-11T08:00:00Z",
-        program: { ...program("amanhã"), id: "2026-10-11", date: "2026-10-11" },
+        program: { ...legacyFileProgram("amanhã"), id: "2026-10-11", date: "2026-10-11" },
       },
       mtime: ++m.clock,
     });
@@ -247,13 +277,66 @@ describe("programStore", () => {
     expect(titleOf(onDisk()?.program)).toBe("continua no dia 10");
   });
 
+  it("saveProgramNow grava local e pasta na hora, preservando os metadados do documento", async () => {
+    otherSaves("v1");
+    await loadProgram("2026-10-10");
+    const next = {
+      ...program("v2"),
+      name: "Culto de sábado",
+      color: "#123456",
+      binding: { type: "date" as const, value: "2026-10-10" },
+    };
+    expect(await saveProgramNow(next)).toBe("saved");
+    expect(titleOf(onDisk()?.program)).toBe("v2");
+    expect(onDisk()?.program).toMatchObject({
+      name: "Culto de sábado",
+      color: "#123456",
+      binding: { type: "date", value: "2026-10-10" },
+    });
+    expect(
+      [...m.docs.values()].some(
+        (doc) =>
+          (doc as { date?: string }).date === "2026-10-10" &&
+          (doc as { name?: string }).name === "Culto de sábado"
+      )
+    ).toBe(true);
+  });
+
+  it("saveProgramNow devolve conflito sem sobrescrever outro computador", async () => {
+    otherSaves("v1");
+    await loadProgram("2026-10-10");
+    otherSaves("da igreja");
+    expect(await saveProgramNow(program("daqui"))).toBe("conflict");
+    expect(titleOf(onDisk()?.program)).toBe("da igreja");
+    expect(hasPendingConflict()).toBe(true);
+  });
+
+  it("saveProgramNow em data divergente não sobrescreve arquivo que já existe na pasta", async () => {
+    await loadProgram("2026-10-10");
+    m.files.set("program/2026-10-11", {
+      doc: {
+        version: 1,
+        savedBy: "PC da igreja",
+        savedAt: "2026-10-11T08:00:00Z",
+        program: { ...legacyFileProgram("na pasta"), id: "2026-10-11", date: "2026-10-11" },
+      },
+      mtime: 555,
+    });
+    const otherDate = { ...program("local 11"), date: "2026-10-11" };
+    expect(await saveProgramNow(otherDate)).toBe("conflict");
+    const onOtherDate = m.files.get("program/2026-10-11")?.doc as {
+      program: { entries?: unknown[] };
+    };
+    expect(titleOf(onOtherDate.program)).toBe("na pasta");
+  });
+
   it("cópias em conflito do OneDrive: escolher uma delas a torna o arquivo", async () => {
     otherSaves("principal");
     m.copies.set("program/2026-10-10-PC.json", {
       version: 1,
       savedBy: "PC",
       savedAt: "x",
-      program: program("cópia"),
+      program: legacyFileProgram("cópia"),
     });
     await loadProgram("2026-10-10");
     expect(sync.state).toBe("conflict");

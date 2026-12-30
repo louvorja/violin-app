@@ -1,55 +1,62 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+import type { ModelDoc } from "@/types/WorshipDoc";
+
 import { ref } from "vue";
 import $docs from "@/helpers/DocStore";
 import Telemetry from "@/helpers/Telemetry";
 import { DB_TABLE } from "@/constants/DbTables";
-import type { ProgramModel } from "@/types/Presentation";
+
+import {
+  isWorshipDocsReady,
+  modelDocs,
+  normalizeModelDoc,
+  saveWorshipDocNow,
+} from "@/helpers/WorshipDocs";
 import { fromPortable, mapPaths, toPortable } from "../program/portable";
-import { normalizeProgram } from "../program/normalize";
+import { toLegacyModel } from "../program/legacyFile";
 import { churchFiles, useChurchFolder } from "./useChurchFolder";
 
 /**
  * Modelos de culto (Sábado…). Com pasta da igreja, ficam em
- * `LouvorJA/modelos/` e valem para todo computador; sem ela, no DocStore deste.
+ * `LouvorJA/modelos/` e valem para todo computador; sem ela, no cache
+ * unificado deste (`liturgy.library`, `kind: "model"`).
  * Um modelo que só este computador tinha sobe para a pasta na primeira leitura.
+ * O arquivo da pasta continua no formato `version: 1` (LiturgyItem antigo).
  */
 
-const TABLE = DB_TABLE.PRESENTATION_MODELS;
-const models = ref<ProgramModel[]>([]);
+const TABLE = DB_TABLE.LITURGY_LIBRARY;
+const models = ref<ModelDoc[]>([]);
 
 const rootOf = () => useChurchFolder().root.value;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-function valid(doc: unknown): doc is ProgramModel {
-  const m = doc as ProgramModel | null;
-  return (
-    !!m &&
-    typeof m.id === "string" &&
-    typeof m.name === "string" &&
-    (Array.isArray(m.entries) || Array.isArray((m as unknown as { sessions?: unknown }).sessions))
-  );
+const byName = (a: ModelDoc, b: ModelDoc) => a.name.localeCompare(b.name);
+
+async function localModels(): Promise<ModelDoc[]> {
+  if (isWorshipDocsReady()) return modelDocs().map((m) => clone(m));
+  const raw = (await $docs.getAll<Record<string, unknown>>(TABLE).catch(() => [])) ?? [];
+  return raw.map((item) => normalizeModelDoc(item)).filter((m): m is ModelDoc => m !== null);
 }
 
-const byName = (a: ProgramModel, b: ProgramModel) => a.name.localeCompare(b.name);
-
-async function load(): Promise<ProgramModel[]> {
-  const local = ((await $docs.getAll<ProgramModel>(TABLE).catch(() => [])) ?? [])
-    .filter(valid)
-    .map(normalizeProgram);
+async function load(): Promise<ModelDoc[]> {
+  const local = (await localModels()).sort(byName);
   const root = rootOf();
   if (!root) {
-    models.value = local.sort(byName);
+    models.value = local;
     return models.value;
   }
   const listed = await churchFiles.list("model");
   if (!listed.ok) {
-    models.value = local.sort(byName);
+    models.value = local;
     return models.value;
   }
-  const shared: ProgramModel[] = [];
+  const shared: ModelDoc[] = [];
   for (const name of listed.names) {
-    const res = await churchFiles.read<ProgramModel>("model", name);
-    if (res.ok && valid(res.doc))
-      shared.push(mapPaths(normalizeProgram(res.doc), (p) => fromPortable(p, root)));
+    const res = await churchFiles.read<Record<string, unknown>>("model", name);
+    if (!res.ok || !res.doc) continue;
+    const doc = normalizeModelDoc(res.doc);
+    if (!doc) continue;
+    shared.push(mapPaths(doc, (p) => fromPortable(p, root)));
   }
   for (const m of local.filter((l) => !shared.some((s) => s.id === l.id))) {
     await save(m, false);
@@ -59,15 +66,15 @@ async function load(): Promise<ProgramModel[]> {
   return models.value;
 }
 
-async function save(model: ProgramModel, reload = true): Promise<boolean> {
+async function save(model: ModelDoc, reload = true): Promise<boolean> {
   const root = rootOf();
   try {
-    await $docs.put(TABLE, clone(model));
+    await saveWorshipDocNow(clone(model));
     if (root) {
       const res = await churchFiles.write(
         "model",
-        model.id,
-        mapPaths(clone(model), (p) => toPortable(p, root))
+        model.slug,
+        toLegacyModel(mapPaths(clone(model), (p) => toPortable(p, root)))
       );
       if (!res.ok) {
         Telemetry.track("presentation_church_save_failed", { error: res.error, kind: "model" });

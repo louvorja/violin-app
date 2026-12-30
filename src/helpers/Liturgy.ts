@@ -1,3 +1,5 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem, ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 /** @category deve-virar-composable — Usa UserData + AppData (Pinia); requer renderer. */
 import $userdata from "@/helpers/UserData";
 import $dev from "@/helpers/Dev";
@@ -6,14 +8,8 @@ import DateTime from "@/helpers/DateTime";
 import ScheduledStore from "@/helpers/ScheduledStore";
 import { KEYS } from "@/constants/UserDataKeys";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { isCultoBloco } from "@/types/Worship";
-import type {
-  LiturgyBlock,
-  LiturgyEntry,
-  LiturgyItem,
-  ScheduledCategory,
-  ScheduledItem,
-} from "@/types/Liturgy";
+
+
 import { ICONS } from "@/config/Icons";
 import { utilitySpec } from "@/modules/liturgy/utility";
 import { DEFAULT_COLOR, KIND_ICONS, kindOf } from "@/modules/liturgy/item";
@@ -23,6 +19,7 @@ import {
   legacyFlatLiturgyEntries,
   normalizeLiturgyEntries,
 } from "@/modules/liturgy/entries";
+import { getDayDoc, updateDayDoc } from "@/helpers/WorshipDocs";
 
 /** Formata Date → "YYYY-MM-DD" no fuso local (evita o bug do toISOString em UTC). */
 export function toLocalDate(d: Date): string {
@@ -77,10 +74,6 @@ function clampDay(i: number): number {
   return Math.max(0, Math.min(6, Math.floor(n)));
 }
 
-function _dayKey(day: number): string {
-  return `${KEYS.MODULES.LITURGY.DAYS}.${clampDay(day)}`;
-}
-
 function iconForItem(item: LiturgyItem): string {
   if (item.tipo === LiturgyItemTypeEnum.UTILITY) {
     return utilitySpec(item.util_module)?.icon || ICONS.MODULES.TIMER;
@@ -123,89 +116,15 @@ export default {
     $userdata.set(KEYS.MODULES.LITURGY.ACTIVE_DAY, clampDay(day));
   },
 
-  async migrate(): Promise<boolean> {
-    let migrated = false;
-
-    const legacyItems = $userdata.get<unknown>(KEYS.MODULES.LITURGY.LEGACY_ITEMS, null);
-    if (Array.isArray(legacyItems) && legacyItems.length > 0) {
-      await new Promise((r) => setTimeout(r, 0));
-      const today = todayDayIndex();
-      const existing = $userdata.get<LiturgyItem[] | null>(_dayKey(today), null);
-      if (!existing || existing.length === 0) {
-        $userdata.set(_dayKey(today), legacyItems as LiturgyItem[]);
-        $dev.write("liturgy:migrate legacy items → day", today);
-      }
-      $userdata.set(KEYS.MODULES.LITURGY.LEGACY_ITEMS, []);
-      migrated = true;
-    }
-
-    const weeks = $userdata.get<Record<string, LiturgyItem[]> | null>(
-      KEYS.MODULES.LITURGY.LEGACY_WEEKS,
-      null
-    );
-    if (weeks && typeof weeks === "object") {
-      const keys = Object.keys(weeks);
-      if (keys.length > 0) {
-        await new Promise((r) => setTimeout(r, 0));
-        const activeWeek =
-          $userdata.get<string | null>(KEYS.MODULES.LITURGY.LEGACY_ACTIVE_WEEK, null) || keys[0];
-        const items = weeks[activeWeek];
-        if (Array.isArray(items) && items.length > 0) {
-          const today = todayDayIndex();
-          const existing = $userdata.get<LiturgyItem[] | null>(_dayKey(today), null);
-          if (!existing || existing.length === 0) {
-            $userdata.set(_dayKey(today), items);
-            $dev.write(
-              `liturgy:migrate week ${activeWeek} → day`,
-              today,
-              `(${items.length} itens)`
-            );
-          }
-        }
-        $userdata.set(KEYS.MODULES.LITURGY.LEGACY_WEEKS, {});
-        $userdata.set(KEYS.MODULES.LITURGY.LEGACY_ACTIVE_WEEK, null);
-        $userdata.set(KEYS.MODULES.LITURGY.LEGACY_WEEKDAY_NOTES, {});
-        migrated = true;
-      }
-    }
-
-    for (let d = 0; d <= 6; d++) {
-      const raw = $userdata.get<unknown>(_dayKey(d), null);
-      if (!Array.isArray(raw) || raw.length === 0) continue;
-      const entries = normalizeLiturgyEntries(raw);
-      let dirty = false;
-      const repairItems = (items: LiturgyItem[]) =>
-        items.map((it) => {
-          if (it && (it.id == null || it.id === "")) {
-            dirty = true;
-            return { ...it, id: uid() };
-          }
-          return it;
-        });
-      const repairedEntries: LiturgyEntry[] = entries.map((entry) => {
-        if (isCultoBloco<LiturgyItem>(entry)) {
-          if (!entry.id) {
-            dirty = true;
-            return { ...entry, id: uid() };
-          }
-          return { ...entry, items: repairItems(entry.items) };
-        }
-        return repairItems([entry])[0];
-      });
-      if (dirty || JSON.stringify(repairedEntries) !== JSON.stringify(raw)) {
-        $userdata.set(_dayKey(d), repairedEntries);
-        if (dirty) $dev.write(`liturgy:repair-ids day ${d}`, repairedEntries.length);
-        migrated = true;
-      }
-    }
-
-    return migrated;
-  },
-
-  /** Array misto normalizado: blocos (objetos) e itens soltos. */
+  /** Array misto normalizado: blocos (objetos) e itens soltos. Devolve cópia rasa
+   *  do array/blocos para quem lê não alterar o cache sem passar por `set`. */
   entries(day?: number): LiturgyEntry[] {
     const d = day == null ? this.getActiveDay() : clampDay(day);
-    return normalizeLiturgyEntries($userdata.get<unknown>(_dayKey(d), []));
+    const doc = getDayDoc(d);
+    if (!doc) return [];
+    return doc.entries.map((entry) =>
+      isWorshipBlock<LiturgyItem>(entry) ? { ...entry, items: [...entry.items] } : entry
+    );
   },
 
   /**
@@ -218,7 +137,7 @@ export default {
 
   set(entries: LiturgyEntry[] | LiturgyItem[], day?: number): void {
     const d = day == null ? this.getActiveDay() : clampDay(day);
-    $userdata.set(_dayKey(d), normalizeLiturgyEntries(entries));
+    updateDayDoc(d, { entries: normalizeLiturgyEntries(entries) });
   },
 
   setEntries(entries: LiturgyEntry[], day?: number): void {
@@ -234,7 +153,7 @@ export default {
     const d = day == null ? this.getActiveDay() : clampDay(day);
     return (
       this.entries(d).find(
-        (entry): entry is LiturgyBlock => isCultoBloco(entry) && entry.id === id
+        (entry): entry is LiturgyBlock => isWorshipBlock(entry) && entry.id === id
       ) ?? null
     );
   },
@@ -318,7 +237,7 @@ export default {
   update(id: string, patch: Partial<LiturgyItem>, day?: number): void {
     this.set(
       this.entries(day).map((entry) => {
-        if (isCultoBloco<LiturgyItem>(entry)) {
+        if (isWorshipBlock<LiturgyItem>(entry)) {
           return {
             ...entry,
             items: entry.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
@@ -337,7 +256,7 @@ export default {
   ): void {
     this.set(
       this.entries(day).map((entry) =>
-        isCultoBloco<LiturgyBlock>(entry) && entry.id === id ? { ...entry, ...patch } : entry
+        isWorshipBlock<LiturgyBlock>(entry) && entry.id === id ? { ...entry, ...patch } : entry
       ),
       day
     );
@@ -346,9 +265,9 @@ export default {
   remove(id: string, day?: number): void {
     this.set(
       this.entries(day)
-        .filter((entry) => !(isCultoBloco(entry) && entry.id === id))
+        .filter((entry) => !(isWorshipBlock(entry) && entry.id === id))
         .map((entry) => {
-          if (!isCultoBloco<LiturgyItem>(entry)) {
+          if (!isWorshipBlock<LiturgyItem>(entry)) {
             return entry.id === id ? null : entry;
           }
           return {
@@ -381,14 +300,11 @@ export default {
   },
 
   getDayNote(day: number): string {
-    return $userdata.get<string>(
-      `${KEYS.MODULES.LITURGY.DAY_NOTES}.${clampDay(day)}`,
-      ""
-    ) as string;
+    return getDayDoc(clampDay(day))?.notes ?? "";
   },
 
   setDayNote(day: number, html: string): void {
-    $userdata.set(`${KEYS.MODULES.LITURGY.DAY_NOTES}.${clampDay(day)}`, html ?? "");
+    updateDayDoc(clampDay(day), { notes: html ?? "" });
   },
 
   addAnnotation(title: string, text: string, cor = DEFAULT_COLOR, day?: number): LiturgyItem {
@@ -624,33 +540,19 @@ export default {
   },
 
   getDayLiturgyId(day: number): string | null {
-    const map = $userdata.get<Record<number, string>>(
-      KEYS.MODULES.LITURGY.DAY_LITURGIES,
-      {}
-    ) as Record<number, string>;
-    return map[clampDay(day)] ?? null;
+    return getDayDoc(clampDay(day))?.linkedLiturgyId ?? null;
   },
 
   setDayLiturgyId(day: number, id: string | null): void {
-    const map = {
-      ...($userdata.get<Record<number, string>>(KEYS.MODULES.LITURGY.DAY_LITURGIES, {}) as Record<
-        number,
-        string
-      >),
-    };
-    if (id) {
-      map[clampDay(day)] = id;
-    } else {
-      delete map[clampDay(day)];
-    }
-    $userdata.set(KEYS.MODULES.LITURGY.DAY_LITURGIES, map);
+    updateDayDoc(clampDay(day), { linkedLiturgyId: id || null });
   },
 
   /** Desvincula um registro da biblioteca, preservando os itens de cada dia. */
   clearLibraryReferences(id: string): void {
-    const map = $userdata.get<Record<number, string>>(KEYS.MODULES.LITURGY.DAY_LITURGIES, {}) ?? {};
-    const remaining = Object.fromEntries(Object.entries(map).filter(([, value]) => value !== id));
-    $userdata.set(KEYS.MODULES.LITURGY.DAY_LITURGIES, remaining);
+    for (let d = 0; d <= 6; d++) {
+      const doc = getDayDoc(d);
+      if (doc?.linkedLiturgyId === id) updateDayDoc(d, { linkedLiturgyId: null });
+    }
     if (this.getCurrentLiturgyId() === id) this.setCurrentLiturgyId(null);
   },
 

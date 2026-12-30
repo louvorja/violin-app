@@ -3,7 +3,6 @@
     <div class="llo-search">
       <LjInput
         v-model="search"
-        class="llo-search__input"
         autofocus
         :icon="ICONS.ACTIONS.SEARCH"
         :placeholder="t('library.load_search')"
@@ -13,7 +12,12 @@
 
     <div v-if="hasAnything" class="llo-list">
       <!-- A liturgia do dia da semana, mesmo sem estar salva na biblioteca. -->
-      <div v-if="filteredOption" class="llo-item" data-testid="llo-option-extra">
+      <div
+        v-if="filteredOption"
+        class="llo-item"
+        data-kind="liturgy"
+        data-testid="llo-option-extra"
+      >
         <button type="button" class="llo-item__main" @click="pickOption(filteredOption)">
           <LjIcon
             :icon="ICONS.MODULES.LITURGY"
@@ -30,21 +34,26 @@
         </button>
       </div>
 
-      <div v-for="item in filtered" :key="item.id" class="llo-item">
+      <div
+        v-for="item in filtered"
+        :key="item.id"
+        class="llo-item"
+        :data-kind="item.kind"
+        :data-testid="`llo-item-${item.kind}`"
+      >
         <button type="button" class="llo-item__main" @click="pickLibrary(item)">
           <LjIcon
-            :icon="ICONS.MODULES.LITURGY"
+            :icon="iconFor(item)"
             :size="18"
             :color="item.color || DEFAULT_COLOR"
             class="llo-item__icon"
+            :title="kindLabel(item)"
           />
           <span class="llo-item__text">
             <span class="llo-item__name">{{ item.name }}</span>
-            <span v-if="item.updatedAt || bindingLabel(item)" class="llo-item__date">
-              <span v-if="item.updatedAt">{{ formatDate(item.updatedAt) }}</span>
-              <span v-if="bindingLabel(item)" class="llo-item__binding">
-                {{ bindingLabel(item) }}
-              </span>
+            <span v-if="metaLine(item)" class="llo-item__date">
+              <span class="llo-item__kind">{{ kindLabel(item) }}</span>
+              <span v-for="part in metaLine(item)" :key="part">{{ part }}</span>
             </span>
           </span>
         </button>
@@ -83,26 +92,31 @@
 </template>
 
 <script setup lang="ts">
-import { useLiturgyI18n } from "../i18n";
+import { newWorshipDocId } from "@/types/WorshipDoc";
+import { useLiturgyI18n } from "@modules/liturgy/i18n";
 import { ref, computed, watch } from "vue";
-import { LjButton, LjDialog, LjEmpty, LjIcon, LjInput, LjProgress } from "@/components/ui";
-import $alert, { escapeHtml } from "@/helpers/Alert";
-import { useLiturgyLibrary, WEEKDAY_KEYS } from "../composables/useLiturgyLibrary";
-import { DEFAULT_COLOR } from "../composables/useLiturgyItems";
+import { LjButton, LjDialog, LjEmpty, LjIcon, LjInput, LjProgress } from "@components/ui";
+import $alert, { escapeHtml } from "@helpers/Alert";
+import { useLiturgyLibrary, WEEKDAY_KEYS } from "@modules/liturgy/composables/useLiturgyLibrary";
+import { DEFAULT_COLOR } from "@modules/liturgy/composables/useLiturgyItems";
 import { ICONS } from "@/config/Icons";
-import { localeTag } from "@/helpers/DateTime";
-import type { LiturgyOptionExtra, LiturgyLibraryItem, LiturgyPick } from "@/types/LiturgyLibrary";
+import { localeTag } from "@helpers/DateTime";
+import { programToLiturgy } from "@helpers/ProgramToLiturgy";
+
+import type { LiturgyOptionExtra, WorshipLibraryItem, WorshipPick } from "@/types/LiturgyLibrary";
 
 const props = defineProps<{
   modelValue: boolean;
-  /** Título alternativo (o Modo apresentação usa “Importar liturgia”). */
+  /** Título alternativo (o Modo apresentação usa “Carregar programa”). */
   title?: string;
   /** A liturgia do dia da semana, mostrada acima da biblioteca. */
   optionExtra?: LiturgyOptionExtra | null;
+  /** Avisa o módulo hospedeiro antes de remover (ex.: cancelar flush pendente). */
+  beforeDelete?: (item: WorshipLibraryItem) => void | Promise<void>;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [v: boolean];
-  picked: [item: LiturgyPick];
+  picked: [item: WorshipPick];
   deleted: [id: string];
 }>();
 
@@ -119,19 +133,23 @@ watch(
 watch(internalShow, (v) => emit("update:modelValue", v));
 
 const search = ref("");
-const allItems = ref<Awaited<ReturnType<typeof library.list>>>([]);
+const allItems = ref<WorshipLibraryItem[]>([]);
 
 const filteredOption = computed(() => {
   const option = props.optionExtra;
-  if (!option?.items.length) return null;
+  if (!option?.entries.length) return null;
   const q = search.value.trim().toLowerCase();
   if (!q) return option;
   return `${option.name} ${option.subtitle ?? ""}`.toLowerCase().includes(q) ? option : null;
 });
 
 const filtered = computed(() => {
-  const q = search.value.toLowerCase();
-  return q ? allItems.value?.filter((i) => i.name.toLowerCase().includes(q)) : allItems.value;
+  const q = search.value.trim().toLowerCase();
+  if (!q) return allItems.value;
+  return allItems.value.filter((i) => {
+    const date = i.kind === "program" ? i.date : "";
+    return `${i.name} ${date}`.toLowerCase().includes(q);
+  });
 });
 
 const hasAnything = computed(() => !!filteredOption.value || !!filtered.value?.length);
@@ -139,17 +157,30 @@ const hasAnything = computed(() => !!filteredOption.value || !!filtered.value?.l
 watch(internalShow, async (v) => {
   if (v) {
     search.value = "";
-    allItems.value = await library.list();
+    allItems.value = await library.listAll();
   }
 });
+
+function iconFor(item: WorshipLibraryItem): string {
+  return item.kind === "program" ? ICONS.MODULES.PRESENTATION_MODE : ICONS.MODULES.LITURGY;
+}
+
+function kindLabel(item: WorshipLibraryItem): string {
+  return t(item.kind === "program" ? "library.kind_program" : "library.kind_liturgy");
+}
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleDateString(localeTag(locale.value));
 }
 
+function formatProgramDate(date: string): string {
+  const d = new Date(`${date}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString(localeTag(locale.value));
+}
+
 /** O vínculo da liturgia, do jeito que ele decide a data do programa. */
-function bindingLabel(item: LiturgyLibraryItem): string {
+function bindingLabel(item: WorshipLibraryItem): string {
   const binding = item.binding;
   if (!binding) return "";
   if (binding.type === "day_of_week") {
@@ -164,22 +195,41 @@ function bindingLabel(item: LiturgyLibraryItem): string {
   return "";
 }
 
-function pickOption(option: LiturgyOptionExtra): void {
-  confirmPick({ id: null, name: option.name, items: option.items, binding: null });
+function metaLine(item: WorshipLibraryItem): string[] {
+  if (item.kind === "program") {
+    return [formatProgramDate(item.date), item.plannedStart].filter(Boolean);
+  }
+  return [item.updatedAt ? formatDate(item.updatedAt) : "", bindingLabel(item)].filter(Boolean);
 }
 
-async function pickLibrary(item: LiturgyLibraryItem): Promise<void> {
-  const full = await library.get(item.id);
-  if (!full) return;
+function pickOption(option: LiturgyOptionExtra): void {
   confirmPick({
-    id: full.id,
-    name: full.name,
-    items: full.items,
-    binding: full.binding ?? null,
+    kind: "liturgy",
+    id: null,
+    name: option.name,
+    color: DEFAULT_COLOR,
+    entries: option.entries,
+    binding: null,
   });
 }
 
-function confirmPick(pick: LiturgyPick): void {
+async function pickLibrary(item: WorshipLibraryItem): Promise<void> {
+  const full = await library.get(item.id);
+  if (!full) return;
+  confirmPick({
+    kind: full.kind,
+    id: full.id,
+    name: full.name,
+    color: full.color,
+    entries: full.entries,
+    binding: full.binding ?? null,
+    ...(full.kind === "program" ? { date: full.date, plannedStart: full.plannedStart } : {}),
+    createdAt: full.createdAt,
+    updatedAt: full.updatedAt,
+  });
+}
+
+function confirmPick(pick: WorshipPick): void {
   $alert.yesno(
     {
       title: props.title || t("library.load_title"),
@@ -193,35 +243,50 @@ function confirmPick(pick: LiturgyPick): void {
   );
 }
 
-async function duplicateItem(item: LiturgyLibraryItem) {
+async function duplicateItem(item: WorshipLibraryItem) {
   const full = await library.get(item.id);
   if (!full) return;
   let name = `${t("library.duplicate_prefix")} ${full.name}`;
   let n = 1;
-  while (await library.getByName(name)) {
+  while (await library.getByNameAny(name)) {
     n++;
     name = `${t("library.duplicate_prefix_n", { n })} ${full.name}`;
   }
-  const saved = await library.save({ name, items: full.items, color: full.color, binding: null });
-  $alert.info({
-    text: t("library.duplicate_success", { name: escapeHtml(saved.name) }),
-    translate: false,
+  let entries = full.entries;
+  let successText = t("library.duplicate_success", { name: escapeHtml(name) });
+  if (full.kind === "program") {
+    // Programa é único por data: a cópia vai para a biblioteca como liturgia
+    // reutilizável, com o mesmo conteúdo convertido.
+    entries = programToLiturgy(full, () => newWorshipDocId());
+  }
+  const saved = await library.save({
+    name,
+    entries,
+    color: full.color,
+    binding: null,
   });
-  allItems.value = await library.list();
+  if (full.kind === "program") {
+    successText = t("library.duplicate_program_success", { name: escapeHtml(saved.name) });
+  }
+  $alert.info({ text: successText, translate: false });
+  allItems.value = await library.listAll();
 }
 
-async function deleteItem(item: LiturgyLibraryItem) {
+async function deleteItem(item: WorshipLibraryItem) {
+  const confirmKey =
+    item.kind === "program" ? "library.delete_confirm_program" : "library.delete_confirm";
   $alert.yesno(
     {
       title: t("actions.delete"),
-      text: t("library.delete_confirm", { name: escapeHtml(item.name) }),
+      text: t(confirmKey, { name: escapeHtml(item.name) }),
       translate: false,
       destructive: true,
     },
     async (btn?: string) => {
       if (btn !== "yes") return;
+      await props.beforeDelete?.(item);
       await library.remove(item.id);
-      allItems.value = await library.list();
+      allItems.value = await library.listAll();
       emit("deleted", item.id);
     }
   );
@@ -232,13 +297,14 @@ async function deleteItem(item: LiturgyLibraryItem) {
      consumidor), então o Vue carimba o atributo de escopo nele — inclusive na
      raiz dos primitivos filhos — e `scoped` funciona normalmente. -->
 <style scoped>
-/* O LjInput é inline-flex por padrão; o seletor descendente vence o do
-   primitivo sem depender da ordem de injeção das folhas de estilo. */
+/* O LjInput encaminha `class` ao <input> interno (inheritAttrs: false), então
+   o alvo precisa ser a raiz do componente. Ele é inline-flex e encolhe para o
+   conteúdo; sem isto o campo não ocupa a linha inteira do diálogo. */
 .llo-search {
   margin-bottom: var(--lj-space-5);
 }
 
-.llo-search .llo-search__input {
+.llo-search :deep(.lj-input) {
   display: flex;
   width: 100%;
 }
@@ -320,8 +386,8 @@ async function deleteItem(item: LiturgyLibraryItem) {
   font-size: var(--lj-text-sm);
 }
 
-/* Vínculo da liturgia: é ele que decide a data ao importar no programa. */
-.llo-item__binding {
+/* Tipo do documento (liturgia/programa): o ícone já muda; o selo reforça. */
+.llo-item__kind {
   padding: 0 var(--lj-space-2);
   border-radius: var(--lj-radius-sm);
   background: var(--lj-surface-bg-soft);

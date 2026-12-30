@@ -1,8 +1,10 @@
+import type { LiturgyBlock, LiturgyEntry } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { newItem } from "@/modules/liturgy/item";
-import type { LiturgyBlock, LiturgyEntry } from "@/types/Liturgy";
-import { isCultoBloco } from "@/types/Worship";
+
+
 import { normalizeLiturgyEntries } from "../entries";
 import { agendaEntriesParaPersistir, prepararAgendaEntries } from "../agenda";
 
@@ -19,7 +21,7 @@ describe("normalizeLiturgyEntries", () => {
     ];
     const entries = normalizeLiturgyEntries(legacy);
 
-    expect(entries.map((e) => (isCultoBloco(e) ? `block:${e.label}` : e.item))).toEqual([
+    expect(entries.map((e) => (isWorshipBlock(e) ? `block:${e.label}` : e.item))).toEqual([
       "block:Abertura",
       "Aviso",
       "block:Palavra",

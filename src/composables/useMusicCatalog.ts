@@ -1,10 +1,11 @@
+import type { LiturgyMusicItem } from "@/types/Liturgy";
 import { computed, onScopeDispose, shallowRef, toValue, watch, type MaybeRefOrGetter } from "vue";
 import { useI18n } from "vue-i18n";
 import Database from "@/helpers/Database";
 import UserData from "@/helpers/UserData";
 import { KEYS } from "@/constants/UserDataKeys";
 import { albumYears, prepareMusicCatalog } from "@root/config/musicCatalog.mjs";
-import type { LiturgyMusicItem } from "@/types/Liturgy";
+
 
 export function getDisabledAlbums() {
   // `disabled_albums` é a fonte única. O toggle `hymnal_1996.show_in_main_menu`

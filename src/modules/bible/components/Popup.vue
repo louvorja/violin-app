@@ -3,9 +3,10 @@
 </template>
 
 <script setup lang="ts">
+import type { BibleConfig } from "@/types/Bible";
 import { computed, type ComputedRef } from "vue";
 import AppData from "@/helpers/AppData";
-import type { BibleConfig } from "@/types/Bible";
+
 import Screen from "../components/Screen.vue";
 
 const bibleConfig: ComputedRef<BibleConfig> = computed(() => {

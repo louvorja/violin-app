@@ -1,6 +1,9 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+import type { Program } from "@/types/Presentation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Program, ProgramItem } from "@/types/Presentation";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { newItem } from "@/modules/liturgy/item";
 
 const stateOf = vi.fn();
 const refresh = vi.fn(async () => {});
@@ -57,19 +60,22 @@ vi.mock("../useFileLibrary", () => ({ readFolder: vi.fn(async () => []) }));
 
 const { useReadiness } = await import("../useReadiness");
 
-const videoItem = (id: string, url: string, item = "Vídeo do culto"): ProgramItem =>
-  ({
-    id,
-    title: "Momento",
-    liturgyItem: {
-      tipo: LiturgyItemTypeEnum.VIDEO_ONLINE,
-      url,
-      item,
-    },
-  }) as unknown as ProgramItem;
+const videoItem = (id: string, url: string, item = "Vídeo do culto"): LiturgyItem =>
+  newItem(LiturgyItemTypeEnum.VIDEO_ONLINE, { id, url, item, duration: 5 });
 
-function programWith(...items: ProgramItem[]): Program {
-  return { entries: [{ kind: "block", id: "s1", label: "Culto", items }] } as unknown as Program;
+function programWith(...items: LiturgyItem[]): Program {
+  return {
+    id: "66666666-6666-4666-8666-666666666666",
+    kind: "program",
+    name: "Programa 2026-01-01",
+    color: "#00004F",
+    binding: null,
+    date: "2026-01-01",
+    plannedStart: "09:00",
+    createdAt: "",
+    updatedAt: "",
+    entries: [{ kind: "block", id: "s1", label: "Culto", items }],
+  };
 }
 
 describe("useReadiness — vídeos online", () => {

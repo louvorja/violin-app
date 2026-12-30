@@ -123,6 +123,8 @@
 </template>
 
 <script lang="ts">
+import type { BiblePassage } from "@/types/Bible";
+import type { LiturgyItem } from "@/types/Liturgy";
 import { ICONS } from "@/config/Icons";
 
 const TABS = [
@@ -160,7 +162,7 @@ import LibraryBackgroundProjection from "./LibraryBackgroundProjection.vue";
 import LibraryOverlays from "./LibraryOverlays.vue";
 import LibraryMedia from "./LibraryMedia.vue";
 import LibraryOnlineVideos from "./LibraryOnlineVideos.vue";
-import type { ProgramBibleRef, ProgramItem } from "@/types/Presentation";
+
 import type { Playable, PlayOptions } from "../program/playable";
 import { LjButton, LjIcon } from "@/components/ui";
 import { ModuleEnum } from "@/enums/ModuleEnum";
@@ -177,12 +179,12 @@ const props = defineProps<{
   livePath: string | null;
   returnPath: string | null;
   /** Trecho da Bíblia no ar, para marcar os versículos na aba Bíblia. */
-  liveBible: ProgramBibleRef | null;
+  liveBible: BiblePassage | null;
   liveVideoId: string | null;
   /** Música com os slides no ar, para marcar a linha na aba Músicas. */
   liveSongId: number | null;
   /** Item pasta/série do programa cuja pasta está aberta na aba Arquivos. */
-  programFolder?: ProgramItem | null;
+  programFolder?: LiturgyItem | null;
 }>();
 
 const emit = defineEmits<{
@@ -193,7 +195,7 @@ const emit = defineEmits<{
   /** Todas as abas falam a mesma língua: prévia e ar recebem um Playable; o programa, um item pronto. */
   preview: [playable: Playable];
   play: [playable: Playable, options?: PlayOptions];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
   stop: [];
   /** Imagem ou vídeo só no retorno de palco; `null` tira. */
   "show-on-return": [target: Playable | null];
@@ -204,7 +206,7 @@ const emit = defineEmits<{
 const relay = {
   onPreview: (p: Playable) => emit("preview", p),
   onPlay: (p: Playable, options?: PlayOptions) => emit("play", p, options),
-  onAdd: (item: ProgramItem) => emit("add", item),
+  onAdd: (item: LiturgyItem) => emit("add", item),
 };
 
 const { tm } = useModuleI18n(ModuleEnum.PRESENTATION_MODE);

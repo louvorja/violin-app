@@ -1,6 +1,8 @@
-import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { isCultoBloco } from "@/types/Worship";
 import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+
+
 
 /**
  * Preparo da lista para exibição: agrupar os itens sob o bloco a que pertencem
@@ -73,9 +75,7 @@ export function blocoDaSecao(lista: LiturgyItem[], indice: number): string | nul
  */
 export function indiceFimDoBloco(lista: LiturgyItem[], blocoId?: string | null): number {
   if (!blocoId) return lista.length;
-  const inicio = lista.findIndex(
-    (i) => i.tipo === LiturgyItemTypeEnum.BLOCO && i.id === blocoId
-  );
+  const inicio = lista.findIndex((i) => i.tipo === LiturgyItemTypeEnum.BLOCO && i.id === blocoId);
   if (inicio < 0) return lista.length;
   let destino = inicio + 1;
   let i = inicio + 1;
@@ -256,7 +256,7 @@ export function prepararAgendaEntries(entries: readonly LiturgyEntry[]): Liturgy
   let prevEnd = "";
 
   for (const entry of entries) {
-    if (isCultoBloco<LiturgyItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       const hora = lerHorario(entry.time);
       const modo: "manual" | "auto" = entry.time_mode === "auto" || !hora ? "auto" : "manual";
       const inicio = modo === "manual" ? hora : prevEnd;
@@ -283,7 +283,7 @@ export function prepararAgendaEntries(entries: readonly LiturgyEntry[]): Liturgy
 /** Guarda só as âncoras: bloco manual guarda a hora; item em bloco não guarda hora. */
 export function agendaEntriesParaPersistir(entries: readonly LiturgyEntry[]): LiturgyEntry[] {
   return prepararAgendaEntries(entries).map((entry) => {
-    if (isCultoBloco<LiturgyItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       return {
         ...entry,
         time: entry.time_mode === "manual" ? entry.time : "",
@@ -313,7 +313,7 @@ export function calcularHorarioFimEntries(entries: readonly LiturgyEntry[]): str
     end = dur > 0 ? somarMinutos(hora, dur) : hora;
   };
   for (const entry of prepararAgendaEntries(entries)) {
-    if (isCultoBloco<LiturgyItem>(entry)) {
+    if (isWorshipBlock<LiturgyItem>(entry)) {
       const hora = lerHorario(entry.time);
       if (hora) end = hora;
       for (const item of entry.items) applyItem(item);

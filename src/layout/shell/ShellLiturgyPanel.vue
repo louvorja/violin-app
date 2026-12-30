@@ -107,6 +107,7 @@
 </template>
 
 <script setup>
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { LjButton, LjEmpty, LjIcon } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ref, computed, onMounted, watch } from "vue";
@@ -119,7 +120,7 @@ import { KEYS } from "@/constants/UserDataKeys";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { useLiturgyExecution } from "@/modules/liturgy/composables/useLiturgyExecution";
 import { formatarDuracao, parseSubitem, prepararAgendaEntries } from "@/modules/liturgy/agenda";
-import { isCultoBloco } from "@/types/Worship";
+
 import { flattenLiturgyItems } from "@/modules/liturgy/entries";
 import { useViewport } from "@/composables/useViewport";
 import Platform from "@/helpers/Platform";
@@ -160,7 +161,7 @@ const prepared = computed(() => prepararAgendaEntries($liturgy.entries()));
 const rows = computed(() => {
   const out = [];
   for (const entry of prepared.value) {
-    if (isCultoBloco(entry)) {
+    if (isWorshipBlock(entry)) {
       out.push({ kind: "block", id: entry.id, block: entry });
       for (const item of entry.items) out.push({ kind: "item", id: item.id, item, bloco: entry });
     } else {

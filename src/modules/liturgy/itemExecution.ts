@@ -1,5 +1,6 @@
-import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import type { LiturgyItem } from "@/types/Liturgy";
+import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+
 import { ativarOverlayVinculado, prepararExecucao } from "./linkedOverlay";
 
 /**

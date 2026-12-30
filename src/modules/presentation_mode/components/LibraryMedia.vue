@@ -53,6 +53,7 @@
 </template>
 
 <script lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { ref } from "vue";
 
 /** Fica entre as visitas à aba: voltar à Mídia reabre o que estava à vista. */
@@ -68,7 +69,7 @@ import LibraryOnline from "./LibraryOnline.vue";
 import NativeMediaSources from "./NativeMediaSources.vue";
 import OnlineSources from "./OnlineSources.vue";
 import { useNativeMediaLibrary } from "../composables/useNativeMediaLibrary";
-import type { ProgramItem } from "@/types/Presentation";
+
 import type { LibraryEntry } from "../composables/useFileLibrary";
 import type { Playable, PlayOptions } from "../program/playable";
 
@@ -87,7 +88,7 @@ defineProps<{
 const emit = defineEmits<{
   preview: [playable: Playable];
   play: [playable: Playable, options?: PlayOptions];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
   stop: [];
   "show-on-return": [target: Playable | null];
 }>();
@@ -95,7 +96,7 @@ const emit = defineEmits<{
 const relay = {
   onPreview: (p: Playable) => emit("preview", p),
   onPlay: (p: Playable, options?: PlayOptions) => emit("play", p, options),
-  onAdd: (item: ProgramItem) => emit("add", item),
+  onAdd: (item: LiturgyItem) => emit("add", item),
 };
 
 const onlinePane = ref<{ startAdding: () => Promise<void> } | null>(null);

@@ -9,7 +9,6 @@
       "clear": "Limpar tela",
       "new_block": "Novo bloco",
       "new_item": "Novo item",
-      "import_liturgy": "Importar liturgia",
       "save_program": "Salvar programa",
       "delete_item": "Excluir item",
       "main_screen": "Tela principal",
@@ -20,7 +19,11 @@
       "collapse": "Recolher módulo",
       "take_off": "Tirar do ar",
       "show_program": "Mostrar programa",
-      "hide_program": "Ocultar programa"
+      "hide_program": "Ocultar programa",
+      "load_program": "Carregar programa",
+      "manage_program": "Gerenciar programa",
+      "export_program": "Exportar programa",
+      "new_program": "Novo programa"
     }
   },
   "panels": {
@@ -131,17 +134,22 @@
     "remove_block_title": "Excluir bloco",
     "remove_block": "Excluir este bloco?",
     "remove_block_items": "Excluir este bloco? Os itens dele continuam no programa, sem bloco.",
-    "import_title": "Importar liturgia",
     "import_day_name": "Liturgia de hoje (atual)",
     "imported": "Liturgia \"{name}\" importada ({n} itens).",
     "import_failed": "Não foi possível importar a liturgia.",
     "import_conflict": "Resolva o conflito do programa (barra de status) antes de importar a liturgia.",
     "import_date_title": "Trocar a data do programa",
-    "import_date_replace": "O programa de {date} já tem itens e será substituído pela liturgia. Continuar?",
+    "import_date_replace": "O programa de {date} já tem itens. Carregar a liturgia para esse dia? O programa salvo do dia continua guardado.",
     "program_empty": "O programa está vazio.",
-    "save_title": "Nome da liturgia",
-    "saved": "Programa salvo na biblioteca de liturgias.",
-    "save_failed": "Não foi possível salvar o programa como liturgia."
+    "saved": "Programa salvo com sucesso!",
+    "save_failed": "Não foi possível salvar o programa.",
+    "load_title": "Carregar programa",
+    "export_title": "Exportar programa",
+    "program_loaded": "Programa \"{name}\" carregado.",
+    "managed": "Programa atualizado.",
+    "save_conflict": "Outro computador salvou este programa. Resolva o conflito na barra de status para salvar.",
+    "discard_title": "Descartar alterações não salvas?",
+    "discard_text": "Há alterações neste documento que ainda não foram salvas. Continuar e descartá-las?"
   },
   "outputs": {
     "start": "Iniciar apresentação",
@@ -797,5 +805,10 @@
     "unavailable": "{n} item só abre na Biblioteca de Mídia | {n} itens só abrem na Biblioteca de Mídia",
     "unavailable_hint": "Guardados dentro da Biblioteca de Mídia, sem arquivo no computador (como fotos HEIC arrastadas). Projete-os por lá.",
     "desktop_only": "A Biblioteca de Mídia no Modo apresentação está disponível no aplicativo de computador."
+  },
+  "ribbon_info": {
+    "empty": "Nenhum item",
+    "item_one": "1 item",
+    "item_many": "{count} itens"
   }
 }

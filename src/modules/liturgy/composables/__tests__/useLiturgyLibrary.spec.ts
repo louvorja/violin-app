@@ -1,10 +1,11 @@
+import type { LiturgyBlock, LiturgyEntry } from "@/types/Liturgy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { parseJaImport, useLiturgyLibrary } from "../useLiturgyLibrary";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { agendaEntriesParaPersistir, prepararAgendaEntries } from "../../agenda";
 import { flattenLiturgyItems } from "../../entries";
-import type { LiturgyBlock, LiturgyEntry } from "@/types/Liturgy";
+
 import DocStore from "@/helpers/DocStore";
 import type { LiturgyLibraryItem } from "@/types/LiturgyLibrary";
 import Liturgy from "@/helpers/Liturgy";
@@ -139,7 +140,9 @@ describe("parseJaImport", () => {
   it("converte escolha e musica para os tipos esperados pelo schema Vue", () => {
     const result = parseJaImport(JA_SAMPLE)!;
     const culto = result.find((l) => l.name.includes("18h55"))!;
-    const musicaItem = flattenLiturgyItems(culto.items).find((i) => i.tipo === LiturgyItemTypeEnum.MUSICA)!;
+    const musicaItem = flattenLiturgyItems(culto.items).find(
+      (i) => i.tipo === LiturgyItemTypeEnum.MUSICA
+    )!;
     expect(musicaItem.escolha).toBe(true);
     expect(musicaItem.musica).toBe(-1);
   });
@@ -155,9 +158,9 @@ describe("parseJaImport", () => {
 
   it("preserva acentos (o chamador decodifica o arquivo como windows-1252)", () => {
     const result = parseJaImport(JA_SAMPLE)!;
-    const musicaItem = flattenLiturgyItems(result.find((l) => l.name.includes("18h55"))!.items).find(
-      (i) => i.tipo === LiturgyItemTypeEnum.MUSICA
-    )!;
+    const musicaItem = flattenLiturgyItems(
+      result.find((l) => l.name.includes("18h55"))!.items
+    ).find((i) => i.tipo === LiturgyItemTypeEnum.MUSICA)!;
     expect(musicaItem.subitem).toBe("Clique para escolher a música");
 
     const escola = result.find((l) => l.name === "Escola Sabatina")!;
@@ -176,7 +179,6 @@ describe("parseJaImport", () => {
             tipo: "biblioteca-midia",
             item: "Vídeo",
             ref_id: "media-42",
-            anuncios_ids: ["a1", 7, "a2"],
             linked_overlay_id: "overlay-1",
             overlay_action: "activate",
           },
@@ -185,7 +187,6 @@ describe("parseJaImport", () => {
     );
     expect(flattenLiturgyItems(parsed!.items)[0]).toMatchObject({
       ref_id: "media-42",
-      anuncios_ids: ["a1", "a2"],
       linked_overlay_id: "overlay-1",
       overlay_action: "activate",
     });
@@ -234,18 +235,18 @@ describe("parseJaImport", () => {
     const put = vi.spyOn(DocStore, "put").mockResolvedValue(undefined);
     const document = await library.save({
       name: parsed.name,
-      items: prepararAgendaEntries(parsed.items),
+      entries: prepararAgendaEntries(parsed.items),
     });
     expect(put).toHaveBeenCalledOnce();
-    const docItems = flattenLiturgyItems(document.items);
+    const docItems = flattenLiturgyItems(document.entries);
     expect(docItems[0]).toMatchObject({ time: "09:00", time_mode: "manual" });
     expect(docItems[1]).toMatchObject({ time: "", time_mode: "auto" });
     vi.spyOn(DocStore, "get").mockResolvedValue(
       JSON.parse(JSON.stringify(document)) as LiturgyLibraryItem
     );
     const loaded = (await library.get(document.id))!;
-    flattenLiturgyItems(loaded.items)[0].duration = 10;
-    expect(prepararAgendaEntries(loaded.items)[1].time).toBe("09:10");
+    flattenLiturgyItems(loaded.entries)[0].duration = 10;
+    expect(prepararAgendaEntries(loaded.entries)[1].time).toBe("09:10");
   });
 
   it("valida modo e hora externos sem apagar uma âncora legada válida", () => {
@@ -264,7 +265,10 @@ describe("parseJaImport", () => {
     expect(flat[0].time_mode).toBeUndefined();
     expect(flat[1].time).toBe("");
     expect(flat[1].time_mode).toBeUndefined();
-    expect(prepararAgendaEntries(parsed.items)[0]).toMatchObject({ time: "19:00", time_mode: "manual" });
+    expect(prepararAgendaEntries(parsed.items)[0]).toMatchObject({
+      time: "19:00",
+      time_mode: "manual",
+    });
   });
 
   it("extrai o horário do título ao importar .ja e JSON sem hora explícita, sem alterar o título", () => {
@@ -296,7 +300,13 @@ describe("parseJaImport", () => {
         name: "Classic",
         items: [
           { id: "a", tipo: "anotacao", item: "09:00 - Boas-vindas", time: "" },
-          { id: "b", tipo: "anotacao", item: "10:00 - Limpo no Violin", time: "", time_mode: "auto" },
+          {
+            id: "b",
+            tipo: "anotacao",
+            item: "10:00 - Limpo no Violin",
+            time: "",
+            time_mode: "auto",
+          },
           { id: "c", tipo: "anotacao", item: "09:30 Filho", blocoId: "b1" },
         ],
       })
@@ -339,7 +349,11 @@ describe("Bíblia no import JSON", () => {
     )!;
 
     expect(flattenLiturgyItems(parsed.items)[0].tipo).toBe(LiturgyItemTypeEnum.BIBLIA);
-    expect(flattenLiturgyItems(parsed.items)[0].bible).toMatchObject({ book_id: 43, chapter: 3, verses: [16] });
+    expect(flattenLiturgyItems(parsed.items)[0].bible).toMatchObject({
+      book_id: 43,
+      chapter: 3,
+      verses: [16],
+    });
     // Sem trecho projetável, o item deixa de ser Bíblia em vez de falhar no ar.
     expect(flattenLiturgyItems(parsed.items)[1].tipo).toBe(LiturgyItemTypeEnum.ANOTACAO);
     expect(flattenLiturgyItems(parsed.items)[1].bible).toBeUndefined();

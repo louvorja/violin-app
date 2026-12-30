@@ -122,8 +122,8 @@ function songRows(): Row[] {
   }
   return [...byItem.entries()].map(([itemId, needs]) => {
     const item = needs[0].item;
-    const label = item.title || item.liturgyItem?.item || baseName(needs[0].remote);
-    const music = item.liturgyItem?.item?.trim();
+    const label = item.item || baseName(needs[0].remote);
+    const music = item.item?.trim();
     const parts: string[] = [];
     // O título do item pode ser genérico ("Hino inicial"): a música de fato vem junto.
     if (music && music !== label) parts.push(music);
@@ -144,7 +144,7 @@ const groups = computed(() => {
     {
       key: "pending",
       icon: ICONS.UI.ALERT,
-      rows: state.pending.map((i) => ({ key: i.id, label: i.title, title: i.title })),
+      rows: state.pending.map((i) => ({ key: i.id, label: i.item, title: i.item })),
     },
     {
       key: "songs",
@@ -158,7 +158,7 @@ const groups = computed(() => {
         key: need.videoId,
         label: need.title,
         title: need.url,
-        detail: need.item.title && need.item.title !== need.title ? need.item.title : "",
+        detail: need.item.item && need.item.item !== need.title ? need.item.item : "",
       })),
     },
     {
@@ -179,7 +179,7 @@ const groups = computed(() => {
     {
       key: "empty",
       icon: ICONS.UI.FOLDER_OPEN,
-      rows: state.empty.map((i) => ({ key: i.id, label: i.title, title: i.folder ?? "" })),
+      rows: state.empty.map((i) => ({ key: i.id, label: i.item, title: i.dir ?? "" })),
     },
     {
       key: "outside",

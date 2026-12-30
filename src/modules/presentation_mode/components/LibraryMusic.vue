@@ -149,6 +149,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, nextTick, onMounted, ref, useId, watch } from "vue";
 import { LjCheckbox, LjChip, LjIcon, LjInput, LjSwitch } from "@/components/ui";
 import Table from "@/components/DataTable.vue";
@@ -169,7 +170,6 @@ import { modeOfAction, modesFor, type MusicMode } from "../program/musicModes";
 import { songPlayable, type LibrarySong } from "../program/song";
 import { songItem } from "../program/items";
 import type { Playable } from "../program/playable";
-import type { ProgramItem } from "@/types/Presentation";
 
 /**
  * Aba Músicas da biblioteca: a mesma tabela do módulo Músicas — busca com
@@ -201,7 +201,7 @@ defineProps<{ liveSongId: number | null }>();
 const emit = defineEmits<{
   preview: [playable: Playable];
   play: [playable: Playable, options: { mode: MusicMode }];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
 }>();
 
 const { tm, locale } = useModuleI18n(ModuleEnum.PRESENTATION_MODE);

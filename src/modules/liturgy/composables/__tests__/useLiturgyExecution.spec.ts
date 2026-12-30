@@ -1,3 +1,4 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 /** Execução da liturgia: projeção interna e vínculo com sobreposição. */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -152,7 +153,7 @@ import { resetarSessaoOverlayVinculado } from "../../linkedOverlay";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 import { KEYS } from "@/constants/UserDataKeys";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import type { SearchMusicItem } from "@/types/Music";
 import { chosenMusicItem } from "../../chosenMusic";
 import { DB_TABLE } from "@/constants/DbTables";
@@ -628,7 +629,7 @@ describe("liturgia — vínculo de sobreposição", () => {
       linked({
         id: "announcements-1",
         tipo: LiturgyItemTypeEnum.ANUNCIOS,
-        anuncios_ids: [],
+        children: [],
       } as unknown as LiturgyItem)
     );
 
@@ -655,7 +656,10 @@ describe("liturgia — vínculo de sobreposição", () => {
         id: "n",
         tipo: LiturgyItemTypeEnum.ANUNCIOS,
         item: "Anúncios",
-        anuncios_ids: ["b", "a"],
+        children: [
+          { id: "c1", title: "B", kind: "announcements", ref: "b" },
+          { id: "c2", title: "A", kind: "announcements", ref: "a" },
+        ],
       } as unknown as LiturgyItem,
       1
     );
@@ -937,24 +941,27 @@ describe("liturgia — 'não encontrado' só quando o arquivo não existe", () =
   it.each([
     [403, "permission"],
     [500, "unreadable"],
-  ])("status %i não é 'não encontrado': motivo próprio e erro registrado", async (status, motivo) => {
-    responde(status);
-    const ui = useLiturgyExecution();
-    expect(await ui.openFile(arquivo("/Users/ana/Informativo.mp4"))).toBe(false);
-    expect(mocks.projectFile).not.toHaveBeenCalled();
-    expect($alert.error).toHaveBeenCalledWith({
-      text: "/Users/ana/Informativo.mp4",
-      title: `modules.media.alerts.file_${motivo}`,
-    });
-    expect(Telemetry.captureException).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({
-        source: "liturgy.execution.open_file_access",
-        file_status: motivo,
-        file_basename: "Informativo.mp4",
-      })
-    );
-  });
+  ])(
+    "status %i não é 'não encontrado': motivo próprio e erro registrado",
+    async (status, motivo) => {
+      responde(status);
+      const ui = useLiturgyExecution();
+      expect(await ui.openFile(arquivo("/Users/ana/Informativo.mp4"))).toBe(false);
+      expect(mocks.projectFile).not.toHaveBeenCalled();
+      expect($alert.error).toHaveBeenCalledWith({
+        text: "/Users/ana/Informativo.mp4",
+        title: `modules.media.alerts.file_${motivo}`,
+      });
+      expect(Telemetry.captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({
+          source: "liturgy.execution.open_file_access",
+          file_status: motivo,
+          file_basename: "Informativo.mp4",
+        })
+      );
+    }
+  );
 
   it("disco que não responde no prazo tem aviso próprio", async () => {
     vi.mocked(fetchWithTimeout).mockRejectedValueOnce(

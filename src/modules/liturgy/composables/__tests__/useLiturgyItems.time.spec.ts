@@ -1,8 +1,10 @@
+import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, ref } from "vue";
-import type { LiturgyBlock, LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { isCultoBloco } from "@/types/Worship";
+
 
 const saved = ref<LiturgyEntry[]>([]);
 let nextId = 0;
@@ -26,7 +28,9 @@ vi.mock("@/helpers/Liturgy", () => ({
     list: () => saved.value,
     get: (id: string) =>
       saved.value
-        .flatMap((entry) => (isCultoBloco<LiturgyItem>(entry) ? [entry, ...entry.items] : [entry]))
+        .flatMap((entry) =>
+          isWorshipBlock<LiturgyItem>(entry) ? [entry, ...entry.items] : [entry]
+        )
         .find((entry) => entry.id === id) ?? null,
     set: (entries: LiturgyEntry[]) => {
       saved.value = entries;
@@ -51,7 +55,11 @@ const item = (id: string, extra: Partial<LiturgyItem> = {}): LiturgyItem => ({
   item: id,
   ...extra,
 });
-const block = (id: string, items: LiturgyItem[] = [], extra: Partial<LiturgyBlock> = {}): LiturgyBlock => ({
+const block = (
+  id: string,
+  items: LiturgyItem[] = [],
+  extra: Partial<LiturgyBlock> = {}
+): LiturgyBlock => ({
   kind: "block",
   id,
   label: id,
@@ -161,10 +169,10 @@ describe("campo Hora da liturgia", () => {
     ];
     const ui = useLiturgyItems(ref(0), ref([]));
     const prepared = ui.entries.value;
-    expect(prepared.map((e) => !isCultoBloco(e) && e.time)).toEqual(["08:00", "08:05", "08:08"]);
+    expect(prepared.map((e) => !isWorshipBlock(e) && e.time)).toEqual(["08:00", "08:05", "08:08"]);
     ui.onReorder([prepared[0], prepared[2], prepared[1]]);
     expect(ui.items.value.map((entry) => entry.time)).toEqual(["08:00", "08:05", "08:15"]);
-    expect(saved.value.map((e) => (!isCultoBloco(e) ? e.time : undefined))).toEqual([
+    expect(saved.value.map((e) => (!isWorshipBlock(e) ? e.time : undefined))).toEqual([
       "08:00",
       "",
       "",

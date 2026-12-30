@@ -104,7 +104,7 @@
         @open="(e: LibraryEntry) => emit('play', filePlayable(e))"
         @play="(e: LibraryEntry, o?: PlayOptions) => emit('play', filePlayable(e), o)"
         @stop="emit('stop')"
-        @add="(item: ProgramItem) => emit('add', item)"
+        @add="(item: LiturgyItem) => emit('add', item)"
         @show-on-return="(e: LibraryEntry | null) => emit('show-on-return', e)"
       />
       <footer class="pm-files__foot">
@@ -205,6 +205,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { computed, onActivated, onBeforeUnmount, onMounted, ref } from "vue";
 import FileGrid from "./FileGrid.vue";
 import CategoryListItem from "./CategoryListItem.vue";
@@ -224,7 +225,7 @@ import Modules from "@/helpers/Modules";
 import Platform from "@/helpers/Platform";
 import Strings from "@/helpers/Strings";
 import { useModuleI18n } from "@/composables/useModuleI18n";
-import type { ProgramItem } from "@/types/Presentation";
+
 import { fileKind, useFileLibrary, type LibraryEntry } from "../composables/useFileLibrary";
 import { useMediaMeta } from "../composables/useMediaMeta";
 import {
@@ -251,7 +252,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   preview: [playable: Playable];
   play: [playable: Playable, options?: PlayOptions];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
   stop: [];
   "show-on-return": [entry: LibraryEntry | null];
 }>();

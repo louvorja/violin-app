@@ -236,6 +236,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { onMounted, ref } from "vue";
 import {
   LjButton,
@@ -251,7 +252,7 @@ import { ICONS } from "@/config/Icons";
 import { ModuleEnum } from "@/enums/ModuleEnum";
 import { useModuleI18n } from "@/composables/useModuleI18n";
 import logoCanva from "@/assets/img/canva.png";
-import type { ProgramItem } from "@/types/Presentation";
+
 import type { LibraryEntry } from "../composables/useFileLibrary";
 import { useCanvaLibrary, type CanvaMode } from "../composables/useCanvaLibrary";
 import { canvaSiteItem, fileItem } from "../program/items";
@@ -269,7 +270,7 @@ const props = defineProps<{ livePath: string | null }>();
 const emit = defineEmits<{
   preview: [playable: Playable];
   play: [playable: Playable];
-  add: [item: ProgramItem];
+  add: [item: LiturgyItem];
   stop: [];
 }>();
 

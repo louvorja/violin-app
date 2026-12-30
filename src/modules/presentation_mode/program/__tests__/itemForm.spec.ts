@@ -1,10 +1,12 @@
+import type { LiturgyItem } from "@/types/Liturgy";
+
 import { describe, expect, it } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import { newItem } from "@/modules/liturgy/item";
-import type { ProgramItem } from "@/types/Presentation";
+import { kindOf, newItem } from "@/modules/liturgy/item";
+
 import { buildProgramItemFromForm, validateProgramForm } from "../itemForm";
 const T = LiturgyItemTypeEnum;
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import { DEFAULT_FORM } from "@/modules/liturgy/composables/useLiturgyItems";
 
 let n = 0;
@@ -16,22 +18,17 @@ const formOf = (patch: Partial<LiturgyItem> = {}): LiturgyItem => ({
   ...patch,
 });
 
-describe("WorshipItemDialog → ProgramItem", () => {
+describe("WorshipItemDialog → item único do programa", () => {
   it("preserva cor, overlay e ref_id do item de origem ao editar arquivo", () => {
-    const base: ProgramItem = {
+    const base: LiturgyItem = newItem(T.ARQUIVO, {
       id: "p1",
-      kind: "video",
-      title: "Vídeo",
-      plannedMinutes: 2,
-      liturgyItem: newItem(T.ARQUIVO, {
-        id: "l1",
-        dir: "/midia/antigo.mp4",
-        item: "Vídeo",
-        cor: "#112233",
-        linked_overlay_id: "overlay-1",
-        ref_id: "arquivo-lib",
-      }),
-    };
+      dir: "/midia/antigo.mp4",
+      item: "Vídeo",
+      duration: 2,
+      cor: "#112233",
+      linked_overlay_id: "overlay-1",
+      ref_id: "arquivo-lib",
+    });
     const form = formOf({
       id: "p1",
       tipo: T.ARQUIVO,
@@ -45,18 +42,15 @@ describe("WorshipItemDialog → ProgramItem", () => {
     const result = buildProgramItemFromForm(base, form, {}, id, tr);
     expect(result).toMatchObject({
       id: "p1",
-      kind: "video",
-      title: "Novo vídeo",
-      plannedMinutes: 3,
-      liturgyItem: {
-        id: "l1",
-        tipo: T.ARQUIVO,
-        dir: "/midia/novo.mp4",
-        cor: "#112233",
-        linked_overlay_id: "overlay-1",
-        ref_id: "arquivo-lib",
-      },
+      tipo: T.ARQUIVO,
+      item: "Novo vídeo",
+      duration: 3,
+      dir: "/midia/novo.mp4",
+      cor: "#112233",
+      linked_overlay_id: "overlay-1",
+      ref_id: "arquivo-lib",
     });
+    expect(kindOf(result)).toBe("video");
   });
 
   it("música para escolher depois mantém escolha e não exige música", () => {
@@ -70,8 +64,9 @@ describe("WorshipItemDialog → ProgramItem", () => {
     expect(validateProgramForm(form, tr)).toEqual({});
     const item = buildProgramItemFromForm(null, form, {}, id, tr);
     expect(item).toMatchObject({
-      kind: "music",
-      liturgyItem: { tipo: T.MUSICA, escolha: true, subtipo: "escolha" },
+      tipo: T.MUSICA,
+      escolha: true,
+      subtipo: "escolha",
     });
   });
 
@@ -125,9 +120,9 @@ describe("WorshipItemDialog → ProgramItem", () => {
       id,
       tr
     );
-    expect(result.liturgyItem?.id_music).toBeUndefined();
-    expect(result.liturgyItem?.ref_id).toBeUndefined();
-    expect(result.liturgyItem?.checked).toBeUndefined();
+    expect(result.id_music).toBeUndefined();
+    expect(result.ref_id).toBeUndefined();
+    expect(result.checked).toBeUndefined();
   });
 
   it("item solto guarda hora manual; item de bloco não guarda hora", () => {
@@ -156,22 +151,21 @@ describe("WorshipItemDialog → ProgramItem", () => {
     expect(child.time_mode).toBeUndefined();
   });
 
-  it("momento e pasta continuam tipos do programa, sem liturgyItem", () => {
+  it("momento e pasta viram tipos do item único", () => {
     const moment = buildProgramItemFromForm(
-      {
+      newItem(T.MOMENTO, {
         id: "m",
-        kind: "moment",
-        title: "M",
-        plannedMinutes: 2,
+        item: "M",
+        duration: 2,
         children: [{ id: "c", title: "F", kind: "image", path: "/a.jpg" }],
-      },
+      }),
       formOf({ tipo: "moment" as LiturgyItem["tipo"], item: "Momento" }),
       { children: [{ id: "c", title: "F", kind: "image", path: "/a.jpg" }] },
       id,
       tr
     );
-    expect(moment).toMatchObject({ kind: "moment", title: "Momento" });
-    expect(moment.liturgyItem).toBeUndefined();
+    expect(moment).toMatchObject({ tipo: T.MOMENTO, item: "Momento" });
+    expect(kindOf(moment)).toBe("moment");
     expect(moment.children).toHaveLength(1);
 
     const folder = buildProgramItemFromForm(
@@ -181,30 +175,36 @@ describe("WorshipItemDialog → ProgramItem", () => {
       id,
       tr
     );
-    expect(folder).toMatchObject({ kind: "folder", title: "serie", folder: "/series/serie" });
-    expect(folder.liturgyItem).toBeUndefined();
+    expect(folder).toMatchObject({
+      tipo: T.ARQUIVO,
+      subtipo: "dir",
+      item: "serie",
+      dir: "/series/serie",
+    });
+    expect(kindOf(folder)).toBe("folder");
   });
 
-  it("fill fica marcado no item e filhos de anúncios sincronizam anuncios_ids", () => {
+  it("fill fica marcado no item e anúncios carregam os filhos na ordem", () => {
     const form = formOf({
       tipo: T.ANUNCIOS,
       item: "Anúncios",
-      anuncios_ids: ["an1", "an2"],
-    });
-    const base: ProgramItem = {
-      id: "n",
-      kind: "announcements",
-      title: "Anúncios",
-      plannedMinutes: 4,
-      liturgyItem: newItem(T.ANUNCIOS, { id: "l", item: "Anúncios", anuncios_ids: ["an1", "an2"] }),
       children: [
-        { id: "c2", title: "B", kind: "image", ref: "an2" },
-        { id: "c1", title: "A", kind: "image", ref: "an1" },
+        { id: "c2", title: "B", kind: "announcements", ref: "an2" },
+        { id: "c1", title: "A", kind: "announcements", ref: "an1" },
       ],
-    };
+    });
+    const base: LiturgyItem = newItem(T.ANUNCIOS, {
+      id: "n",
+      item: "Anúncios",
+      duration: 4,
+      children: [
+        { id: "c2", title: "B", kind: "announcements", ref: "an2" },
+        { id: "c1", title: "A", kind: "announcements", ref: "an1" },
+      ],
+    });
     const result = buildProgramItemFromForm(base, form, { fill: true }, id, tr);
     expect(result.fill).toBe(true);
-    expect(result.liturgyItem?.anuncios_ids).toEqual(["an2", "an1"]);
+    expect(result.children?.map((c) => c.ref)).toEqual(["an2", "an1"]);
   });
 
   it("mantém subtítulo e ref_id da música quando o catálogo não está disponível", () => {
@@ -218,11 +218,32 @@ describe("WorshipItemDialog → ProgramItem", () => {
       escolha: false,
     });
     const item = buildProgramItemFromForm(null, form, {}, id, tr);
-    expect(item.liturgyItem).toMatchObject({
+    expect(item).toMatchObject({
       tipo: T.MUSICA,
       subitem: "Música Minha canção",
       ref_id: "custom-uuid",
       id_music: -2,
     });
+  });
+  it("pasta não guarda o bloco legado ao ser salva dentro de um bloco", () => {
+    const folder = buildProgramItemFromForm(
+      null,
+      formOf({
+        tipo: "folder" as LiturgyItem["tipo"],
+        item: "Série",
+        dir: "/series/serie",
+        blocoId: "b1",
+      }),
+      {},
+      id,
+      tr
+    );
+    expect(folder).toMatchObject({
+      tipo: T.ARQUIVO,
+      subtipo: "dir",
+      item: "Série",
+      dir: "/series/serie",
+    });
+    expect(folder.blocoId).toBeUndefined();
   });
 });

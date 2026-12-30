@@ -1,3 +1,4 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import $liturgy from "@/helpers/Liturgy";
 import $media from "@/composables/useMedia";
 import { heicToJpeg } from "@/helpers/ImageConvert";
@@ -26,7 +27,7 @@ import {
   readAllSlots as readAllOverlaySlots,
   writeSlot as writeOverlaySlot,
 } from "@/helpers/Overlay";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import { getSong as getCustomSong } from "@/helpers/CustomSongs";
 import { playCustomSong } from "@/helpers/CustomMusicCatalog";
 import { LITURGY_VERSION_ACTION } from "@/config/MusicAction";
@@ -500,7 +501,7 @@ export function useLiturgyExecution() {
         style?: Record<string, unknown>;
       }>();
 
-      const ids = item.anuncios_ids;
+      const ids = item.children?.map((child) => child.ref).filter((ref): ref is string => !!ref);
       let selected = all;
       if (Array.isArray(ids)) {
         // A ordem da seleção é a ordem de projeção; ids repetidos/inexistentes não duplicam slide.

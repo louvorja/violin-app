@@ -1,6 +1,7 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 
 const { prepararExecucao, ativarOverlayVinculado } = vi.hoisted(() => ({
   prepararExecucao: vi.fn(async () => {}),
