@@ -25,6 +25,14 @@ function silentWav(seconds = 2, rate = 8000) {
   return wav;
 }
 
+/** Aguarda o debounce do DocStore antes de recarregar a página. */
+async function flushDocs(page) {
+  await page.evaluate(async () => {
+    const { flushWorshipDocs } = await import("/src/helpers/WorshipDocs.ts");
+    await flushWorshipDocs();
+  });
+}
+
 async function openLiturgy(page) {
   await page.route("http://e2e.mock/**", (route) => route.fulfill({ json: [] }));
   await page.goto("/");
@@ -51,15 +59,15 @@ test("preenche Hora ao editar o título de um item existente sem horário", asyn
   await expect(card.locator(".tl-time")).toHaveText("08:30");
   await expect
     .poll(() =>
-      page.evaluate(() => {
-        const days =
-          JSON.parse(localStorage.getItem("user_data") || "{}")?.modules?.liturgy?.days || {};
-        return Object.values(days)
-          .flat()
+      page.evaluate(async () => {
+        const { default: liturgy } = await import("/src/helpers/Liturgy.ts");
+        return liturgy
+          .list(liturgy.getActiveDay())
           .find((item) => item.item === "08:30 Item existente para horário")?.time;
       })
     )
     .toBe("08:30");
+  await flushDocs(page);
   await page.reload();
   await page.getByTestId("modules-ready").waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Editar liturgia" }).click();
@@ -84,15 +92,15 @@ test("preenche Hora pelo título e preserva ajuste ou limpeza depois de salvar e
   const card = page.locator(".liturgy-page [data-item-id]").filter({ hasText: "Louvor do título" });
   await expect(card.locator(".tl-time")).toHaveText("08:30");
   const savedTime = () =>
-    page.evaluate(() => {
-      const days =
-        JSON.parse(localStorage.getItem("user_data") || "{}")?.modules?.liturgy?.days || {};
-      const entry = Object.values(days)
-        .flat()
+    page.evaluate(async () => {
+      const { default: liturgy } = await import("/src/helpers/Liturgy.ts");
+      const entry = liturgy
+        .list(liturgy.getActiveDay())
         .find((item) => item.item.includes("Louvor do título"));
       return entry && { time: entry.time, mode: entry.time_mode };
     });
   await expect.poll(savedTime).toEqual({ time: "08:30", mode: "manual" });
+  await flushDocs(page);
   await page.reload();
   await page.getByTestId("modules-ready").waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Editar liturgia" }).click();
@@ -109,6 +117,7 @@ test("preenche Hora pelo título e preserva ajuste ou limpeza depois de salvar e
   await expect(dialog.locator('input[type="time"]')).toHaveValue("");
   await dialog.getByTestId("item-save").click();
   await expect.poll(savedTime).toEqual({ time: "", mode: "auto" });
+  await flushDocs(page);
   await page.reload();
   await page.getByTestId("modules-ready").waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Editar liturgia" }).click();
@@ -149,15 +158,15 @@ test("salva a hora manual ao criar e editar um item, inclusive depois de recarre
 
   await expect
     .poll(() =>
-      page.evaluate(() => {
-        const days =
-          JSON.parse(localStorage.getItem("user_data") || "{}")?.modules?.liturgy?.days || {};
-        return Object.values(days)
-          .flat()
+      page.evaluate(async () => {
+        const { default: liturgy } = await import("/src/helpers/Liturgy.ts");
+        return liturgy
+          .list(liturgy.getActiveDay())
           .find((item) => item.item === "Item com hora manual")?.time;
       })
     )
     .toBe("20:15");
+  await flushDocs(page);
   await page.reload();
   await page.getByTestId("modules-ready").waitFor({ state: "attached" });
   await expect(
@@ -223,15 +232,9 @@ test("recalcula horários automáticos depois de editar duração e mantém a ho
 
   await expect
     .poll(() =>
-      page.evaluate(() => {
-        const days =
-          JSON.parse(localStorage.getItem("user_data") || "{}")?.modules?.liturgy?.days || {};
-        const entries =
-          Object.values(days).find(
-            (list) =>
-              Array.isArray(list) &&
-              list.some((entry) => entry.kind === "block" && entry.label === "8h Bloco com horário")
-          ) || [];
+      page.evaluate(async () => {
+        const { default: liturgy } = await import("/src/helpers/Liturgy.ts");
+        const entries = liturgy.entries(liturgy.getActiveDay());
         const block = entries.find(
           (entry) => entry.kind === "block" && entry.label === "8h Bloco com horário"
         );
@@ -252,6 +255,7 @@ test("recalcula horários automáticos depois de editar duração e mantém a ho
       child: { time: null, mode: "auto" },
       continuation: { time: "", mode: "auto" },
     });
+  await flushDocs(page);
   await page.reload();
   await page.getByTestId("modules-ready").waitFor({ state: "attached" });
   await expect(

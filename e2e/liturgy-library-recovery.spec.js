@@ -19,7 +19,7 @@ async function openLiturgy(page, orphan = false) {
     ).items;
     const saved = orphan
       ? { id: "registro-excluido" }
-      : await library.save({ name: "Culto salvo", items });
+      : await library.save({ name: "Culto salvo", entries: items });
     const day = new Date().getDay();
     liturgy.set(items, day);
     liturgy.setDayLiturgyId(day, saved.id);
@@ -47,7 +47,7 @@ async function saveAsNew(page, oldId) {
   });
   expect(stored.item.id).not.toBe(oldId);
   expect(stored.dayId).toBe(stored.item.id);
-  expect(stored.item.items).toEqual([expect.objectContaining({ item: "Aviso preservado" })]);
+  expect(stored.item.entries).toEqual([expect.objectContaining({ item: "Aviso preservado" })]);
 }
 
 test("excluir da biblioteca e trocar de dia permite salvar novamente sem perder a agenda", async ({

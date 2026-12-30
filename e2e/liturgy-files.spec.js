@@ -16,11 +16,10 @@ async function choose(page, name) {
   await (await chooser).setFiles({ name, mimeType: "image/png", buffer: image });
 }
 async function savedFile(page) {
-  return page.evaluate(() => {
-    const days =
-      JSON.parse(localStorage.getItem("user_data") || "{}")?.modules?.liturgy?.days || {};
-    return Object.values(days)
-      .flat()
+  return page.evaluate(async () => {
+    const { default: liturgy } = await import("/src/helpers/Liturgy.ts");
+    return liturgy
+      .list(liturgy.getActiveDay())
       .find((item) => item.item === "Arquivo local da liturgia");
   });
 }
@@ -107,6 +106,10 @@ test("arquivo escolhido na liturgia persiste após reload e projeta offline", as
     () => JSON.parse(localStorage.getItem("lj_file_projection")).playback_id
   );
   const oldImageSrc = await projection.locator("img.file-projection__media").getAttribute("src");
+  await page.evaluate(async () => {
+    const { flushWorshipDocs } = await import("/src/helpers/WorshipDocs.ts");
+    await flushWorshipDocs();
+  });
   await page.reload();
   await page.getByTestId("modules-ready").waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Editar liturgia" }).click();
