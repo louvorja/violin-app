@@ -1006,8 +1006,11 @@ Veja todos lado a lado, nos 10 temas, na rota **`/ui`**.
 
 Foco preso, navegação por teclado, ARIA e portal:
 
-`LjSelect` · `LjCombobox` · `LjDialog` · `LjMenu` · `LjTooltip` · `LjTabs` ·
-`LjSlider` · `LjPopover` · `LjAccordion` · `LjDrawer` · `LjColorPicker`
+`LjSelect` · `LjCombobox` · `LjDialog` · `LjMenu` · `LjContextMenu` · `LjTooltip` ·
+`LjTabs` · `LjSlider` · `LjPopover` · `LjAccordion` · `LjDrawer` · `LjColorPicker`
+
+`LjContextMenu` é o `LjMenu` aberto pelo clique direito (ou pela tecla de menu)
+sobre o elemento do slot: mesma lista de itens, mesmo desenho.
 
 ```ts
 import { LjButton, LjSelect, LjDialog } from "@/components/ui";
@@ -1094,7 +1097,7 @@ Não existe `LjSpacer`: o equivalente do `v-spacer` é a classe utilitária
 Componentes já migrados: `SelectFont`, `MonitorSelect`, `FieldSelect`,
 `ProgressBar`, `ShellTools`, `ClassicVersionDialog`, `PlayerActions`,
 `ReleaseNotesDialog`, `UpdateAvailableDialog`, `CategoryManagerDialog`,
-`LiturgyManageDialog`, `Screen`, `RibbonScreenButton`, `AppMenuSobre`,
+`LiturgyMetaDialog`, `Screen`, `RibbonScreenButton`, `AppMenuSobre`,
 `collections/Index`, `OverlaySlotEditor`.
 
 ### Autofoco dentro de diálogo

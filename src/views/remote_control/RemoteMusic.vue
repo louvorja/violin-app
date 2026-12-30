@@ -128,12 +128,13 @@
 </template>
 
 <script setup lang="ts">
+import type { ChooseLaterItem } from "@/types/Liturgy";
 import { LjButton, LjDialog, LjIcon, LjInput, LjSpinner } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { MusicLibraryAlbum, MusicItem, SearchMusicItem } from "@/types/Music";
-import type { ChooseLaterItem } from "@/types/Liturgy";
+
 import { apiFetch, postApi } from "@/helpers/ApiClient";
 import { MusicActionEnum } from "@/enums/MusicActionEnum";
 import { musicActionIcon } from "@/config/MusicAction";

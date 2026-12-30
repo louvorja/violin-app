@@ -46,7 +46,7 @@ function montar(categories: Categoria[] = CATEGORIAS) {
 const botaoSalvar = (wrapper: ReturnType<typeof montar>) =>
   wrapper.findAll("button").find((botao) => botao.text() === "Salvar")!;
 
-const campoNome = (wrapper: ReturnType<typeof montar>) => wrapper.find("input:not([type='file'])");
+const campoNome = (wrapper: ReturnType<typeof montar>) => wrapper.find("input:not([type='file']):not([type='checkbox'])");
 
 async function abrirNova(wrapper: ReturnType<typeof montar>) {
   const nova = wrapper.findAll("button").find((botao) => botao.text().includes("Nova categoria"))!;

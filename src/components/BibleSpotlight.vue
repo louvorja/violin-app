@@ -116,6 +116,7 @@
 </template>
 
 <script setup lang="ts">
+import type { BibleBook, BibleSearchResult, BibleVersePayload, BibleVersion } from "@/types/Bible";
 import { applyMotionOrigin } from "@/helpers/MotionOrigin";
 import { ICONS } from "@/config/Icons";
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
@@ -135,7 +136,7 @@ import UserData from "@/helpers/UserData";
 import Modules from "@/helpers/Modules";
 import ProjectionWindows from "@/helpers/ProjectionWindows";
 import Broadcast from "@/helpers/Broadcast";
-import type { BibleBook, BibleSearchResult, BibleVersePayload, BibleVersion } from "@/types/Bible";
+
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 import { buscarLivros } from "@/helpers/BibleBookSearch";
 import { KEYS } from "@/constants/UserDataKeys";

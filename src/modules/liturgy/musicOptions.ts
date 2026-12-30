@@ -1,7 +1,8 @@
+import type { LiturgyMusicItem } from "@/types/Liturgy";
 import { hymnalTracks } from "@/helpers/Hymnal";
 import Strings from "@/helpers/Strings";
 import { musicAlbumLabel, prepareMusicCatalog } from "@root/config/musicCatalog.mjs";
-import type { LiturgyMusicItem } from "@/types/Liturgy";
+
 
 // `type`, não `interface`: só o alias tem a assinatura de índice implícita que o
 // LjCombobox exige dos itens.

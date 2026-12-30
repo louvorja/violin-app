@@ -1,5 +1,7 @@
 <template>
   <OverlayRenderer surface="return" />
+  <ReturnOverride />
+  <ProjectionClearScreen />
   <div
     class="return-root"
     :class="{ 'return-root--ready': ready }"
@@ -85,6 +87,8 @@ import { useSlideStyle } from "@/composables/useSlideStyle";
 import { useFitText } from "@/composables/useFitText";
 import OverlayRenderer from "@/components/OverlayRenderer.vue";
 import ModuleBackgroundMedia from "@/components/ModuleBackgroundMedia.vue";
+import ProjectionClearScreen from "@/components/ProjectionClearScreen.vue";
+import ReturnOverride from "@/components/ReturnOverride.vue";
 import { vPlaybackProgress } from "@/directives/playbackProgress";
 
 const { t } = useI18n();

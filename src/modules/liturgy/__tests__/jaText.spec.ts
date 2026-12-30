@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeJaText } from "../jaText";
 import { parseJaImport } from "../composables/useLiturgyLibrary";
+import { flattenLiturgyItems } from "../entries";
 
 const bytes = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
@@ -32,6 +33,6 @@ describe("parseJaImport com o BOM no texto", () => {
   it("acha a liturgia mesmo se o BOM não foi tirado antes", () => {
     const parsed = parseJaImport("\uFEFF[Geral]\r\n1=item_a;\r\n\r\n[item_a]\r\ntipo=anotacao\r\nitem=Oração\r\n");
     expect(parsed).toHaveLength(1);
-    expect(parsed?.[0].items[0].item).toBe("Oração");
+    expect(flattenLiturgyItems(parsed![0].items)[0].item).toBe("Oração");
   });
 });

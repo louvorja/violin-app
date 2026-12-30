@@ -1,3 +1,4 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 /**
  * Vídeo local com trechos danificados: varre com o decodificador do player e
  * regrava os trechos que ele recusa só com o WebCodecs (ver VideoDamageRepair).
@@ -22,7 +23,7 @@ import { DB_TABLE } from "@/constants/DbTables";
 import Telemetry from "@/helpers/Telemetry";
 import { KEYS } from "@/constants/UserDataKeys";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import { gopAt, gopBounds, isGopDamaged, loadScanPlan, readSamples } from "@/helpers/VideoDamageScan";
 import { repairRun } from "@/helpers/VideoDamageRepair";
 import { isLocalMediaUrl, repairedUrl } from "@/helpers/VideoResilience";

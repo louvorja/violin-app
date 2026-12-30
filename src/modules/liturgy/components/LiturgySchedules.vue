@@ -192,6 +192,7 @@
 </template>
 
 <script setup lang="ts">
+import type { ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
 import { useLiturgyI18n } from "../i18n";
 import { ref } from "vue";
 import {
@@ -205,7 +206,7 @@ import {
   LjTable,
 } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
-import type { ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
+
 import { COLORS } from "../composables/useLiturgyItems";
 
 const props = withDefaults(

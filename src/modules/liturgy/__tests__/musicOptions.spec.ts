@@ -1,6 +1,7 @@
+import type { LiturgyMusicItem } from "@/types/Liturgy";
 import { describe, expect, it } from "vitest";
 import Strings from "@/helpers/Strings";
-import type { LiturgyMusicItem } from "@/types/Liturgy";
+
 import { buildMusicOptions, musicMatches } from "../musicOptions";
 
 const hino = (id: number, name: string, track: number, album = "Hinário Adventista 1996") => ({

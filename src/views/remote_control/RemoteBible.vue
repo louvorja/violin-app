@@ -112,12 +112,6 @@
 </template>
 
 <script setup lang="ts">
-import { LjButton, LjDivider, LjField, LjIcon, LjSelect } from "@/components/ui";
-import { ICONS } from "@/config/Icons";
-import { ref, onMounted } from "vue";
-import { useI18n } from "vue-i18n";
-import BibleSpotlight from "@/components/BibleSpotlight.vue";
-import { apiFetch, postApi } from "@/helpers/ApiClient";
 import type {
   ActiveBibleState,
   Bible,
@@ -126,6 +120,12 @@ import type {
   BibleVerse,
   BibleVersion,
 } from "@/types/Bible";
+import { LjButton, LjDivider, LjField, LjIcon, LjSelect } from "@/components/ui";
+import { ICONS } from "@/config/Icons";
+import { ref, onMounted } from "vue";
+import { useI18n } from "vue-i18n";
+import BibleSpotlight from "@/components/BibleSpotlight.vue";
+import { apiFetch, postApi } from "@/helpers/ApiClient";
 
 interface FullBibleCache {
   chapters: Record<string, Record<string, string>>;

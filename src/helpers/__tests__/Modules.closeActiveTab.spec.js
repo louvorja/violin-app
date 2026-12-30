@@ -33,6 +33,7 @@ vi.mock("@/helpers/Telemetry", () => ({
 
 const { KEYS } = await import("@/constants/UserDataKeys");
 const Modules = (await import("../Modules.js")).default;
+const { setModuleCloseGuard } = await import("../Modules.js");
 
 const tabIds = () => Modules.tabs().map((m) => m.id);
 
@@ -97,6 +98,81 @@ describe("⌘W / Ctrl+W fecha abas como no Chrome", () => {
     state.active_module = null;
     expect(Modules.closeActiveTab()).toBe(true);
     expect(tabIds()).toEqual(["hymnal", "musics", "bible"]);
+  });
+});
+
+describe("guarda de fechamento (apresentação no ar)", () => {
+  it("pede confirmação e não fecha quando o operador cancela", async () => {
+    const guard = vi.fn(async () => false);
+    const off = setModuleCloseGuard("musics", guard);
+    try {
+      expect(await Modules.requestClose("musics")).toBe(false);
+      expect(guard).toHaveBeenCalledOnce();
+      expect(state.modules.musics.show).toBe(true);
+    } finally {
+      off();
+    }
+  });
+
+  it("fecha quando o operador confirma", async () => {
+    const off = setModuleCloseGuard("musics", async () => true);
+    try {
+      expect(await Modules.requestClose("musics")).toBe(true);
+      expect(state.modules.musics.show).toBe(false);
+    } finally {
+      off();
+    }
+  });
+
+  it("o Ctrl+W respeita a guarda da aba ativa", async () => {
+    const off = setModuleCloseGuard("musics", async () => false);
+    try {
+      expect(await Modules.requestCloseActiveTab()).toBe(true);
+      expect(state.modules.musics.show).toBe(true);
+    } finally {
+      off();
+    }
+    expect(await Modules.requestCloseActiveTab()).toBe(true);
+    expect(state.modules.musics.show).toBe(false);
+  });
+
+  it("depois de cancelada, a guarda antiga não vale mais", async () => {
+    const off = setModuleCloseGuard("musics", async () => false);
+    off();
+    expect(await Modules.requestClose("musics")).toBe(true);
+  });
+});
+
+describe("fechamento em lote respeita as guardas", () => {
+  it("fecha as abas pedidas", async () => {
+    expect(await Modules.requestCloseMany(["hymnal", "bible"])).toBe(true);
+    expect(state.modules.hymnal.show).toBe(false);
+    expect(state.modules.bible.show).toBe(false);
+    expect(state.modules.musics.show).toBe(true);
+  });
+
+  it("não fecha nenhuma quando uma guarda cancela", async () => {
+    const off = setModuleCloseGuard("bible", async () => false);
+    try {
+      expect(await Modules.requestCloseMany(["hymnal", "bible"])).toBe(false);
+      expect(state.modules.hymnal.show).toBe(true);
+      expect(state.modules.bible.show).toBe(true);
+    } finally {
+      off();
+    }
+  });
+
+  it("consulta todas as guardas antes de fechar qualquer aba", async () => {
+    const offHymnal = setModuleCloseGuard("hymnal", async () => true);
+    const offBible = setModuleCloseGuard("bible", async () => false);
+    try {
+      expect(await Modules.requestCloseMany(["hymnal", "bible"])).toBe(false);
+      expect(state.modules.hymnal.show).toBe(true);
+      expect(state.modules.bible.show).toBe(true);
+    } finally {
+      offHymnal();
+      offBible();
+    }
   });
 });
 

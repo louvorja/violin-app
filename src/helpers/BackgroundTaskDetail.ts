@@ -1,5 +1,6 @@
-import { BOOKS } from "@/constants/Bible";
 import type { BibleVersion } from "@/types/Bible";
+import { BOOKS } from "@/constants/Bible";
+
 
 export type TranslateFn = (key: string) => string;
 

@@ -1,6 +1,7 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, ref } from "vue";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
 
 const mocks = vi.hoisted(() => ({
@@ -30,6 +31,8 @@ vi.mock("@/helpers/LiturgyFiles", () => ({
 vi.mock("@/helpers/Liturgy", () => ({
   default: {
     list: () => saved.value,
+    entries: () => saved.value,
+    get: (id: string) => (saved.value as any[]).find((e) => e.id === id) ?? null,
     set: (list: LiturgyItem[]) => {
       saved.value = list;
     },

@@ -13,120 +13,128 @@
       @dragleave="onDragLeave"
       @drop.prevent="onDrop"
     >
-      <!-- Category chips -->
-      <div v-if="categories.length || uncategorizedCount > 0" class="bgs-chips">
-        <CategoryChipsBar
-          :title="tm('categories')"
-          :categories="categories"
-          :selected-ids="selectedCategoryIds"
-          :uncategorized-label="tm('uncategorized')"
-          :uncategorized-icon="ICONS.MUSIC.NOTE_OUTLINE"
-          :uncategorized-color="UNCATEGORIZED_COLOR"
-          :uncategorized-count="uncategorizedCount"
-          :count-for="categoryCount"
-          :drop-target-id="dropTargetId"
-          :add-item-label="t('ribbon.btn.add_item')"
-          :edit-label="t('shell.category.edit_category')"
-          :sort-mode="sortMode"
-          :sort-options="sortOptions"
-          :sort-label="t('components.category_bar.sort')"
-          :show-all-label="t('components.category_bar.show_all')"
-          :hide-all-label="t('components.category_bar.hide_all')"
-          @update:selected-ids="selectedCategoryIds = $event"
-          @update:sort-mode="sortMode = $event"
-          @select="onCategoryChipClick"
-          @add="addItemsToCategory"
-          @edit="editCategoryFromChip"
-          @dragover="onCategoryDragOver"
-          @dragleave="onCategoryDragLeave"
-          @drop="onCategoryDrop"
-        />
-      </div>
-      <!-- Audio cards grid -->
-      <div v-if="visibleFiles.length" class="bgs-audio-grid">
-        <LjContextMenu
-          v-for="item in visibleFiles"
-          :key="item.file.id"
-          :items="fileMenuItems(item.file)"
+      <div class="bgs-workspace" :class="{ 'bgs-workspace--sidebar': categoriesSidebarEffective }">
+        <!-- Category chips: faixa no topo ou lateral esquerda -->
+        <aside
+          v-if="categories.length || uncategorizedCount > 0"
+          class="bgs-chips"
+          :class="{ 'bgs-chips--sidebar': categoriesSidebarEffective }"
         >
-          <div
-            class="bgs-audio-card"
-            :class="{ 'lj-u-order-target': orderTargetId === item.file.id }"
-            :style="{ '--card-color': item.color }"
-            draggable="true"
-            @click="onCardClick(item)"
-            @dragstart="onCardDragStart($event, item.file)"
-            @dragend="onCardDragEnd"
-            @dragover="onCardOrderDragOver($event, item.file.id)"
-            @dragleave="onCardOrderDragLeave($event, item.file.id)"
-            @drop="onCardOrderDrop($event, item.file.id)"
-            @touchstart.passive="onCardTouchStart($event, item.file)"
+          <CategoryChipsBar
+            :layout="categoriesSidebarEffective ? 'sidebar' : 'bar'"
+            :title="tm('categories')"
+            :categories="categories"
+            :selected-ids="selectedCategoryIds"
+            :uncategorized-label="tm('uncategorized')"
+            :uncategorized-icon="ICONS.MUSIC.NOTE_OUTLINE"
+            :uncategorized-color="UNCATEGORIZED_COLOR"
+            :uncategorized-count="uncategorizedCount"
+            :count-for="categoryCount"
+            :drop-target-id="dropTargetId"
+            :add-item-label="t('ribbon.btn.add_item')"
+            :edit-label="t('shell.category.edit_category')"
+            :sort-mode="sortMode"
+            :sort-options="sortOptions"
+            :sort-label="t('components.category_bar.sort')"
+            :show-all-label="t('components.category_bar.show_all')"
+            :hide-all-label="t('components.category_bar.hide_all')"
+            @update:selected-ids="selectedCategoryIds = $event"
+            @update:sort-mode="sortMode = $event"
+            @select="onCategoryChipClick"
+            @add="addItemsToCategory"
+            @edit="editCategoryFromChip"
+            @dragover="onCategoryDragOver"
+            @dragleave="onCategoryDragLeave"
+            @drop="onCategoryDrop"
+          />
+        </aside>
+        <!-- Audio cards grid -->
+        <div v-if="visibleFiles.length" class="bgs-audio-grid">
+          <LjContextMenu
+            v-for="item in visibleFiles"
+            :key="item.file.id"
+            :items="fileMenuItems(item.file)"
           >
-            <div class="bgs-audio-card-top">
-              <div class="bgs-audio-card-play" data-no-category-drag @dragstart.stop.prevent>
-                <LjButton
-                  size="lg"
-                  variant="ghost"
-                  icon-only
-                  :icon="isCurrentPlaying(item.file.id) ? ICONS.PLAYER.PAUSE : ICONS.PLAYER.PLAY"
-                  :aria-label="isCurrentPlaying(item.file.id) ? tm('pause') : tm('play')"
-                  @click.stop="toggleFile(item.file)"
-                />
+            <div
+              class="bgs-audio-card"
+              :class="{ 'lj-u-order-target': orderTargetId === item.file.id }"
+              :style="{ '--card-color': item.color }"
+              draggable="true"
+              @click="onCardClick(item)"
+              @dragstart="onCardDragStart($event, item.file)"
+              @dragend="onCardDragEnd"
+              @dragover="onCardOrderDragOver($event, item.file.id)"
+              @dragleave="onCardOrderDragLeave($event, item.file.id)"
+              @drop="onCardOrderDrop($event, item.file.id)"
+              @touchstart.passive="onCardTouchStart($event, item.file)"
+            >
+              <div class="bgs-audio-card-top">
+                <div class="bgs-audio-card-play" data-no-category-drag @dragstart.stop.prevent>
+                  <LjButton
+                    size="lg"
+                    variant="ghost"
+                    icon-only
+                    :icon="isCurrentPlaying(item.file.id) ? ICONS.PLAYER.PAUSE : ICONS.PLAYER.PLAY"
+                    :aria-label="isCurrentPlaying(item.file.id) ? tm('pause') : tm('play')"
+                    @click.stop="toggleFile(item.file)"
+                  />
+                </div>
+                <div class="bgs-audio-card-actions" data-no-category-drag @dragstart.stop.prevent>
+                  <!-- Estrela = som padrão (o ponteiro único que o Apresentador inicia). -->
+                  <LjButton
+                    size="sm"
+                    variant="ghost"
+                    icon-only
+                    :icon="isDefault(item.file.id) ? ICONS.UI.STAR : ICONS.UI.STAR_OUTLINE"
+                    :aria-label="isDefault(item.file.id) ? tm('unset_default') : tm('set_default')"
+                    class="bgs-audio-card-star"
+                    :class="{ 'is-default': isDefault(item.file.id) }"
+                    @click.stop="toggleDefault(item.file.id)"
+                  />
+                  <LjButton
+                    size="sm"
+                    variant="ghost"
+                    icon-only
+                    :icon="ICONS.ACTIONS.EDIT"
+                    :aria-label="tm('edit_audio')"
+                    @click.stop="openEditFile(item)"
+                  />
+                  <LjButton
+                    size="sm"
+                    variant="ghost"
+                    icon-only
+                    :icon="ICONS.ACTIONS.CLOSE"
+                    :aria-label="tm('remove_title')"
+                    @click.stop="removeFile(item.categoryId, item.file)"
+                  />
+                </div>
               </div>
-              <div class="bgs-audio-card-actions" data-no-category-drag @dragstart.stop.prevent>
-                <!-- Estrela = som padrão (o ponteiro único que o Apresentador inicia). -->
-                <LjButton
-                  size="sm"
-                  variant="ghost"
-                  icon-only
-                  :icon="isDefault(item.file.id) ? ICONS.UI.STAR : ICONS.UI.STAR_OUTLINE"
-                  :aria-label="isDefault(item.file.id) ? tm('unset_default') : tm('set_default')"
-                  class="bgs-audio-card-star"
-                  :class="{ 'is-default': isDefault(item.file.id) }"
-                  @click.stop="toggleDefault(item.file.id)"
-                />
-                <LjButton
-                  size="sm"
-                  variant="ghost"
-                  icon-only
-                  :icon="ICONS.ACTIONS.EDIT"
-                  :aria-label="tm('edit_audio')"
-                  @click.stop="openEditFile(item)"
-                />
-                <LjButton
-                  size="sm"
-                  variant="ghost"
-                  icon-only
-                  :icon="ICONS.ACTIONS.CLOSE"
-                  :aria-label="tm('remove_title')"
-                  @click.stop="removeFile(item.categoryId, item.file)"
-                />
+              <div class="bgs-audio-card-body">
+                <span class="bgs-audio-card-name">{{ item.displayName }}</span>
+                <div class="bgs-audio-card-footer">
+                  <span class="bgs-audio-card-cat">
+                    <LjIcon :icon="item.icon" :size="20" />
+                    {{ item.categoryName }}
+                  </span>
+                  <span v-if="item.ext" class="bgs-audio-card-ext">{{ item.ext }}</span>
+                </div>
               </div>
             </div>
-            <div class="bgs-audio-card-body">
-              <span class="bgs-audio-card-name">{{ item.displayName }}</span>
-              <div class="bgs-audio-card-footer">
-                <span class="bgs-audio-card-cat">
-                  <LjIcon :icon="item.icon" :size="20" />
-                  {{ item.categoryName }}
-                </span>
-                <span v-if="item.ext" class="bgs-audio-card-ext">{{ item.ext }}</span>
-              </div>
-            </div>
-          </div>
-        </LjContextMenu>
-      </div>
-      <div v-else class="bgs-empty">
-        <LjEmpty
-          :icon="ICONS.MUSIC.NO_AUDIO"
-          :title="categories.length ? tm('no_files') : tm('no_categories')"
-        />
+          </LjContextMenu>
+        </div>
+        <div v-else class="bgs-empty">
+          <LjEmpty
+            :icon="ICONS.MUSIC.NO_AUDIO"
+            :title="categories.length ? tm('no_files') : tm('no_categories')"
+          />
+        </div>
       </div>
 
       <!-- Category Manager -->
       <CategoryManagerDialog
         ref="categoryManagerRef"
         v-model="showManageDialog"
+        v-model:categories-sidebar="categoriesSidebar"
         :categories="categories"
         :saving="saving"
         :module-id="'background_sound'"
@@ -288,12 +296,17 @@ import { hasMediaCategoryDrag } from "@/helpers/MediaCategoryDrag";
 import { useCategoryDrag } from "@/composables/useCategoryDrag";
 import { useCardReorder } from "@/composables/useCardReorder";
 import { useItemSortMode } from "@/composables/useItemSortMode";
+import { useCategorySidebar } from "@/composables/useCategorySidebar";
 import { sortByMode } from "@/helpers/ItemSort";
 import CategoryDragGhost from "@/components/CategoryDragGhost.vue";
 import CategoryChipsBar from "@/components/CategoryChipsBar.vue";
 
 const { width: viewportWidth } = useViewport();
 const isMobileWeb = computed(() => viewportWidth.value > 0 && viewportWidth.value <= 700);
+const categoriesSidebar = useCategorySidebar(KEYS.MODULES.BACKGROUND_SOUND.CATEGORIES_SIDEBAR);
+const categoriesSidebarEffective = computed(
+  () => categoriesSidebar.value && !(viewportWidth.value > 0 && viewportWidth.value <= 900)
+);
 
 /* ------------------------------------------------------------------ */
 /*  IDB Helpers                                                        */
@@ -1080,13 +1093,6 @@ watch(
   }
 );
 
-watch(
-  () => bg.isPlaying.value,
-  (playing) => {
-    $userdata.set(KEYS.MODULES.BACKGROUND_SOUND.IS_PLAYING, playing);
-  }
-);
-
 function seekProgress(pct: number): void {
   bg.seek(pct);
 }
@@ -1261,6 +1267,16 @@ onBeforeUnmount(() => {
 }
 
 /* ── Category chips ── */
+.bgs-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.bgs-workspace--sidebar {
+  flex-direction: row;
+}
 .bgs-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1268,6 +1284,18 @@ onBeforeUnmount(() => {
   gap: var(--lj-space-3);
   padding: var(--lj-space-3) var(--lj-space-5);
   flex-shrink: 0;
+}
+.bgs-chips--sidebar {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 224px;
+  min-width: 200px;
+  height: 100%;
+  min-height: 0;
+  padding: var(--lj-space-3) var(--lj-space-2) var(--lj-space-3) var(--lj-space-3);
+  border-right: 1px solid var(--lj-surface-border);
+  overflow: hidden;
 }
 .bgm-header-title {
   font-size: var(--lj-text-xs);

@@ -416,12 +416,13 @@
 </template>
 
 <script setup lang="ts">
+import type { BibleVersion } from "@/types/Bible";
 import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import $userdata from "@/helpers/UserData";
 import { KEYS } from "@/constants/UserDataKeys";
 import { useSyncManager, CatalogIncompleteError } from "@/composables/useSyncManager";
-import type { BibleVersion } from "@/types/Bible";
+
 import { ICONS } from "@/config/Icons";
 import DontShowAgainCheckbox from "@/components/inputs/DontShowAgainCheckbox.vue";
 import {

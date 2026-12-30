@@ -9,6 +9,7 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 /**
  * Busca do item "Escolher na hora do culto" — a mesma no módulo Liturgia e na
  * liturgia lateral. Eram duas montagens do `MusicSpotlight`: a lateral não
@@ -18,7 +19,7 @@ import { ref } from "vue";
 import MusicSpotlight from "@/components/MusicSpotlight.vue";
 import { ACTION_LITURGY_VERSION } from "@/config/MusicAction";
 import type { MusicActionEnum } from "@/enums/MusicActionEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import type { SearchMusicItem } from "@/types/Music";
 import { chosenMusicItem } from "../chosenMusic";
 

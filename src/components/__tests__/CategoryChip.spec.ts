@@ -117,10 +117,32 @@ describe("CategoryChip", () => {
     expect(menu.textContent).not.toContain("Adicionar tudo à playlist");
   });
 
+  it("não abre o menu quando showMenu é false", async () => {
+    const wrapper = montar({ showMenu: false, addItemLabel: "Adicionar item" });
+    const before = document.body.querySelectorAll(".lj-category-chip__menu").length;
+
+    await wrapper.find(".lj-category-chip").trigger("contextmenu", {
+      clientX: 20,
+      clientY: 20,
+    });
+    await nextTick();
+
+    expect(document.body.querySelectorAll(".lj-category-chip__menu").length).toBe(before);
+  });
+
   it("não desenha botão de adicionar no chip", () => {
     const wrapper = montar();
 
     expect(wrapper.find(".lj-category-chip__add").exists()).toBe(false);
     expect(wrapper.find(".lj-category-chip").findAll("button")).toHaveLength(0);
+  });
+
+  it("no modo lateral aplica o modificador mantendo contador e estado ativo", () => {
+    const wrapper = montar({ layout: "sidebar", active: true });
+
+    const chip = wrapper.find(".lj-category-chip");
+    expect(chip.classes()).toContain("lj-category-chip--sidebar");
+    expect(chip.classes()).toContain("lj-category-chip--active");
+    expect(chip.find(".lj-category-chip__count").text()).toBe("3");
   });
 });

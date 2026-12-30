@@ -1,6 +1,7 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import { KEYS } from "@/constants/UserDataKeys";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
 

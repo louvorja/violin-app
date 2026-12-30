@@ -131,10 +131,11 @@
 </template>
 
 <script setup lang="ts">
+import type { BibleBook, BibleSearchResult, BibleVersion } from "@/types/Bible";
 import { LjButton, LjChip, LjIcon, LjProgress, LjSpinner } from "@/components/ui";
 import { ref, computed, onMounted, onUnmounted, watch, type Ref } from "vue";
 import { module as manifest } from "../manifest";
-import type { BibleBook, BibleVersion, BibleSearchResult } from "@/types/Bible";
+
 import ModuleContainer from "@/components/ModuleContainer.vue";
 import $database from "@/helpers/Database";
 import $userdata from "@/helpers/UserData";

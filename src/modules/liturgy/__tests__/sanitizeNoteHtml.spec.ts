@@ -1,8 +1,9 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { describe, expect, it } from "vitest";
 import { applySafeNoteHtml, sanitizeNoteHtml } from "../sanitizeNoteHtml";
 import { calcularHorarioFim, formatarDuracao, parseSubitem } from "../agenda";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 
 describe("sanitizeNoteHtml", () => {
   it("remove scripts, iframes e manipuladores de evento inline", () => {

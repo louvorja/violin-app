@@ -98,6 +98,7 @@
 </template>
 
 <script setup lang="ts">
+import type { BibleBook, BibleVersion } from "@/types/Bible";
 import { LjButton, LjCheckbox, LjIcon, LjInput, LjSelect } from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { ref, computed, reactive, onMounted, onUnmounted, useId } from "vue";
@@ -105,7 +106,7 @@ import { useI18n } from "vue-i18n";
 import $database from "@/helpers/Database";
 import $userdata from "@/helpers/UserData";
 import { KEYS } from "@/constants/UserDataKeys";
-import type { BibleVersion, BibleBook } from "@/types/Bible";
+
 import { BOOKS_OT, BOOKS_NT } from "@/constants/Bible";
 
 const { t: i18nT } = useI18n();

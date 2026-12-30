@@ -1,17 +1,27 @@
+import type { LiturgyEntry, LiturgyItem } from "@/types/Liturgy";
+import { isWorshipBlock } from "@/types/WorshipBlock";
+import { newWorshipDocId, type LiturgyBinding } from "@/types/WorshipDoc";
 import { ref } from "vue";
-import { cleanUtilityConfig, utilitySpec } from "../utility";
-import type { ModuleLaunchConfig } from "@/helpers/ModuleLaunch";
-import $docs from "@/helpers/DocStore";
 import $liturgy, { toLocalDate } from "@/helpers/Liturgy";
-import { DB_TABLE } from "@/constants/DbTables";
+import { removeChurchProgramFile } from "@/helpers/ChurchPrograms";
+import {
+  getLiturgyDoc,
+  getWorshipDoc,
+  libraryDocs,
+  liturgies,
+  removeWorshipDoc,
+  saveWorshipDocNow,
+} from "@/helpers/WorshipDocs";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
-import type { LiturgyLibraryItem } from "@/types/LiturgyLibrary";
-import { agendaParaPersistir, lerHorario } from "../agenda";
-import { horarioDoTitulo } from "../titleTime";
 
-const TABLE = DB_TABLE.LITURGY_LIBRARY;
-const DEFAULT_COLOR = "#00004F";
+import type { LiturgyLibraryItem, WorshipLibraryItem } from "@/types/LiturgyLibrary";
+
+import { normalizeWorshipEntries, normalizeWorshipItem } from "../itemNormalize";
+import { agendaEntriesParaPersistir } from "../agenda";
+
+import { normalizeLiturgyEntries } from "../entries";
+import { DEFAULT_COLOR } from "../item";
+
 const JA_GROUP_KEY = /^\d+$/;
 const HEX_COLOR = /^#[\da-f]{6}$/i;
 
@@ -31,86 +41,6 @@ export const WEEKDAY_KEYS = [
   "friday",
   "saturday",
 ] as const;
-
-/**
- * Normaliza um item de liturgia importado (JSON externo) para um `LiturgyItem`
- * válido. Itens não-objeto são rejeitados (retorna null); itens com campos
- * faltando são preenchidos com valores padrão seguros. O `tipo` inválido cai
- * para ANOTACAO.
- */
-function _normalizeLiturgyItem(raw: unknown): LiturgyItem | null {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-  const r = raw as Record<string, unknown>;
-
-  const tipoRaw = typeof r.tipo === "string" ? r.tipo : "";
-  const tipo = LiturgyItemTypeEnum.fromString(tipoRaw) ?? LiturgyItemTypeEnum.ANOTACAO;
-
-  const id =
-    typeof r.id === "string" && r.id !== ""
-      ? r.id
-      : (crypto.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
-
-  const itemText = typeof r.item === "string" ? r.item : "";
-  const blocoId = typeof r.blocoId === "string" ? r.blocoId : undefined;
-  const rawTime = typeof r.time === "string" ? lerHorario(r.time) : "";
-  const rawTimeMode = r.time_mode === "manual" || r.time_mode === "auto" ? r.time_mode : undefined;
-  // Liturgias importadas sem campo `time` (ex.: `.ja`/`.llja` do Classic) costumam
-  // trazer o horário no texto do título ("18h55: Cronometro"). Só inferimos quando
-  // não há escolha explícita de `time_mode` (um export do Violin com `"auto"` é preservado).
-  const inferredTime = !rawTime && !rawTimeMode && !blocoId ? horarioDoTitulo(itemText) : "";
-  const time = rawTime || inferredTime;
-  const timeMode = rawTimeMode ?? (inferredTime ? "manual" : undefined);
-
-  return {
-    id,
-    tipo,
-    subtipo: typeof r.subtipo === "string" ? r.subtipo : "",
-    item: itemText,
-    subitem: typeof r.subitem === "string" ? r.subitem : "",
-    cor: typeof r.cor === "string" && r.cor !== "" ? r.cor : DEFAULT_COLOR,
-    duration: Number(r.duration) || 0,
-    musica: Number(r.musica) || -1,
-    dir: typeof r.dir === "string" ? r.dir : "",
-    dir_info: typeof r.dir_info === "string" ? r.dir_info : "E",
-    url: typeof r.url === "string" ? r.url : "",
-    escolha: r.escolha === true,
-    has_instrumental_music: r.has_instrumental_music === true,
-    // Campos opcionais — preservados se presentes
-    ...(typeof r.id_music === "number" && Number.isFinite(r.id_music)
-      ? { id_music: r.id_music }
-      : typeof r.id_music === "string" &&
-          r.id_music.trim() !== "" &&
-          Number.isFinite(Number(r.id_music))
-        ? { id_music: Number(r.id_music) }
-        : {}),
-    ...(typeof r.time === "string" || inferredTime ? { time } : {}),
-    ...(timeMode ? { time_mode: timeMode } : {}),
-    ...(typeof r.checked === "string" ? { checked: r.checked } : {}),
-    ...(blocoId !== undefined ? { blocoId } : {}),
-    ...(typeof r.ref_id === "string" ? { ref_id: r.ref_id } : {}),
-    ...(Array.isArray(r.anuncios_ids)
-      ? { anuncios_ids: r.anuncios_ids.filter((id): id is string => typeof id === "string") }
-      : {}),
-    ...(typeof r.overlay_id === "string" ? { overlay_id: r.overlay_id } : {}),
-    ...(r.overlay_action === "activate" || r.overlay_action === "deactivate"
-      ? { overlay_action: r.overlay_action }
-      : {}),
-    ...(typeof r.linked_overlay_id === "string" ? { linked_overlay_id: r.linked_overlay_id } : {}),
-    // Utilitário: só módulo conhecido, e a configuração passa pelo mesmo filtro do formulário.
-    ...(typeof r.util_module === "string" && utilitySpec(r.util_module)
-      ? {
-          util_module: r.util_module,
-          util_config: cleanUtilityConfig(
-            r.util_module,
-            typeof r.util_config === "object" && r.util_config !== null
-              ? (r.util_config as ModuleLaunchConfig)
-              : {}
-          ),
-          util_autostart: r.util_autostart === true,
-        }
-      : {}),
-  };
-}
 
 /**
  * Parser mínimo do formato INI do Delphi (`TIniFile`): seções `[Nome]` e
@@ -141,7 +71,7 @@ function _parseIniSections(text: string): Record<string, Record<string, string>>
 /**
  * Converte uma cor `TColor` do Delphi (`$00BBGGRR`, hex invertido, sem canal
  * alfa real) para `#RRGGBB`. Ex.: `$004F0000` (a cor padrão do LouvorJA
- * clássico) vira `#00004F` — mesmo valor já usado como `DEFAULT_COLOR` aqui.
+ * clássico) vira `#00004F` — o mesmo `DEFAULT_COLOR` compartilhado.
  */
 function _delphiColorToHex(value: string | undefined): string {
   if (!value || !value.startsWith("$")) return DEFAULT_COLOR;
@@ -152,7 +82,7 @@ function _delphiColorToHex(value: string | undefined): string {
   return `#${rr}${gg}${bb}`.toUpperCase();
 }
 
-/** Mapeia os campos de uma seção `[item_<id>]` do `.ja` para o formato cru que `_normalizeLiturgyItem` espera. */
+/** Mapeia os campos de uma seção `[item_<id>]` do `.ja` para o formato cru que `normalizeWorshipItem` espera. */
 function _mapJaItemFields(id: string, fields: Record<string, string>): Record<string, unknown> {
   return {
     id,
@@ -199,7 +129,7 @@ function _jaFallbackName(firstItem: LiturgyItem | undefined, index: number): str
  * nome: `useLiturgyImport` renomeia pela posição (1ª = sábado, 2ª = domingo).
  * Este nome aqui serve para inspecionar o formato.
  */
-export function parseJaImport(text: string): { name: string; items: LiturgyItem[] }[] | null {
+export function parseJaImport(text: string): { name: string; items: LiturgyEntry[] }[] | null {
   const sections = _parseIniSections(text);
   const geral = sections["Geral"];
   if (!geral) return null;
@@ -209,7 +139,7 @@ export function parseJaImport(text: string): { name: string; items: LiturgyItem[
     .sort((a, b) => Number(a) - Number(b));
   if (groupKeys.length === 0) return null;
 
-  const liturgies: { name: string; items: LiturgyItem[] }[] = [];
+  const liturgies: { name: string; items: LiturgyEntry[] }[] = [];
   groupKeys.forEach((key, index) => {
     const ids = geral[key]
       .split(";")
@@ -218,15 +148,42 @@ export function parseJaImport(text: string): { name: string; items: LiturgyItem[
     const rawItems = ids
       .map((id) => (sections[id] ? _mapJaItemFields(id, sections[id]) : null))
       .filter((i): i is Record<string, unknown> => i !== null);
-    const items = rawItems.map(_normalizeLiturgyItem).filter((i): i is LiturgyItem => i !== null);
-    if (items.length === 0) return;
+    const flatItems = rawItems
+      .map((item) => normalizeWorshipItem(item, { inferTimeFromTitle: true }))
+      .filter((i): i is LiturgyItem => i !== null);
+    if (flatItems.length === 0) return;
+    // No `.ja` a categoria abre uma seção e os itens seguintes (sem `blocoId`
+    // no arquivo) pertencem a ela até a próxima categoria.
+    const entries: LiturgyEntry[] = [];
+    let currentBlock: LiturgyEntry | null = null;
+    for (const item of flatItems) {
+      if (item.tipo === LiturgyItemTypeEnum.BLOCO) {
+        const normalized = normalizeLiturgyEntries([item])[0];
+        currentBlock = normalized;
+        if (isWorshipBlock(normalized)) normalized.items = [];
+        entries.push(currentBlock);
+      } else if (currentBlock && isWorshipBlock<LiturgyItem>(currentBlock)) {
+        const { blocoId: _ignored, ...rest } = item;
+        currentBlock.items.push(rest as LiturgyItem);
+      } else {
+        entries.push(item);
+      }
+    }
 
-    const firstBloco = items.find((i) => i.tipo === LiturgyItemTypeEnum.BLOCO);
-    const name = firstBloco?.item.trim() || _jaFallbackName(items[0], index);
-    liturgies.push({ name, items });
+    const firstBlock = entries.find((entry) => isWorshipBlock(entry));
+    const rawFirstBlock = flatItems.find((i) => i.tipo === LiturgyItemTypeEnum.BLOCO);
+    const name =
+      (isWorshipBlock(firstBlock) ? firstBlock.label.trim() : "") ||
+      rawFirstBlock?.item.trim() ||
+      _jaFallbackName(flatItems[0], index);
+    liturgies.push({ name, items: entries });
   });
 
   return liturgies.length > 0 ? liturgies : null;
+}
+
+function normalizeImportedEntries(raw: unknown[]): LiturgyEntry[] {
+  return normalizeWorshipEntries(raw, { inferTimeFromTitle: true }) as LiturgyEntry[];
 }
 
 export function useLiturgyLibrary() {
@@ -235,80 +192,130 @@ export function useLiturgyLibrary() {
   async function list(filter?: string): Promise<LiturgyLibraryItem[]> {
     loading.value = true;
     try {
-      const all = await $docs.getAll<LiturgyLibraryItem>(TABLE);
+      const all = liturgies();
       if (filter) {
         const q = filter.toLowerCase();
         return all.filter((i) => i.name.toLowerCase().includes(q));
       }
-      return all.sort((a, b) => a.name.localeCompare(b.name));
+      return [...all].sort((a, b) => a.name.localeCompare(b.name));
     } finally {
       loading.value = false;
     }
   }
 
-  async function get(id: string): Promise<LiturgyLibraryItem | undefined> {
-    return $docs.get<LiturgyLibraryItem>(TABLE, id);
+  /** Liturgias e programas de biblioteca, para o seletor misto. */
+  async function listAll(filter?: string): Promise<WorshipLibraryItem[]> {
+    loading.value = true;
+    try {
+      const all = libraryDocs();
+      if (filter) {
+        const q = filter.trim().toLowerCase();
+        return all.filter((i) => {
+          const date = i.kind === "program" ? i.date : "";
+          return `${i.name} ${date}`.toLowerCase().includes(q);
+        });
+      }
+      return [...all].sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === "liturgy" ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  async function get(id: string): Promise<WorshipLibraryItem | undefined> {
+    return getWorshipDoc(id);
   }
 
   async function getByName(name: string): Promise<LiturgyLibraryItem | undefined> {
-    const all = await $docs.getAll<LiturgyLibraryItem>(TABLE);
-    return all.find((i) => i.name.toLowerCase() === name.toLowerCase());
+    const lowered = name.toLowerCase();
+    return liturgies().find((i) => i.name.toLowerCase() === lowered);
+  }
+
+  /** Nome já usado por qualquer documento da biblioteca (liturgia ou programa). */
+  async function getByNameAny(name: string): Promise<WorshipLibraryItem | undefined> {
+    const lowered = name.toLowerCase();
+    const all = libraryDocs();
+    return (
+      all.find((i) => i.kind === "liturgy" && i.name.toLowerCase() === lowered) ??
+      all.find((i) => i.kind === "program" && i.name.toLowerCase() === lowered)
+    );
+  }
+
+  /** Atualiza nome/cor/vínculo de uma liturgia ou programa, preservando o resto. */
+  async function updateMeta(
+    id: string,
+    meta: { name: string; color: string; binding: LiturgyBinding | null }
+  ): Promise<WorshipLibraryItem> {
+    const existing = getWorshipDoc(id);
+    if (!existing) throw new Error(`Documento #${id} não encontrado`);
+    const updated: WorshipLibraryItem = {
+      ...existing,
+      name: meta.name,
+      color: meta.color,
+      binding: meta.binding,
+      updatedAt: new Date().toISOString(),
+    };
+    return (await saveWorshipDocNow(updated)) as WorshipLibraryItem;
   }
 
   async function save(
-    data: Partial<LiturgyLibraryItem> & { name: string; items: LiturgyLibraryItem["items"] }
+    data: Partial<LiturgyLibraryItem> & { name: string; entries: LiturgyLibraryItem["entries"] }
   ): Promise<LiturgyLibraryItem> {
     const cleanData = JSON.parse(
       JSON.stringify({
         ...data,
-        items: agendaParaPersistir(data.items),
+        entries: agendaEntriesParaPersistir(normalizeLiturgyEntries(data.entries)),
       })
     ) as typeof data;
     const now = new Date().toISOString();
 
     if (cleanData.id) {
-      const existing = await get(cleanData.id);
+      const existing = getLiturgyDoc(cleanData.id);
       if (!existing) throw new Error(`Liturgia #${cleanData.id} não encontrada`);
       const updated: LiturgyLibraryItem = {
         ...existing,
         name: cleanData.name,
         color: cleanData.color ?? existing.color,
-        items: cleanData.items,
+        entries: cleanData.entries,
         binding: cleanData.binding !== undefined ? cleanData.binding : existing.binding,
         updatedAt: now,
       };
-      await $docs.put(TABLE, updated);
-      return updated;
+      return await saveWorshipDocNow(updated);
     }
 
     const item: LiturgyLibraryItem = {
-      id: crypto.randomUUID?.() ?? `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+      id: newWorshipDocId(),
+      kind: "liturgy",
       name: cleanData.name,
       color: cleanData.color ?? "#00004F",
-      items: cleanData.items,
+      entries: cleanData.entries,
       binding: cleanData.binding ?? null,
       createdAt: now,
       updatedAt: now,
     };
-    await $docs.put(TABLE, item);
-    return item;
+    return await saveWorshipDocNow(item);
   }
 
   async function remove(id: string): Promise<void> {
-    await $docs.del(TABLE, id);
+    const doc = getWorshipDoc(id);
+    await removeWorshipDoc(id);
+    if (doc?.kind === "program") {
+      await removeChurchProgramFile(doc.date);
+      return;
+    }
     $liturgy.clearLibraryReferences(id);
   }
 
   function parseImport(
     json: string
-  ): { name: string; color?: string; items: LiturgyItem[] } | null {
+  ): { name: string; color?: string; items: LiturgyEntry[] } | null {
     try {
       const data = JSON.parse(json);
       if (data && typeof data.name === "string" && Array.isArray(data.items)) {
         const rawItems = data.items as unknown[];
-        const items = rawItems
-          .map(_normalizeLiturgyItem)
-          .filter((i): i is LiturgyItem => i !== null);
+        const items = normalizeImportedEntries(rawItems);
         // Se o arquivo tinha itens mas nenhum foi válido, rejeita o import inteiro.
         if (rawItems.length > 0 && items.length === 0) return null;
         const color =
@@ -339,8 +346,11 @@ export function useLiturgyLibrary() {
   return {
     loading,
     list,
+    listAll,
     get,
     getByName,
+    getByNameAny,
+    updateMeta,
     save,
     remove,
     parseImport,

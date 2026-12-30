@@ -21,6 +21,7 @@ const MODULES_LIBRAS = `${MODULES}.${ModuleEnum.LIBRAS}`;
 const MODULES_LITURGY = `${MODULES}.${ModuleEnum.LITURGY}`;
 const MODULES_MEDIA = `${MODULES}.${ModuleEnum.MEDIA}`;
 const MODULES_MEDIA_CONFIG = `${MODULES}.${ModuleEnum.MEDIA}.config`;
+const MODULES_PRESENTATION_MODE = `${MODULES}.${ModuleEnum.PRESENTATION_MODE}`;
 const MODULES_STOPWATCH = `${MODULES}.${ModuleEnum.STOPWATCH}`;
 const MODULES_TIMER = `${MODULES}.${ModuleEnum.TIMER}`;
 const MODULES_TIMER_WORSHIP = `${MODULES}.${ModuleEnum.TIMER_WORSHIP}`;
@@ -66,6 +67,8 @@ export const KEYS = {
       FADE_DURATION: `${MODULES}.${ModuleEnum.BACKGROUND_PROJECTION}.fade_duration`,
       LOOP_FADE: `${MODULES}.${ModuleEnum.BACKGROUND_PROJECTION}.loop_fade`,
       IS_PLAYING: `${MODULES}.${ModuleEnum.BACKGROUND_PROJECTION}.is_playing`,
+      /** Categorias na lateral esquerda do módulo (desligado = topo). */
+      CATEGORIES_SIDEBAR: `${MODULES}.${ModuleEnum.BACKGROUND_PROJECTION}.categories_sidebar`,
     },
     BIBLE: {
       SHOW_RETURN: `${MODULES_BIBLE}.show_return`,
@@ -79,6 +82,8 @@ export const KEYS = {
       GRID_LAYOUT: `${MODULES_BIBLE}.grid_layout`,
       /** Clicar no versículo já projeta (padrão). Desligado: o clique só marca e o duplo clique ou o Enter projetam. */
       PROJECT_ON_CLICK: `${MODULES_BIBLE}.project_on_click`,
+      /** Versão escolhida no seletor do módulo — reabre nela ao iniciar. */
+      SELECTED_VERSION: `${MODULES_BIBLE}.selected_version`,
       DATA: {
         ROOT: `${MODULES_BIBLE_DATA}`,
         ID_BIBLE_VERSION: `${MODULES_BIBLE_DATA}.id_bible_version`,
@@ -95,6 +100,8 @@ export const KEYS = {
       SORT_MODE: `${MODULES}.${ModuleEnum.BACKGROUND_SOUND}.sort_mode`,
       /** Som marcado como padrão (id do arquivo da biblioteca) — ponteiro único. */
       DEFAULT_ID: `${MODULES}.${ModuleEnum.BACKGROUND_SOUND}.default_id`,
+      /** Categorias na lateral esquerda do módulo (desligado = topo). */
+      CATEGORIES_SIDEBAR: `${MODULES}.${ModuleEnum.BACKGROUND_SOUND}.categories_sidebar`,
     },
     LITURGY: {
       ACTIVE_DAY: `${MODULES_LITURGY}.active_day`,
@@ -113,6 +120,53 @@ export const KEYS = {
       SHOW_NOTES: `${MODULES_LITURGY}.show_notes`,
       MARK_ON_ACCESS: `${MODULES_LITURGY}.mark_on_access`,
       SHOW: `${MODULES_LITURGY}.show`,
+    },
+    PRESENTATION_MODE: {
+      /** AppData: módulo aberto em alguma aba. */
+      SHOW: `${MODULES_PRESENTATION_MODE}.show`,
+      /** UserData: esconde o corpo do ribbon e as abas de módulo enquanto a aba está ativa. */
+      EXPANDED: `${MODULES_PRESENTATION_MODE}.expanded`,
+      /** UserData: saída travada. Mora aqui porque o stateBinding do ribbon lê o UserData; o módulo zera ao abrir. */
+      OUTPUT_LOCKED: `${MODULES_PRESENTATION_MODE}.output_locked`,
+      /** AppData: há saída para abrir — alguma das duas (tela principal, retorno) está fechada. */
+      CAN_START: `${MODULES_PRESENTATION_MODE}.can_start`,
+      /** AppData: há saída aberta para fechar. */
+      CAN_STOP: `${MODULES_PRESENTATION_MODE}.can_stop`,
+      /** AppData: as telas de projeção estão abertas (indicador "no ar" do shell). */
+      ON_AIR: `${MODULES_PRESENTATION_MODE}.on_air`,
+      /** AppData: há saída aberta e a tela ainda não está limpa. */
+      CAN_CLEAR: `${MODULES_PRESENTATION_MODE}.can_clear`,
+      /** AppData: há conteúdo no ar para tirar (música, versículo, arquivo...). */
+      CAN_TAKE_OFF: `${MODULES_PRESENTATION_MODE}.can_take_off`,
+      /** UserData: pastas do navegador de arquivos — `{ path, label }[]`. */
+      LIBRARY_FOLDERS: `${MODULES_PRESENTATION_MODE}.library_folders`,
+      /** UserData: arquivos marcados com estrela no navegador de arquivos. */
+      LIBRARY_FAVORITES: `${MODULES_PRESENTATION_MODE}.library_favorites`,
+      /** UserData: versão de todas as músicas ("" = cada uma a sua; "lyric", "sung", "pb"). Vence a do item. */
+      MUSIC_MODE_OVERRIDE: `${MODULES_PRESENTATION_MODE}.music_mode_override`,
+      /** UserData: tipos de conteúdo escondidos no retorno de palco — `{ music?: true, file?: true, ... }`. */
+      RETURN_HIDDEN: `${MODULES_PRESENTATION_MODE}.return_hidden`,
+      /** UserData: biblioteca ocupando as duas colunas da esquerda. */
+      LIBRARY_FULL_WIDTH: `${MODULES_PRESENTATION_MODE}.library_full_width`,
+      /** UserData: altura da biblioteca em px, ajustada arrastando a borda. */
+      LIBRARY_HEIGHT: `${MODULES_PRESENTATION_MODE}.library_height`,
+      /** UserData: ordem das abas da biblioteca — array de ids. */
+      LIBRARY_TAB_ORDER: `${MODULES_PRESENTATION_MODE}.library_tab_order`,
+      /** UserData: largura (px) da coluna do programa, à esquerda. */
+      PROGRAM_WIDTH: `${MODULES_PRESENTATION_MODE}.program_width`,
+      /** UserData: largura (px) da coluna das saídas, à direita. */
+      OUTPUTS_WIDTH: `${MODULES_PRESENTATION_MODE}.outputs_width`,
+      /** UserData: coluna do programa escondida (ribbon → Exibição → Mostrar programa). */
+      PROGRAM_HIDDEN: `${MODULES_PRESENTATION_MODE}.program_hidden`,
+      /**
+       * UserData: a pasta da igreja deste computador (OneDrive…), onde ficam os
+       * programas e modelos compartilhados. Vazio: só neste computador.
+       */
+      CHURCH_FOLDER: `${MODULES_PRESENTATION_MODE}.church_folder`,
+      /** UserData: onde a busca da aba Músicas procura — `{ name, lyric, album, track }`. */
+      MUSIC_SEARCH: `${MODULES_PRESENTATION_MODE}.music_search`,
+      /** UserData: aba Músicas mostra só as que têm playback. */
+      MUSIC_INSTRUMENTAL: `${MODULES_PRESENTATION_MODE}.music_instrumental`,
     },
     MUSICS: {
       ROOT: `${MODULES}.${ModuleEnum.MUSICS}`,
@@ -178,6 +232,8 @@ export const KEYS = {
       INTERCESSORY_BACKGROUND: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.intercessory_background`,
       TRANSITION_TYPE: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.transition_type`,
       TRANSITION_DURATION: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.transition_duration`,
+      /** Categorias na lateral esquerda do módulo (desligado = topo). */
+      CATEGORIES_SIDEBAR: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.categories_sidebar`,
       /** Parâmetros da transição — folhas por efeito (via tabela) + `EASE` compartilhado. */
       TRANSITION_OPTIONS: {
         ROOT: `${MODULES}.${ModuleEnum.MEDIA_LIBRARY}.transition_options`,
@@ -216,6 +272,8 @@ export const KEYS = {
     },
     CUSTOM_ONLINE_VIDEOS: {
       SORT_MODE: `${MODULES}.${ModuleEnum.CUSTOM_ONLINE_VIDEOS}.sort_mode`,
+      /** Categorias na lateral esquerda do módulo (desligado = topo). */
+      CATEGORIES_SIDEBAR: `${MODULES}.${ModuleEnum.CUSTOM_ONLINE_VIDEOS}.categories_sidebar`,
     },
     OVERLAY: {
       ENABLED: `${MODULES}.${ModuleEnum.OVERLAY}.enabled`,
@@ -369,6 +427,10 @@ export const KEYS = {
       CUSTOM_RETURN_TEXT_FORMAT: `${OPTIONS_SLIDE}.custom_return_text_format`,
       RETURN_TEXT_CASE: `${OPTIONS_SLIDE}.return_text_case`,
       FONT_SIZE_NEXT: `${OPTIONS_SLIDE}.font_size_next`,
+      /** Escala (%) do texto das músicas na tela principal, sobre o tamanho configurado. Padrão 100. */
+      MAIN_TEXT_SCALE: `${OPTIONS_SLIDE}.main_text_scale`,
+      /** Escala (%) do texto das músicas no retorno de palco (atual e próximo). Padrão 100. */
+      RETURN_TEXT_SCALE: `${OPTIONS_SLIDE}.return_text_scale`,
       AFFECT_EXTERNAL_SLIDES: `${OPTIONS}.affect_external_slides`,
 
       // Fundo da tela de retorno (independente do fundo dos slides)
@@ -402,6 +464,8 @@ export const KEYS = {
       FADE_DURATION: `${OPTIONS_FILE_PROJECTION}.fade_duration`,
       FULLSCREEN: `${OPTIONS_FILE_PROJECTION}.fullscreen`,
       SHOW_RETURN: `${OPTIONS_FILE_PROJECTION}.show_return`,
+      /** Quem gera e apresenta PowerPoint: "auto" | "powerpoint" | "libreoffice". */
+      PRESENTATION_ENGINE: `${OPTIONS_FILE_PROJECTION}.presentation_engine`,
     },
     // A projeção de URL não tem preferência própria além da tela de retorno:
     // tela cheia e "sempre no topo" seguem as de projeção de arquivo, como já
@@ -527,6 +591,8 @@ export const KEYS = {
     POPUP: "popup",
     APP_UPDATE_AVAILABLE: "app_update_available",
     APP_UPDATE_VERSION: "app_update_version",
+    /** AppData: id do módulo da aba ativa (o que está à vista). */
+    ACTIVE_MODULE: "active_module",
   },
   REMOTE: {
     IS_CONNECTED: "remote.is_connected",

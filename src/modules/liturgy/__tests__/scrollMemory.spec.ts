@@ -1,3 +1,4 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nextTick } from "vue";
 import { mount } from "@vue/test-utils";
@@ -5,7 +6,7 @@ import type { VueWrapper } from "@vue/test-utils";
 import { makeI18n } from "@/components/ui/__tests__/mountUi";
 import ptApp from "@/lang/pt.json";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import LiturgyNotesPanel from "../components/LiturgyNotesPanel.vue";
 import LiturgyTimeline from "../components/LiturgyTimeline.vue";
 import ptModulo from "../lang/pt.json";
@@ -89,6 +90,8 @@ function item(id: string): LiturgyItem {
 }
 
 const PROPS_TIMELINE = {
+  entries: [],
+  openBlockDialog: () => {},
   isChecked: () => false,
   subtitleFor: () => "",
   onReorder: () => {},
@@ -102,8 +105,8 @@ const PROPS_TIMELINE = {
   toggleChecked: () => {},
 };
 
-function montarTimeline(items: LiturgyItem[]): VueWrapper {
-  return montar(LiturgyTimeline, { shallow: true, props: { items, ...PROPS_TIMELINE } });
+function montarTimeline(entries: unknown[]): VueWrapper {
+  return montar(LiturgyTimeline, { shallow: true, props: { ...PROPS_TIMELINE, entries } });
 }
 
 describe("LiturgyTimeline — memória de rolagem", () => {

@@ -7,11 +7,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { nextTick, ref } from "vue";
 import { DB_TABLE } from "@/constants/DbTables";
 
 const snackbar = vi.fn();
 const userdataSet = vi.fn((_key: string, _value: unknown) => {});
 const idbGetAll = vi.fn(async (_store: string): Promise<unknown[]> => []);
+const categoriesSidebarPref = ref(false);
+const viewportWidth = ref(1400);
 
 vi.mock("@/helpers/Platform", () => ({
   default: {
@@ -24,7 +27,8 @@ vi.mock("@/helpers/Platform", () => ({
 }));
 vi.mock("@/helpers/UserData", () => ({
   default: {
-    get: (_key: string, fallback?: unknown) => fallback,
+    get: (key: string, fallback?: unknown) =>
+      key === "modules.media_library.categories_sidebar" ? categoriesSidebarPref.value : fallback,
     set: (key: string, value: unknown) => userdataSet(key, value),
   },
 }));
@@ -78,7 +82,7 @@ vi.mock("@/helpers/ImageConvert", () => ({
   ensureRenderableImage: vi.fn(),
   heicToJpeg: vi.fn(),
 }));
-vi.mock("@/composables/useViewport", () => ({ useViewport: () => ({ width: 1400 }) }));
+vi.mock("@/composables/useViewport", () => ({ useViewport: () => ({ width: viewportWidth }) }));
 vi.mock("@/composables/useBroadcastListener", () => ({ useBroadcastListener: vi.fn() }));
 vi.mock("@/composables/useMedia", () => ({
   default: {
@@ -201,6 +205,8 @@ const nomesDaPlaylist = (): string[] =>
 beforeEach(async () => {
   vi.clearAllMocks();
   snackbar.mockClear();
+  categoriesSidebarPref.value = false;
+  viewportWidth.value = 1400;
   await montar();
 });
 
@@ -246,5 +252,46 @@ describe("Biblioteca de Mídia: adicionar a categoria inteira à playlist", () =
     expect(nomesDaPlaylist()).toEqual(["foto.png", "video.mp4"]);
     expect(userdataSet.mock.calls.filter(([chave]) => chave === PLAYLIST_KEY)).toHaveLength(1);
     expect(snackbar).toHaveBeenLastCalledWith("all_in_playlist");
+  });
+});
+
+describe("Biblioteca de Mídia: categorias na lateral", () => {
+  it("desligado mantém a barra dentro da biblioteca", () => {
+    expect(wrapper.find(".media-category-sidebar").exists()).toBe(false);
+    expect(wrapper.find(".media-chips").exists()).toBe(true);
+    expect(wrapper.findComponent(CategoryChipsBar).props("layout")).toBe("bar");
+  });
+
+  it("ligado coloca as categorias à esquerda da biblioteca e da playlist", async () => {
+    categoriesSidebarPref.value = true;
+    await nextTick();
+    await flushPromises();
+
+    const sidebar = wrapper.find(".media-category-sidebar");
+    expect(sidebar.exists()).toBe(true);
+    expect(wrapper.find(".media-chips").exists()).toBe(false);
+    expect(wrapper.findComponent(CategoryChipsBar).props("layout")).toBe("sidebar");
+
+    const split = wrapper.find(".media-split").element;
+    const children = Array.from(split.children);
+    const sidebarEl = children.find((el) => el.classList.contains("media-category-sidebar"));
+    const libraryEl = children.find((el) => el.classList.contains("media-library"));
+    const playlistEl = children.find((el) => el.classList.contains("media-playlist"));
+    expect(children.indexOf(sidebarEl!)).toBeLessThan(children.indexOf(libraryEl!));
+    expect(children.indexOf(libraryEl!)).toBeLessThan(children.indexOf(playlistEl!));
+  });
+
+  it("em janela estreita volta para a barra dentro da biblioteca", async () => {
+    categoriesSidebarPref.value = true;
+    await nextTick();
+    await flushPromises();
+    expect(wrapper.find(".media-category-sidebar").exists()).toBe(true);
+
+    viewportWidth.value = 800;
+    await nextTick();
+
+    expect(wrapper.find(".media-category-sidebar").exists()).toBe(false);
+    expect(wrapper.find(".media-chips").exists()).toBe(true);
+    expect(wrapper.findComponent(CategoryChipsBar).props("layout")).toBe("bar");
   });
 });

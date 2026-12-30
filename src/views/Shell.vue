@@ -8,7 +8,7 @@
     <RibbonBar />
 
     <!-- PageControl interno (tabs dos módulos abertos) -->
-    <OpenModulesTabs />
+    <OpenModulesTabs v-show="!isShellExpanded" />
 
     <PwaUpdateNotice v-if="!Platform.isDesktop" />
 
@@ -40,12 +40,14 @@
           </div>
         </div>
 
-        <!-- O painel lateral aparece nos demais módulos conforme a preferência do usuário. -->
+        <!-- O painel lateral aparece nos demais módulos conforme a preferência do
+             usuário; some com o módulo Liturgia aberto (duplicaria) e com o Modo
+             apresentação aberto, cujo programa do culto substitui o painel. -->
         <ShellLiturgyPanel v-if="showLiturgySidebar" class="shell-sidebar" />
       </div>
     </main>
 
-    <AppFooter />
+    <AppFooter v-show="!hideFooterPlayer" />
     <OpeningBar />
 
     <CommandPalette v-if="cmdPaletteOpen" v-model="cmdPaletteOpen" />
@@ -138,6 +140,7 @@ import {
 } from "@/helpers/AppUpdatePrompt";
 import { ICONS } from "@/config/Icons";
 import { KEYS } from "@/constants/UserDataKeys";
+import { anyOpenModuleWants, moduleShell } from "@/config/modules";
 import $popup from "@/helpers/Popup";
 import Broadcast from "@/helpers/Broadcast";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
@@ -146,6 +149,7 @@ import { buildStartupTips, type StartupTip } from "@/helpers/StartupTips";
 import { registerShell } from "@/composables/useShell";
 import { useAppTheme } from "@/composables/useAppTheme";
 import { useViewport } from "@/composables/useViewport";
+import { useShellExpanded } from "@/composables/useModuleExpanded";
 import { useProjectionShutdown } from "@/composables/useProjectionShutdown";
 import { useBackgroundTasks } from "@/composables/useBackgroundTasks";
 import { awaitingModule, shownModuleId } from "@/composables/useModuleSwap";
@@ -158,6 +162,7 @@ import { shouldAutoInstallCatalog } from "@/helpers/CatalogAutoInstall";
 const ChatDrawer = defineAsyncComponent(() => import("@/components/ChatDrawer.vue"));
 import { useChat } from "@/composables/useChat";
 import ScheduledStore from "@/helpers/ScheduledStore";
+import { flushWorshipDocs } from "@/helpers/WorshipDocs";
 
 const { locale, t } = useI18n();
 const { applyStoredTheme } = useAppTheme();
@@ -293,8 +298,15 @@ const liturgyModuleOpen = computed(() => {
 const showLiturgySidebar = computed(
   () =>
     !liturgyModuleOpen.value &&
+    !anyOpenModuleWants("hidesLiturgySidebar") &&
     $userdata.get<boolean>(KEYS.SHELL.LITURGY_VISIBLE, liturgySidebarDefault()) !== false
 );
+
+const { activeModule, isExpanded: isShellExpanded } = useShellExpanded();
+
+// Módulo com os próprios controles da música e do vídeo no ar: o mini-player
+// do rodapé seria um segundo painel dos mesmos botões.
+const hideFooterPlayer = computed(() => moduleShell(activeModule.value).hidesFooterPlayer === true);
 
 useProjectionShutdown();
 
@@ -327,7 +339,19 @@ let beforeUnloadHandler: ((e: BeforeUnloadEvent) => void) | null = null;
  */
 function onPageHide() {
   void ScheduledStore.flush();
+  flushChurchDocs();
 }
+
+/** Documentos do culto (dias/notas) usam debounce: fecha o ciclo ao sair/ocultar. */
+function flushChurchDocs() {
+  void flushWorshipDocs().catch((error) => {
+    console.warn("[Shell] falha ao flush dos documentos do culto:", error);
+  });
+}
+
+const onVisibilityHidden = () => {
+  if (document.visibilityState === "hidden") flushChurchDocs();
+};
 
 /**
  * Só vale avisar antes de recarregar quando o reload destrói algo em curso:
@@ -838,8 +862,10 @@ onMounted(() => {
     window.addEventListener("beforeunload", beforeUnloadHandler);
   }
 
-  // pagehide: flush de itens agendados antes do unload (web + Electron).
+  // pagehide/beforeunload/ocultar: flush de itens agendados e documentos do culto.
   window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("beforeunload", onPageHide);
+  document.addEventListener("visibilitychange", onVisibilityHidden);
 
   $appdata.set(KEYS.SHELL.IS_MOBILE, platform.android || platform.ios);
   if (platform.electron) {
@@ -955,6 +981,8 @@ onBeforeUnmount(() => {
   }
   if (beforeUnloadHandler) window.removeEventListener("beforeunload", beforeUnloadHandler);
   window.removeEventListener("pagehide", onPageHide);
+  window.removeEventListener("beforeunload", onPageHide);
+  document.removeEventListener("visibilitychange", onVisibilityHidden);
   if (messageHandler) window.removeEventListener("message", messageHandler);
 
   if (_updaterUnsub) {

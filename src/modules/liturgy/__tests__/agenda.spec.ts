@@ -1,3 +1,4 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { describe, expect, it } from "vitest";
 import {
   agendaParaPersistir,
@@ -8,7 +9,7 @@ import {
   reposicionarParaBloco,
 } from "../agenda";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 
 const item = (id: string, extra: Partial<LiturgyItem> = {}): LiturgyItem => ({
   id,

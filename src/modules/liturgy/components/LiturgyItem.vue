@@ -157,9 +157,10 @@
 </template>
 
 <script setup lang="ts">
+import type { LiturgyItem } from "@/types/Liturgy";
 import { useLiturgyI18n } from "../i18n";
 import { computed, ref, toRef } from "vue";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import type { OverlaySlot } from "@/types/Overlay";
 import { ICONS } from "@/config/Icons";
 import {
@@ -178,6 +179,7 @@ import $liturgy from "@/helpers/Liturgy";
 import { canLinkOverlay } from "../overlayLink";
 import { parseSubitem } from "../agenda";
 import { LiturgyItemTypeEnum } from "@/enums/LiturgyItemTypeEnum";
+import { DEFAULT_COLOR } from "../item";
 import Platform from "@/helpers/Platform";
 import $userdata from "@/helpers/UserData";
 import { KEYS } from "@/constants/UserDataKeys";
@@ -319,7 +321,7 @@ const props = withDefaults(
     subtitleFor: (item: LiturgyItem) => string;
     overlaySlots?: OverlaySlot[];
   }>(),
-  { locked: false, defaultColor: "#00004F", overlaySlots: () => [] }
+  { locked: false, defaultColor: DEFAULT_COLOR, overlaySlots: () => [] }
 );
 const element = toRef(props, "element");
 

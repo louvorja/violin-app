@@ -1,5 +1,11 @@
 <template>
-  <div class="category-bar" :class="{ 'category-bar--dragging': dragging }">
+  <div
+    class="category-bar"
+    :class="{
+      'category-bar--dragging': dragging,
+      'category-bar--sidebar': layout === 'sidebar',
+    }"
+  >
     <div class="category-bar__header">
       <LjButton
         class="category-bar__title"
@@ -27,7 +33,10 @@
       </div>
     </div>
 
-    <div class="category-bar__chips">
+    <div
+      class="category-bar__chips"
+      :class="{ 'category-bar__chips--sidebar': layout === 'sidebar' }"
+    >
       <CategoryChip
         v-for="category in categories"
         :key="category.id"
@@ -44,6 +53,7 @@
         :edit-label="editLabel"
         :play-label="playLabel"
         :show-play="showPlayFor(category.id)"
+        :layout="chipLayout"
         @select="emit('select', category.id)"
         @add="emit('add', category.id)"
         @add-all="emit('add-all', category.id)"
@@ -67,6 +77,7 @@
         :add-all-label="addAllLabel"
         :play-label="playLabel"
         :show-play="showPlayFor(uncategorizedId)"
+        :layout="chipLayout"
         @select="emit('select', uncategorizedId)"
         @add="emit('add', uncategorizedId)"
         @add-all="emit('add-all', uncategorizedId)"
@@ -122,6 +133,8 @@ const props = withDefaults(
     showAllLabel: string;
     hideAllLabel: string;
     dragging?: boolean;
+    /** `bar` = faixa horizontal no topo; `sidebar` = lista vertical na lateral. */
+    layout?: "bar" | "sidebar";
   }>(),
   {
     uncategorizedId: "",
@@ -129,6 +142,7 @@ const props = withDefaults(
     addAllLabel: "",
     playLabel: "",
     dragging: false,
+    layout: "bar",
   }
 );
 
@@ -156,6 +170,10 @@ const allActive = computed(
 );
 
 const toggleAllLabel = computed(() => (allActive.value ? props.hideAllLabel : props.showAllLabel));
+
+const chipLayout = computed<"chip" | "sidebar">(() =>
+  props.layout === "sidebar" ? "sidebar" : "chip"
+);
 
 function toggleAll(): void {
   emit("update:selectedIds", new Set(allActive.value ? [] : allIds.value));
@@ -209,6 +227,53 @@ function showPlayFor(id: string): boolean {
   width: 190px;
   max-width: 100%;
 }
+
+.category-bar--sidebar {
+  flex: 1;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  gap: var(--lj-space-2);
+  overflow: hidden;
+}
+
+.category-bar--sidebar .category-bar__header {
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: stretch;
+  gap: var(--lj-space-2);
+  padding: 0 var(--lj-space-2) var(--lj-space-2);
+}
+
+.category-bar--sidebar .category-bar__title {
+  align-self: flex-start;
+  justify-content: flex-start;
+}
+
+.category-bar--sidebar .category-bar__sort-field {
+  display: flex;
+  width: 100%;
+  gap: var(--lj-space-2);
+}
+
+.category-bar--sidebar .category-bar__sort {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.category-bar__chips--sidebar {
+  flex-direction: column;
+  flex: 1 1 auto;
+  align-items: stretch;
+  align-content: flex-start;
+  min-height: 0;
+  gap: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 @media (max-width: 640px) {
   .category-bar__sort-field {
     width: 100%;

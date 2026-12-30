@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import $liturgy from "@/helpers/Liturgy";
+import { resetWorshipDocsForTests, updateDayDoc } from "@/helpers/WorshipDocs";
 import $userdata from "@/helpers/UserData";
 import { KEYS } from "@/constants/UserDataKeys";
 
@@ -15,10 +16,9 @@ import { KEYS } from "@/constants/UserDataKeys";
  * hoje → dia ativo.
  */
 function seedDay(day: number, ids: string[]): void {
-  $userdata.set(
-    `${KEYS.MODULES.LITURGY.DAYS}.${day}`,
-    ids.map((id) => ({ id, tipo: "anotacao", item: `item ${id}` }))
-  );
+  updateDayDoc(day, {
+    entries: ids.map((id) => ({ id, tipo: "anotacao", item: `item ${id}` })) as never,
+  });
 }
 
 function seedActiveDay(day: number): void {
@@ -35,6 +35,7 @@ describe("Liturgy.getFromCommand", () => {
     vi.setSystemTime(new Date(2026, 0, 5)); // segunda-feira
     // Store novo por teste — o helper lê só do store, sem tocar no disco.
     setActivePinia(createPinia());
+    resetWorshipDocsForTests();
   });
 
   afterEach(() => {

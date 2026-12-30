@@ -330,6 +330,7 @@
 </template>
 
 <script setup lang="ts">
+import type { ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { findDuplicateCategory } from "@/helpers/CategoryName";
@@ -365,7 +366,7 @@ import { ModuleEnum } from "@/enums/ModuleEnum";
 import { useBroadcastListener } from "@/composables/useBroadcastListener";
 import { useViewport } from "@/composables/useViewport";
 import { BROADCAST_TYPE } from "@/helpers/BroadcastTypes";
-import type { ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
+
 import { AUDIO_EXT, IMAGE_EXT, VIDEO_EXT } from "@/constants/FileTypes";
 
 const { t, locale } = useI18n();
@@ -378,8 +379,8 @@ function selectCategory(id: string | number): void {
   if (mobileLayout.value) mobileView.value = "calendar";
 }
 
-function tm(key: string): string {
-  return t(`modules.scheduled_items.${key}`);
+function tm(key: string, values?: Record<string, unknown>): string {
+  return values ? t(`modules.scheduled_items.${key}`, values) : t(`modules.scheduled_items.${key}`);
 }
 function uid(prefix = "item_"): string {
   const d = new Date();
@@ -712,8 +713,8 @@ async function executeAutoPopulate(): Promise<void> {
         });
       }
       const parts: string[] = [];
-      if (created) parts.push(tm("add_auto_created").replace("{n}", String(created)));
-      if (updated) parts.push(tm("add_auto_updated").replace("{n}", String(updated)));
+      if (created) parts.push(tm("add_auto_created", { n: created }));
+      if (updated) parts.push(tm("add_auto_updated", { n: updated }));
       autoPopulateResultOk.value = true;
       autoPopulateResult.value = parts.join(". \n") + ".";
       await refresh();

@@ -1,6 +1,7 @@
+import type { LiturgyItem } from "@/types/Liturgy";
 import { describe, expect, it } from "vitest";
 import { chosenMusicItem } from "../chosenMusic";
-import type { LiturgyItem } from "@/types/Liturgy";
+
 import type { SearchMusicItem } from "@/types/Music";
 
 const item = { id: "i1", tipo: "musica", musica: -1, escolha: true } as unknown as LiturgyItem;

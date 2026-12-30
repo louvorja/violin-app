@@ -436,6 +436,13 @@
 </template>
 
 <script setup lang="ts">
+import type {
+  BibleBook,
+  BibleHistoryEntry,
+  BibleSelection,
+  BibleSelectionData,
+  BibleVersion,
+} from "@/types/Bible";
 import { BOOKS_NT } from "@/constants/Bible";
 import {
   LjButton,
@@ -469,13 +476,7 @@ import { resolveDownloadedBibleVersions } from "@/helpers/BibleDownloads";
 import Broadcast from "@/helpers/Broadcast";
 import ProjectionWindows from "@/helpers/ProjectionWindows";
 import { scrollToElement } from "@/helpers/Dom";
-import type {
-  BibleSelection,
-  BibleSelectionData,
-  BibleHistoryEntry,
-  BibleBook,
-  BibleVersion,
-} from "@/types/Bible";
+
 import BibleSpotlight from "@/components/BibleSpotlight.vue";
 import ShortcutKeys from "@/components/ShortcutKeys.vue";
 import Platform from "@/helpers/Platform";
@@ -874,8 +875,17 @@ async function loadData(): Promise<void> {
       loading.value = false;
       return;
     }
-    if (!bible.id_bible_version) {
-      await selVersion(versions.value[0].id_bible_version);
+    const currentValid = versions.value.some(
+      (version) => version.id_bible_version === bible.id_bible_version
+    );
+    if (!currentValid) {
+      const saved = UserData.get<number | null>(KEYS.MODULES.BIBLE.SELECTED_VERSION, null);
+      const savedValid =
+        typeof saved === "number" &&
+        Number.isSafeInteger(saved) &&
+        saved > 0 &&
+        versions.value.some((version) => version.id_bible_version === saved);
+      await selVersion(savedValid ? saved : versions.value[0].id_bible_version);
       return;
     }
   }
@@ -919,6 +929,9 @@ async function selVersion(id_bible_version: number | null): Promise<void> {
   if (id_bible_version) bible.id_bible_version = id_bible_version;
   bible.version = version.value?.abbreviation ?? null;
   AppData.set(KEYS.MODULES.BIBLE.DATA.ID_BIBLE_VERSION, bible.id_bible_version);
+  if (bible.id_bible_version) {
+    UserData.set(KEYS.MODULES.BIBLE.SELECTED_VERSION, bible.id_bible_version);
+  }
   bible.verses = [];
   last_verse.value = 1;
   await loadData();

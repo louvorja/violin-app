@@ -1,3 +1,4 @@
+import type { ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
 import { ref, computed, type Ref, type ComputedRef } from "vue";
 import { useLiturgyI18n, chaveLiturgia } from "../i18n";
 import $liturgy, { toLocalDate } from "@/helpers/Liturgy";
@@ -5,7 +6,7 @@ import $userdata from "@/helpers/UserData";
 import $alert from "@/helpers/Alert";
 import { findDuplicateCategory } from "@/helpers/CategoryName";
 import { KEYS } from "@/constants/UserDataKeys";
-import type { ScheduledCategory, ScheduledItem } from "@/types/Liturgy";
+
 
 export function useLiturgyPersistence() {
   const { t } = useLiturgyI18n();

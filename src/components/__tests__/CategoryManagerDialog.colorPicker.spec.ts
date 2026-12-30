@@ -78,7 +78,7 @@ describe("CategoryManagerDialog — seletor de cor da categoria", () => {
       .findAll("button")
       .find((botao) => botao.text().includes("Nova categoria"))!;
     await nova.trigger("click");
-    await wrapper.find("input:not([type='file'])").setValue("Nova categoria");
+    await wrapper.find("input:not([type='file']):not([type='checkbox'])").setValue("Nova categoria");
     await botaoSalvar(wrapper).trigger("click");
 
     expect(wrapper.emitted("save")?.[0]?.[0]).toMatchObject({
@@ -106,7 +106,7 @@ describe("CategoryManagerDialog — seletor de cor da categoria", () => {
     ).openEditCategory(categoria);
     await nextTick();
 
-    expect(wrapper.find("input:not([type='file'])").element).toHaveProperty("value", "Culto");
+    expect(wrapper.find("input:not([type='file']):not([type='checkbox'])").element).toHaveProperty("value", "Culto");
   });
 
   it("a cor personalizada escolhida é a que o salvar entrega", async () => {
@@ -115,7 +115,7 @@ describe("CategoryManagerDialog — seletor de cor da categoria", () => {
       .findAll("button")
       .find((botao) => botao.text().includes("Nova categoria"))!;
     await nova.trigger("click");
-    await wrapper.find("input:not([type='file'])").setValue("Nova categoria");
+    await wrapper.find("input:not([type='file']):not([type='checkbox'])").setValue("Nova categoria");
 
     await wrapper.find('[data-color="#2196f3"]').trigger("click");
     await botaoSalvar(wrapper).trigger("click");

@@ -52,6 +52,12 @@ export const DB_TABLE = {
   AUDIO_LIBRARY: "audio_library",
   IMAGE_LIBRARY: "image_library",
   LITURGY_LIBRARY: ModuleEnum.LITURGY + ".library",
+  /**
+   * Backup da biblioteca anterior à migração para os documentos unificados.
+   * TODO(remoção futura): ver docs/pending-removals.md#liturgy_library_v1.
+   * Remover quando a migração legada não for mais necessária.
+   */
+  LITURGY_LIBRARY_V1: ModuleEnum.LITURGY + ".library.v1",
   LITURGY_FILES: ModuleEnum.LITURGY + ".files",
   SCHEDULED_CATEGORIES: ModuleEnum.LITURGY + ".scheduled_categories",
   SCHEDULED_ITEMS: ModuleEnum.LITURGY + ".scheduled_items",
@@ -62,6 +68,14 @@ export const DB_TABLE = {
   // ─── Dispositivos autorizados ───
   /** Um registro por dispositivo, com a chave sendo o `id` do aparelho. Só autorizado. */
   DEVICES: "devices",
+  // ─── Modo apresentação: um programa do culto por data (DocStore) ───
+  PRESENTATION_PROGRAMS: ModuleEnum.PRESENTATION_MODE + ".programs",
+  // ─── Modo apresentação: modelos de culto (Sábado…), quando não há pasta da igreja (DocStore) ───
+  PRESENTATION_MODELS: ModuleEnum.PRESENTATION_MODE + ".models",
+  // ─── Modo apresentação: vídeos, playlists e canais do YouTube favoritos (DocStore) ───
+  PRESENTATION_ONLINE: ModuleEnum.PRESENTATION_MODE + ".online",
+  // ─── Modo apresentação: cópia da primeira página de cada playlist/canal (cache, IndexedDB) ───
+  PRESENTATION_ONLINE_CACHE: ModuleEnum.PRESENTATION_MODE + ".online_cache",
   // ─── Chat ───
   CHAT_MESSAGES: "chat.messages",
 } as const;
