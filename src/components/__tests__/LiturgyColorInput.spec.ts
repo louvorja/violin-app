@@ -23,7 +23,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("WorshipColorInput", () => {
+describe("LiturgyColorInput", () => {
   it("abre o picker de cor e emite a cor escolhida", async () => {
     const w = mountField({
       modelValue: "#00004f",
@@ -31,7 +31,7 @@ describe("WorshipColorInput", () => {
       label: "Cor",
     });
 
-    const trigger = w.get(".worship-color-input__trigger");
+    const trigger = w.get(".liturgy-color-input__trigger");
     expect(trigger.attributes("aria-label")).toBe("Cor");
 
     await trigger.trigger("click");
