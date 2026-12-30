@@ -248,7 +248,7 @@ export const ICONS = {
     MEDIA_LIBRARY: "movie",
     MESSAGE_BOARD: "message-2",
     MUSIC_SEARCH: "search",
-    MUSICS: "ja",
+    MUSICS: "music",
     ONLINE_VIDEOS: "brand-youtube",
     OVERLAY: "stack-2",
     PRESENTATION_MODE: "presentation",
