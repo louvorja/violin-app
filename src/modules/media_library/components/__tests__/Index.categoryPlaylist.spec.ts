@@ -38,6 +38,7 @@ vi.mock("@/helpers/AppData", () => ({
 vi.mock("@/helpers/Snackbar", () => ({
   default: {
     show: (...args: unknown[]) => snackbar(...args),
+    success: vi.fn(),
     warning: vi.fn(),
     error: vi.fn(),
   },
@@ -293,5 +294,48 @@ describe("Biblioteca de Mídia: categorias na lateral", () => {
     expect(wrapper.find(".media-category-sidebar").exists()).toBe(false);
     expect(wrapper.find(".media-chips").exists()).toBe(true);
     expect(wrapper.findComponent(CategoryChipsBar).props("layout")).toBe("bar");
+  });
+});
+
+describe("Biblioteca de Mídia: chegada pelo controle remoto", () => {
+  it("mostra o arquivo novo sem categoria mesmo quando ela não estava marcada", async () => {
+    wrapper.unmount();
+    let arquivos = [
+      {
+        id: "f1",
+        name: "foto.png",
+        path: "foto.png",
+        type: "image" as const,
+        categoryId: "cat1",
+        addedAt: 3,
+      },
+    ];
+    idbGetAll.mockImplementation(async (store: string) =>
+      store === DB_TABLE.MEDIA_LIBRARY_CATEGORY
+        ? [{ ...CATEGORIAS[0] }]
+        : arquivos.map((file) => ({ ...file }))
+    );
+    wrapper = mount(Index);
+    await flushPromises();
+
+    expect(wrapper.findAll(".media-grid-item")).toHaveLength(1);
+    expect(wrapper.text()).not.toContain("novo.png");
+
+    arquivos = [
+      {
+        id: "novo-1",
+        name: "novo.png",
+        path: "novo.png",
+        type: "image" as const,
+        categoryId: "",
+        addedAt: 99,
+      },
+      ...arquivos,
+    ];
+    window.dispatchEvent(new CustomEvent("lj:media-library-changed"));
+    await flushPromises();
+
+    expect(wrapper.findAll(".media-grid-item")).toHaveLength(2);
+    expect(wrapper.text()).toContain("novo.png");
   });
 });

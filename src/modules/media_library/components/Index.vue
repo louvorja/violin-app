@@ -823,6 +823,17 @@ function toggleCategoryChip(id: string): void {
   selectedCategoryIds.value = next;
 }
 
+/**
+ * Garante que a categoria de um arquivo recém-chegado esteja visível na grade.
+ * Com outra categoria marcada (ou sem "Sem categoria" selecionada), um arquivo
+ * novo ficava escondido pelo filtro até reabrir o módulo.
+ */
+function revelarCategoriaDoArquivo(categoryId?: string): void {
+  const category = categoryId || UNCATEGORIZED_ID;
+  if (selectedCategoryIds.value.has(category)) return;
+  selectedCategoryIds.value = new Set([...selectedCategoryIds.value, category]);
+}
+
 /** Após carregar/salvar, garante que tudo fique visível. */
 function selectAllCategoriesAndUncategorized(): void {
   const next = new Set(categories.value.map((c) => c.id));
@@ -1221,10 +1232,7 @@ async function saveImportedFile(input: {
   // categorias marcadas, então a dele entra na seleção. Com outra categoria já
   // marcada (os Litúrgicos, por exemplo), importar para "Sem categoria"
   // deixava o arquivo novo escondido.
-  const importedCategory = input.categoryId || UNCATEGORIZED_ID;
-  if (!selectedCategoryIds.value.has(importedCategory)) {
-    selectedCategoryIds.value = new Set([...selectedCategoryIds.value, importedCategory]);
-  }
+  revelarCategoriaDoArquivo(input.categoryId);
   if (input.type === "video") generateAndStoreThumb(file);
   return file;
 }
@@ -2774,6 +2782,8 @@ async function recarregarDoCelular(): Promise<void> {
   const chegaram = novos.filter((f) => !conhecidos.has(f.id));
   if (!chegaram.length) return;
   files.value = [...chegaram, ...files.value];
+  for (const file of chegaram) revelarCategoriaDoArquivo(file.categoryId);
+  void _enfileirarMiniaturas(chegaram);
   $snackbar.success(tm("uploaded_from_phone", { name: chegaram.map((f) => f.name).join(", ") }));
 }
 const aoMudarBiblioteca = () => void recarregarDoCelular();
