@@ -22,62 +22,62 @@
     <div v-if="activeTab === 'songs'" class="cc-pane" :class="{ 'cc-pane--mobile': mobileLayout }">
       <LjEmpty v-if="songs.length === 0" :title="tm('data.empty_songs')" />
       <div v-else class="cc-song-grid">
-        <LjCard
-          v-for="s in songs"
-          :key="s.id"
-          flush
-          class="cc-song"
-          tabindex="0"
-          @click="executeSong(s)"
-          @keydown.enter="executeSong(s)"
-        >
-          <div class="cc-song__preview" :style="songPreviewStyle(s)">
-            <div class="cc-song__actions">
-              <LjButton
-                size="sm"
-                variant="ghost"
-                icon-only
-                :icon="ICONS.ACTIONS.EDIT"
-                :title="tm('actions.edit')"
-                :aria-label="tm('actions.edit')"
-                @click.stop="openInEditor(s)"
-              />
-              <LjButton
-                size="sm"
-                variant="ghost"
-                icon-only
-                class="cc-song__danger"
-                :icon="ICONS.ACTIONS.DELETE"
-                :title="tm('actions.delete')"
-                :aria-label="tm('actions.delete')"
-                @click.stop="confirmDeleteSong(s)"
-              />
-              <LjMenu :items="songMenuItems(s)" side="bottom" align="end">
-                <template #trigger>
-                  <LjButton
-                    size="sm"
-                    variant="ghost"
-                    icon-only
-                    :icon="ICONS.UI.DOTS_VERTICAL"
-                    :title="tm('actions.more')"
-                    :aria-label="tm('actions.more')"
-                    @click.stop
-                  />
-                </template>
-              </LjMenu>
+        <LjContextMenu v-for="s in songs" :key="s.id" :items="songMenuItems(s)">
+          <LjCard
+            flush
+            class="cc-song"
+            tabindex="0"
+            @click="executeSong(s)"
+            @keydown.enter="executeSong(s)"
+          >
+            <div class="cc-song__preview" :style="songPreviewStyle(s)">
+              <div class="cc-song__actions">
+                <LjButton
+                  size="sm"
+                  variant="ghost"
+                  icon-only
+                  :icon="ICONS.ACTIONS.EDIT"
+                  :title="tm('actions.edit')"
+                  :aria-label="tm('actions.edit')"
+                  @click.stop="openInEditor(s)"
+                />
+                <LjButton
+                  size="sm"
+                  variant="ghost"
+                  icon-only
+                  class="cc-song__danger"
+                  :icon="ICONS.ACTIONS.DELETE"
+                  :title="tm('actions.delete')"
+                  :aria-label="tm('actions.delete')"
+                  @click.stop="confirmDeleteSong(s)"
+                />
+                <LjMenu :items="songMenuItems(s)" side="bottom" align="end">
+                  <template #trigger>
+                    <LjButton
+                      size="sm"
+                      variant="ghost"
+                      icon-only
+                      :icon="ICONS.UI.DOTS_VERTICAL"
+                      :title="tm('actions.more')"
+                      :aria-label="tm('actions.more')"
+                      @click.stop
+                    />
+                  </template>
+                </LjMenu>
+              </div>
+              <div class="cc-song__text" :style="songTextStyle(s)">
+                {{ truncate(s.slides[0]?.letra || s.nome, 40) }}
+              </div>
             </div>
-            <div class="cc-song__text" :style="songTextStyle(s)">
-              {{ truncate(s.slides[0]?.letra || s.nome, 40) }}
+            <div class="cc-song__info">
+              <span class="cc-song__name">{{ s.nome }}</span>
+              <span class="cc-song__meta">
+                {{ s.slides.length }} {{ tm("labels.slides") }}
+                <template v-if="tracksLabel(s)">· {{ tracksLabel(s) }}</template>
+              </span>
             </div>
-          </div>
-          <div class="cc-song__info">
-            <span class="cc-song__name">{{ s.nome }}</span>
-            <span class="cc-song__meta">
-              {{ s.slides.length }} {{ tm("labels.slides") }}
-              <template v-if="tracksLabel(s)">· {{ tracksLabel(s) }}</template>
-            </span>
-          </div>
-        </LjCard>
+          </LjCard>
+        </LjContextMenu>
       </div>
     </div>
 
@@ -231,7 +231,16 @@ import { module as manifest } from "../manifest";
 import ModuleContainer from "@/components/ModuleContainer.vue";
 import MusicMenuTable from "@/components/MusicMenuTable.vue";
 import SljaPackagePrompts from "@/components/SljaPackagePrompts.vue";
-import { LjButton, LjCard, LjEmpty, LjIcon, LjMenu, LjTabs, LjToast } from "@/components/ui";
+import {
+  LjButton,
+  LjCard,
+  LjContextMenu,
+  LjEmpty,
+  LjIcon,
+  LjMenu,
+  LjTabs,
+  LjToast,
+} from "@/components/ui";
 import { ICONS } from "@/config/Icons";
 import { MUSIC_EXECUTIONS, canExecute } from "@/config/MusicAction";
 import Modules from "@/helpers/Modules";
